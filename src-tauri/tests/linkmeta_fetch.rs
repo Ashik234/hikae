@@ -10,6 +10,7 @@ use url::Url;
 enum Reply {
     Html(String),
     Png(Vec<u8>),
+    Ico(Vec<u8>),
     Redirect(String),
     /// `<html><head><title>` followed by 5 MB of filler, never closed.
     Huge,
@@ -60,6 +61,7 @@ fn build(reply: Reply) -> Response<Box<dyn Read + Send>> {
     match reply {
         Reply::Html(s) => boxed(200, "text/html; charset=utf-8", s.into_bytes()),
         Reply::Png(b) => boxed(200, "image/png", b),
+        Reply::Ico(b) => boxed(200, "image/x-icon", b),
         Reply::Redirect(to) => boxed(302, "text/html", Vec::new()).with_header(header("Location", &to)),
         Reply::Huge => {
             let len = 5 * 1024 * 1024;
@@ -81,11 +83,30 @@ fn build(reply: Reply) -> Response<Box<dyn Read + Send>> {
     }
 }
 
-fn png(w: u32, h: u32) -> Vec<u8> {
+fn encoded(w: u32, h: u32, format: image::ImageFormat) -> Vec<u8> {
     let im = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255]));
     let mut out = Cursor::new(Vec::new());
-    im.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    im.write_to(&mut out, format).unwrap();
     out.into_inner()
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    encoded(w, h, image::ImageFormat::Png)
+}
+
+#[test]
+fn decodes_favicon_ico_fallback() {
+    let srv = serve(|path| match path {
+        "/" => Reply::Html(r#"<title>Ico</title><link rel="icon" href="/logo.svg">"#.into()),
+        "/favicon.ico" => Reply::Ico(encoded(32, 32, image::ImageFormat::Ico)),
+        // Were the SVG chosen, this 404 would leave the row without a favicon.
+        _ => Reply::NotFound,
+    });
+    let row = fetch_meta(&url(&format!("{}/", srv.base)), &test_policy());
+    assert_eq!(row.status, "ok");
+    let icon = image::load_from_memory_with_format(&row.favicon_png.expect("favicon"), image::ImageFormat::Png)
+        .unwrap();
+    assert_eq!((icon.width(), icon.height()), (32, 32));
 }
 
 fn test_policy() -> FetchPolicy {

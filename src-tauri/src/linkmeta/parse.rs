@@ -11,8 +11,8 @@ pub struct PageMeta {
     pub icon_url: Option<Url>,
 }
 
-/// Title from `og:title`, then `<title>`; icon from `<link rel~=icon>` (largest declared
-/// size up to 64 px, else the first), else `/favicon.ico`.
+/// Title from `og:title`, then `<title>`; icon from `<link rel~=icon>` (see [`pick_icon`]),
+/// else `/favicon.ico`.
 pub fn parse_page(html: &str, base: &Url) -> PageMeta {
     let doc = Html::parse_document(html);
     let og = sel(r#"meta[property="og:title"], meta[name="og:title"]"#);
@@ -40,21 +40,53 @@ fn contains_ignore_case(hay: &str, needle: &str) -> bool {
     hay.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
+/// How likely an icon link is to decode with our `image` build (PNG, ICO, BMP).
+#[derive(Clone, Copy, PartialEq)]
+enum IconKind {
+    /// Declared or named as PNG / ICO / BMP.
+    Decodable,
+    /// Anything else except SVG (e.g. an extension-less URL that may still be PNG).
+    Other,
+}
+
+fn icon_kind(url: &Url, mime: Option<&str>) -> Option<IconKind> {
+    let mime = mime.map(|m| m.trim().to_ascii_lowercase()).unwrap_or_default();
+    let ext = url.path().rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if mime.contains("svg") || ext == "svg" {
+        return None;
+    }
+    let decodable_mime = ["image/png", "image/x-icon", "image/vnd.microsoft.icon", "image/ico", "image/bmp"];
+    if decodable_mime.contains(&mime.as_str()) || ["png", "ico", "bmp"].contains(&ext.as_str()) {
+        Some(IconKind::Decodable)
+    } else {
+        Some(IconKind::Other)
+    }
+}
+
+/// SVG icons are never chosen; decodable ones win over others; within a group the largest
+/// declared size up to 64 px wins, else the first.
 fn pick_icon(doc: &Html, base: &Url) -> Option<Url> {
-    let icons: Vec<(Url, Option<u32>)> = doc
+    let icons: Vec<(Url, Option<u32>, IconKind)> = doc
         .select(&sel("link[rel][href]"))
         .filter(|l| l.value().attr("rel").is_some_and(|r| r.split_whitespace().any(|t| t.eq_ignore_ascii_case("icon"))))
         .filter_map(|l| {
             let url = base.join(l.value().attr("href")?.trim()).ok()?;
-            matches!(url.scheme(), "http" | "https").then(|| (url, l.value().attr("sizes").and_then(largest_size)))
+            if !matches!(url.scheme(), "http" | "https") {
+                return None;
+            }
+            let kind = icon_kind(&url, l.value().attr("type"))?;
+            Some((url, l.value().attr("sizes").and_then(largest_size), kind))
         })
         .collect();
-    let best_fitting = icons
-        .iter()
-        .filter(|(_, s)| s.is_some_and(|px| px <= MAX_ICON_PX))
-        .max_by_key(|(_, s)| *s)
-        .map(|(u, _)| u.clone());
-    best_fitting.or_else(|| icons.into_iter().next().map(|(u, _)| u))
+    let pick = |kind: IconKind| {
+        let group = || icons.iter().filter(move |(_, _, k)| *k == kind);
+        group()
+            .filter(|(_, s, _)| s.is_some_and(|px| px <= MAX_ICON_PX))
+            .max_by_key(|(_, s, _)| *s)
+            .or_else(|| group().next())
+            .map(|(u, _, _)| u.clone())
+    };
+    pick(IconKind::Decodable).or_else(|| pick(IconKind::Other))
 }
 
 /// Largest edge among `sizes="16x16 32x32"`; `None` for `any` or unparseable values.
@@ -109,6 +141,29 @@ mod tests {
             <link rel="icon" href="/32.png" sizes="32x32">
         </head>"#;
         assert_eq!(parse_page(html, &base()).icon_url.unwrap().path(), "/32.png");
+    }
+
+    #[test]
+    fn svg_icons_are_never_picked() {
+        let html = r#"<head>
+            <link rel="icon" href="/logo.svg" sizes="any">
+            <link rel="icon" href="/vector" type="image/svg+xml">
+            <link rel="icon" href="/fav.ico">
+        </head>"#;
+        assert_eq!(parse_page(html, &base()).icon_url.unwrap().path(), "/fav.ico");
+        let only_svg = r#"<head><link rel="icon" href="/logo.svg"></head>"#;
+        assert_eq!(parse_page(only_svg, &base()).icon_url.unwrap().as_str(), "https://example.com/favicon.ico");
+    }
+
+    #[test]
+    fn decodable_icon_preferred_over_unknown_type() {
+        let html = r#"<head>
+            <link rel="icon" href="/icon.webp" sizes="32x32">
+            <link rel="icon" href="/icon-16.png" sizes="16x16">
+        </head>"#;
+        assert_eq!(parse_page(html, &base()).icon_url.unwrap().path(), "/icon-16.png");
+        let unknown_only = r#"<head><link rel="icon" href="/icon?v=2"></head>"#;
+        assert_eq!(parse_page(unknown_only, &base()).icon_url.unwrap().path(), "/icon");
     }
 
     #[test]

@@ -168,6 +168,25 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Crates whose debug logs name the hosts they connect to (reqwest "starting new
+/// connection", hyper-util's connector, rustls "No cached session for <server name>").
+/// Link hosts come from the user's clipboard, so these crates are capped at Warn in every
+/// build: the log file must never reveal which sites were copied.
+const HOST_LOGGING_CRATES: [&str; 4] = ["reqwest", "hyper_util", "hyper", "rustls"];
+
+/// Global level (Info in release, Debug in dev builds) plus the per-crate caps above.
+fn log_levels() -> (log::LevelFilter, Vec<(&'static str, log::LevelFilter)>) {
+    let global = if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Info };
+    (global, HOST_LOGGING_CRATES.iter().map(|c| (*c, log::LevelFilter::Warn)).collect())
+}
+
+fn log_builder() -> tauri_plugin_log::Builder {
+    let (global, per_crate) = log_levels();
+    per_crate
+        .into_iter()
+        .fold(tauri_plugin_log::Builder::new().level(global), |b, (krate, level)| b.level_for(krate, level))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -175,7 +194,7 @@ pub fn run() {
             // Task 15 shows the popup here.
             log::info!("second instance launched");
         }))
-        .plugin(tauri_plugin_log::Builder::new().build())
+        .plugin(log_builder().build())
         .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![greet])
@@ -185,6 +204,21 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use log::LevelFilter;
+
+    use super::log_levels;
+
     #[test]
     fn crate_builds() {}
+
+    #[test]
+    fn network_crates_never_log_below_warn() {
+        let (global, per_crate) = log_levels();
+        let expected = if cfg!(debug_assertions) { LevelFilter::Debug } else { LevelFilter::Info };
+        assert_eq!(global, expected);
+        for krate in ["reqwest", "hyper_util", "hyper", "rustls"] {
+            let level = per_crate.iter().find(|(c, _)| *c == krate).map(|(_, l)| *l);
+            assert_eq!(level, Some(LevelFilter::Warn), "{krate}");
+        }
+    }
 }

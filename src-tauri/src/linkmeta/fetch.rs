@@ -158,7 +158,7 @@ fn read_capped(mut resp: Response, max: usize, deadline: Instant) -> Result<Vec<
     Ok(body)
 }
 
-/// Decodes a favicon (formats the `image` build supports: PNG, BMP) and re-encodes it
+/// Decodes a favicon (formats the `image` build supports: PNG, ICO, BMP) and re-encodes it
 /// as PNG no larger than 64x64. Oversized or undecodable images yield `None`.
 fn icon_png(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
