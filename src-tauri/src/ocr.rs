@@ -1,0 +1,268 @@
+//! Background worker that makes copied images searchable with the built-in offline
+//! Windows OCR (spec section 6.8).
+//!
+//! Never logs recognized text; only item ids and statuses.
+
+use std::borrow::Cow;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
+
+use image::RgbaImage;
+use image::imageops::{self, FilterType};
+use serde_json::json;
+use tauri::{AppHandle, Emitter};
+use windows::Globalization::Language;
+use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
+use windows::Media::Ocr::OcrEngine;
+use windows::Storage::Streams::DataWriter;
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
+use windows::core::HSTRING;
+
+use crate::model::Payload;
+use crate::store::{OcrRow, Store};
+
+const BATCH: u32 = 16;
+
+pub enum OcrOutcome {
+    Text { text: String, lang: String },
+    /// No OCR recognizer is installed for the user's languages or English.
+    Unavailable,
+}
+
+/// The user's profile languages first, then English; `None` if no recognizer is installed.
+fn engine() -> Option<OcrEngine> {
+    OcrEngine::TryCreateFromUserProfileLanguages().ok().or_else(|| {
+        let en = Language::CreateLanguage(&HSTRING::from("en-US")).ok()?;
+        OcrEngine::TryCreateFromLanguage(&en).ok()
+    })
+}
+
+/// Whether an OCR recognizer is installed. Checked once per process.
+pub fn ocr_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| engine().is_some())
+}
+
+/// Recognizes the text in `img`, lines joined with `\n`.
+pub fn recognize(img: &RgbaImage) -> windows::core::Result<OcrOutcome> {
+    let Some(engine) = engine() else {
+        return Ok(OcrOutcome::Unavailable);
+    };
+    let img = downscale_to_fit(img, OcrEngine::MaxImageDimension()?);
+    let (w, h) = img.dimensions();
+
+    // RGBA -> premultiplied BGRA8, the layout SoftwareBitmap::CreateCopyFromBuffer expects.
+    let mut bgra = Vec::with_capacity(img.as_raw().len());
+    for p in img.pixels() {
+        let [r, g, b, a] = p.0;
+        let pm = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+        bgra.extend_from_slice(&[pm(b), pm(g), pm(r), a]);
+    }
+    let writer = DataWriter::new()?;
+    writer.WriteBytes(&bgra)?;
+    let buffer = writer.DetachBuffer()?;
+    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w as i32, h as i32)?;
+
+    let result = engine.RecognizeAsync(&bitmap)?.join()?;
+    let mut lines = Vec::new();
+    for line in result.Lines()? {
+        lines.push(line.Text()?.to_string_lossy());
+    }
+    let lang = engine.RecognizerLanguage()?.LanguageTag()?.to_string_lossy();
+    Ok(OcrOutcome::Text { text: lines.join("\n"), lang })
+}
+
+/// Shrinks `img` so neither side exceeds `max_dim`, keeping the aspect ratio.
+/// Images that already fit are returned borrowed.
+pub fn downscale_to_fit(img: &RgbaImage, max_dim: u32) -> Cow<'_, RgbaImage> {
+    let (w, h) = img.dimensions();
+    let longest = w.max(h);
+    if longest <= max_dim {
+        return Cow::Borrowed(img);
+    }
+    let scale = |side: u32| {
+        let s = (side as u64 * max_dim as u64 + longest as u64 / 2) / longest as u64;
+        (s as u32).clamp(1, max_dim)
+    };
+    Cow::Owned(imageops::resize(img, scale(w), scale(h), FilterType::Triangle))
+}
+
+/// Starts the OCR worker on a below-normal-priority thread. It first processes images left
+/// pending by earlier runs, then re-scans the pending images whenever an id arrives on `rx`,
+/// one image at a time.
+pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        // SAFETY: plain Win32/WinRT calls on the current thread with valid arguments.
+        unsafe {
+            if let Err(e) = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) {
+                log::warn!("lowering ocr thread priority failed: {e}");
+            }
+            if let Err(e) = RoInitialize(RO_INIT_MULTITHREADED) {
+                log::warn!("ocr thread RoInitialize failed: {e}");
+            }
+        }
+        let mut emit = |id: i64| {
+            let _ = app.emit("history-changed", json!({ "id": id, "isNew": false }));
+        };
+        drain(&store, &ocr_png, &mut emit);
+        while rx.recv().is_ok() {
+            while rx.try_recv().is_ok() {}
+            drain(&store, &ocr_png, &mut emit);
+        }
+    })
+}
+
+fn row(status: &str) -> OcrRow {
+    OcrRow { text: String::new(), lang: String::new(), status: status.into() }
+}
+
+fn ocr_png(png: &[u8]) -> OcrRow {
+    let img = match image::load_from_memory_with_format(png, image::ImageFormat::Png) {
+        Ok(img) => img.to_rgba8(),
+        Err(e) => {
+            log::warn!("ocr: decoding image failed: {e}");
+            return row("failed");
+        }
+    };
+    match recognize(&img) {
+        Ok(OcrOutcome::Text { text, lang }) => OcrRow { text, lang, status: "ok".into() },
+        Ok(OcrOutcome::Unavailable) => row("unavailable"),
+        Err(e) => {
+            log::warn!("ocr: recognition failed: {e}");
+            row("failed")
+        }
+    }
+}
+
+/// Runs `ocr` on every pending image until none are left or the store stops making progress.
+fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut(i64)) {
+    loop {
+        let batch = match store.pending_ocr(BATCH) {
+            Ok(b) => b,
+            Err(e) => {
+                log::warn!("ocr scan failed: {e}");
+                return;
+            }
+        };
+        if batch.is_empty() {
+            return;
+        }
+        let mut progressed = false;
+        for id in batch {
+            let r = match store.payload(id) {
+                Ok(Some(Payload::Image { png, .. })) => ocr(&png),
+                Ok(Some(Payload::Text(_))) => row("failed"),
+                Ok(None) => {
+                    // Deleted since the scan; no longer pending.
+                    progressed = true;
+                    continue;
+                }
+                Err(e) => {
+                    log::warn!("loading image failed id={id}: {e}");
+                    continue;
+                }
+            };
+            let status = r.status.clone();
+            match store.set_ocr(id, r, crate::now_ms()) {
+                Ok(()) => {
+                    log::info!("ocr id={id} status={status}");
+                    progressed = true;
+                    on_update(id);
+                }
+                Err(e) if e.is_constraint() => {
+                    log::debug!("ocr dropped id={id}: item gone");
+                    progressed = true;
+                }
+                Err(e) => log::warn!("storing ocr failed id={id}: {e}"),
+            }
+        }
+        if !progressed {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::io::Cursor;
+
+    use super::*;
+    use crate::model::{Filter, ItemKind};
+    use crate::store::{NewItem, SearchQuery};
+
+    fn open() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("hikae.db"), &[7; 32]).unwrap();
+        (dir, store)
+    }
+
+    fn image_item(s: &Store, shade: u8, at: i64) -> i64 {
+        let img = RgbaImage::from_pixel(4, 3, image::Rgba([shade, shade, shade, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let item = NewItem {
+            kind: ItemKind::Image,
+            payload: Payload::Image { png, width: 4, height: 3 },
+            color: None,
+            source_app: None,
+        };
+        s.insert_or_bump(item, at).unwrap().id
+    }
+
+    fn search(s: &Store, text: &str) -> Vec<i64> {
+        let q = SearchQuery { text: text.into(), filter: Filter::All, board_id: None, limit: 10 };
+        s.search(&q, 10).unwrap().into_iter().map(|i| i.id).collect()
+    }
+
+    #[test]
+    fn downscale_respects_max_dimension() {
+        let big = RgbaImage::new(5000, 1000);
+        let out = downscale_to_fit(&big, 2600);
+        assert!(matches!(out, Cow::Owned(_)));
+        assert_eq!(out.dimensions(), (2600, 520));
+
+        let small = RgbaImage::new(800, 600);
+        let out = downscale_to_fit(&small, 2600);
+        assert!(matches!(out, Cow::Borrowed(_)));
+        assert_eq!(out.dimensions(), (800, 600));
+    }
+
+    #[test]
+    fn drain_processes_each_pending_image_once_and_indexes_text() {
+        let (_dir, s) = open();
+        let a = image_item(&s, 10, 1);
+        let b = image_item(&s, 200, 2);
+        let calls = Cell::new(0);
+        let ocr = |_: &[u8]| {
+            calls.set(calls.get() + 1);
+            OcrRow { text: "invoice number".into(), lang: "en-US".into(), status: "ok".into() }
+        };
+        let updated = RefCell::new(Vec::new());
+        drain(&s, &ocr, &mut |id| updated.borrow_mut().push(id));
+
+        assert_eq!(calls.get(), 2);
+        assert_eq!(*updated.borrow(), vec![b, a]);
+        assert!(s.pending_ocr(10).unwrap().is_empty());
+        let mut found = search(&s, "invoice");
+        found.sort();
+        assert_eq!(found, vec![a, b]);
+
+        drain(&s, &ocr, &mut |_| panic!("nothing left to process"));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn drain_ignores_items_deleted_during_recognition() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let ocr = |_: &[u8]| {
+            s.delete_item(id).unwrap();
+            OcrRow { text: "gone".into(), lang: "en-US".into(), status: "ok".into() }
+        };
+        drain(&s, &ocr, &mut |_| panic!("deleted item must not be reported"));
+        assert!(s.pending_ocr(10).unwrap().is_empty());
+    }
+}

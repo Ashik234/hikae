@@ -31,6 +31,13 @@ pub enum StoreError {
     Invalid(String),
 }
 
+impl StoreError {
+    /// True for constraint violations, e.g. writing worker results for an item deleted meanwhile.
+    pub fn is_constraint(&self) -> bool {
+        matches!(self, StoreError::Sql(rusqlite::Error::SqliteFailure(f, _)) if f.code == ErrorCode::ConstraintViolation)
+    }
+}
+
 const DB_FILE: &str = "hikae.db";
 const KEY_FILE: &str = "db.key";
 

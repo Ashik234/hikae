@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::JoinHandle;
 
-use rusqlite::ErrorCode;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
@@ -20,7 +19,7 @@ pub use parse::{PageMeta, parse_page};
 pub use rules::{ip_is_public, url_allowed};
 
 use crate::settings::SettingsState;
-use crate::store::{LinkMetaRow, Store, StoreError};
+use crate::store::{LinkMetaRow, Store};
 
 const BATCH: u32 = 20;
 
@@ -99,7 +98,7 @@ fn drain(
                     progressed = true;
                     on_update(id);
                 }
-                Err(e) if is_constraint(&e) => {
+                Err(e) if e.is_constraint() => {
                     // The item was deleted while its page was being fetched.
                     log::debug!("link meta dropped id={id}: item gone");
                     progressed = true;
@@ -111,10 +110,6 @@ fn drain(
             return;
         }
     }
-}
-
-fn is_constraint(e: &StoreError) -> bool {
-    matches!(e, StoreError::Sql(rusqlite::Error::SqliteFailure(f, _)) if f.code == ErrorCode::ConstraintViolation)
 }
 
 #[cfg(test)]

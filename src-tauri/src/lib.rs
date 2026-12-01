@@ -5,6 +5,7 @@ pub mod frecency;
 pub mod ingest;
 pub mod linkmeta;
 pub mod model;
+pub mod ocr;
 pub mod privacy;
 pub mod settings;
 pub mod store;
@@ -150,6 +151,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     prune_now(&store, &app.state::<SettingsState>());
 
+    if let Some(ocr_rx) = app.state::<WorkerReceivers>().ocr_rx.lock().unwrap().take() {
+        // Also processes images left pending by earlier runs.
+        ocr::spawn_worker(store.clone(), ocr_rx, app.handle().clone());
+    }
     if let Some(link_rx) = app.state::<WorkerReceivers>().link_rx.lock().unwrap().take() {
         linkmeta::spawn_worker(store.clone(), link_rx, app.handle().clone());
         // Picks up links left pending (or failed) by earlier runs.
