@@ -1,4 +1,5 @@
 pub mod detect;
+pub mod frecency;
 pub mod model;
 pub mod privacy;
 
