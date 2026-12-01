@@ -63,10 +63,15 @@ pub fn unprotect(blob: &[u8]) -> Result<Vec<u8>, CryptoError> {
 
 pub fn load_or_create_key(dir: &Path) -> Result<[u8; 32], CryptoError> {
     let path = dir.join(KEY_FILE);
-    if path.exists() {
-        let blob = std::fs::read(&path)?;
-        let plain = unprotect(&blob).map_err(|_| CryptoError::KeyUnavailable)?;
-        return <[u8; 32]>::try_from(plain.as_slice()).map_err(|_| CryptoError::KeyUnavailable);
+    // Only NotFound means "create"; any other read error must never lead to overwriting the key.
+    match std::fs::read(&path) {
+        Ok(blob) => {
+            let plain = unprotect(&blob).map_err(|_| CryptoError::KeyUnavailable)?;
+            return <[u8; 32]>::try_from(plain.as_slice())
+                .map_err(|_| CryptoError::KeyUnavailable);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(CryptoError::Io(e)),
     }
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| CryptoError::Dpapi(format!("rng: {e}")))?;
@@ -110,6 +115,15 @@ mod tests {
             load_or_create_key(d.path()),
             Err(CryptoError::KeyUnavailable)
         ));
+    }
+
+    #[test]
+    fn unreadable_key_path_is_never_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("db.key");
+        std::fs::create_dir(&p).unwrap();
+        assert!(load_or_create_key(d.path()).is_err());
+        assert!(p.is_dir());
     }
 
     #[test]
