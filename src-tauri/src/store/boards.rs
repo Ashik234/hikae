@@ -1,3 +1,5 @@
+use rusqlite::{OptionalExtension, params};
+
 use super::{Store, StoreError};
 use crate::model::Board;
 
@@ -30,5 +32,150 @@ impl Store {
             [board_id, item_id],
         )?;
         Ok(())
+    }
+}
+
+pub struct LinkMetaRow {
+    pub title: Option<String>,
+    pub favicon_png: Option<Vec<u8>>,
+    /// "ok" | "failed" | "skipped"
+    pub status: String,
+}
+
+pub struct OcrRow {
+    pub text: String,
+    pub lang: String,
+    /// "ok" | "unavailable" | "failed"
+    pub status: String,
+}
+
+fn clean_name(name: &str) -> Result<&str, StoreError> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err(StoreError::Invalid("board name is empty".into()));
+    }
+    Ok(n)
+}
+
+fn map_name_err(e: rusqlite::Error) -> StoreError {
+    match &e {
+        rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation => {
+            StoreError::Invalid("a board with that name already exists".into())
+        }
+        _ => e.into(),
+    }
+}
+
+impl Store {
+    pub fn create_board(&self, name: &str) -> Result<Board, StoreError> {
+        let name = clean_name(name)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO boards(name, position, is_system)
+             VALUES (?1, (SELECT COALESCE(MAX(position) + 1, 0) FROM boards), 0)",
+            [name],
+        )
+        .map_err(map_name_err)?;
+        let id = conn.last_insert_rowid();
+        let position = conn.query_row("SELECT position FROM boards WHERE id = ?1", [id], |r| r.get(0))?;
+        Ok(Board { id, name: name.to_string(), position, is_system: false, item_count: 0 })
+    }
+
+    pub fn rename_board(&self, id: i64, name: &str) -> Result<(), StoreError> {
+        let name = clean_name(name)?;
+        let conn = self.conn.lock().unwrap();
+        conn.execute("UPDATE boards SET name = ?1 WHERE id = ?2", params![name, id])
+            .map_err(map_name_err)?;
+        Ok(())
+    }
+
+    /// Deletes a board but never its items. The system board cannot be deleted.
+    pub fn delete_board(&self, id: i64) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let system: Option<bool> = conn
+            .query_row("SELECT is_system FROM boards WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?;
+        match system {
+            Some(true) => Err(StoreError::Invalid("the Pinned board cannot be deleted".into())),
+            Some(false) => {
+                conn.execute("DELETE FROM boards WHERE id = ?1", [id])?;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    pub fn reorder_boards(&self, ids_in_order: &[i64]) -> Result<(), StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        for (pos, id) in ids_in_order.iter().enumerate() {
+            tx.execute("UPDATE boards SET position = ?1 WHERE id = ?2", params![pos as i64, id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn remove_from_board(&self, item_id: i64, board_id: i64) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM board_items WHERE board_id = ?1 AND item_id = ?2",
+            [board_id, item_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_link_meta(&self, id: i64, m: LinkMetaRow, now_ms: i64) -> Result<(), StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO link_meta(item_id, title, favicon, fetched_at, status) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(item_id) DO UPDATE SET title = excluded.title, favicon = excluded.favicon,
+                 fetched_at = excluded.fetched_at, status = excluded.status",
+            params![id, m.title, m.favicon_png, now_ms, m.status],
+        )?;
+        tx.execute(
+            "UPDATE items_fts SET title = ?1 WHERE rowid = ?2",
+            params![m.title.as_deref().unwrap_or(""), id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Link items that have no `link_meta` row yet, newest first, with their URL text.
+    pub fn pending_links(&self, limit: u32) -> Result<Vec<(i64, String)>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, COALESCE(text, '') FROM items
+             WHERE kind = 'link' AND id NOT IN (SELECT item_id FROM link_meta)
+             ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn set_ocr(&self, id: i64, r: OcrRow, now_ms: i64) -> Result<(), StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO ocr(item_id, text, lang, done_at, status) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(item_id) DO UPDATE SET text = excluded.text, lang = excluded.lang,
+                 done_at = excluded.done_at, status = excluded.status",
+            params![id, r.text, r.lang, now_ms, r.status],
+        )?;
+        tx.execute("UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2", params![r.text, id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Image items that have no `ocr` row yet, newest first.
+    pub fn pending_ocr(&self, limit: u32) -> Result<Vec<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id FROM items
+             WHERE kind = 'image' AND id NOT IN (SELECT item_id FROM ocr)
+             ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 }

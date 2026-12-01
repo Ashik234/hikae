@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Cursor;
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -11,6 +12,8 @@ pub const MAX_TEXT_BYTES: usize = 1_048_576;
 pub const TRUNCATION_MARKER: &str = "\n… [truncated by Hikae]";
 const THUMB_SIDE: u32 = 320;
 const PREVIEW_CHARS: usize = 500;
+const IMAGE_PREVIEW_CHARS: usize = 200;
+const URL_SCAN_CHARS: usize = 2048;
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
 pub struct NewItem {
@@ -125,6 +128,97 @@ fn ids_of(conn: &Connection, sql: &str, p: impl rusqlite::Params) -> rusqlite::R
     conn.prepare(sql)?.query_map(p, |r| r.get(0))?.collect()
 }
 
+/// Builds list-row views for `ids` (text preview, link title/domain/favicon, image OCR
+/// snippet, board membership) in two queries, in the order of `ids`; unknown ids are
+/// skipped. Shared by detail, search and the shelf.
+pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result<Vec<ItemSummary>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let id_in = super::search::id_list(ids.iter().copied());
+    let mut boards: HashMap<i64, Vec<i64>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT item_id, board_id FROM board_items WHERE item_id IN ({id_in}) ORDER BY board_id"
+        ))?;
+        for r in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            let (item, board) = r?;
+            boards.entry(item).or_default().push(board);
+        }
+    }
+    let mut by_id: HashMap<i64, ItemSummary> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT i.id, i.kind, substr(i.text, 1, ?1), i.source_app, i.meta_json, i.last_copied_at,
+                i.use_count, lm.title, COALESCE(lm.favicon IS NOT NULL, 0), substr(o.text, 1, ?2)
+         FROM items i
+         LEFT JOIN link_meta lm ON lm.item_id = i.id
+         LEFT JOIN ocr o ON o.item_id = i.id
+         WHERE i.id IN ({id_in})"
+    ))?;
+    let rows = stmt.query_map(
+        params![URL_SCAN_CHARS as i64, IMAGE_PREVIEW_CHARS as i64],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, bool>(8)?,
+                r.get::<_, Option<String>>(9)?,
+            ))
+        },
+    )?;
+    for row in rows {
+        let (id, kind, text, source_app, meta, last_copied_at, use_count, title, has_favicon, ocr_text) =
+            row?;
+        let kind = parse_kind(&kind);
+        let meta_value =
+            meta.as_deref().and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok());
+        let image_size = meta_value
+            .as_ref()
+            .and_then(|v| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)));
+        let color = meta_value.as_ref().and_then(|v| v.get("color")?.as_str().map(str::to_string));
+        let domain = if kind == ItemKind::Link {
+            text.as_deref()
+                .and_then(|t| url::Url::parse(t.trim()).ok())
+                .and_then(|u| u.host_str().map(str::to_string))
+        } else {
+            None
+        };
+        let preview = if kind == ItemKind::Image {
+            ocr_text.unwrap_or_default()
+        } else {
+            text.as_deref().unwrap_or("").chars().take(PREVIEW_CHARS).collect()
+        };
+        by_id.insert(
+            id,
+            ItemSummary {
+                id,
+                kind,
+                preview,
+                title,
+                domain,
+                has_favicon,
+                color,
+                image_size,
+                source_app,
+                last_copied_at,
+                use_count,
+                board_ids: boards.remove(&id).unwrap_or_default(),
+            },
+        );
+    }
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
+pub(crate) fn load_summary(conn: &Connection, id: i64) -> rusqlite::Result<Option<ItemSummary>> {
+    Ok(load_summaries(conn, &[id])?.pop())
+}
+
 const NOT_ON_BOARD: &str = "id NOT IN (SELECT item_id FROM board_items)";
 
 impl Store {
@@ -188,66 +282,21 @@ impl Store {
 
     pub fn item_detail(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
         let conn = self.conn.lock().unwrap();
-        type Row = (String, Option<String>, Option<String>, Option<String>, i64, i64, Option<String>);
-        let row: Option<Row> = conn
-            .query_row(
-                "SELECT kind, text, source_app, meta_json, last_copied_at, use_count,
-                        (SELECT title FROM link_meta WHERE item_id = items.id)
-                 FROM items WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
-                },
-            )
-            .optional()?;
-        let Some((kind, text, source_app, meta, last_copied_at, use_count, title)) = row else {
+        let Some(summary) = load_summary(&conn, id)? else {
             return Ok(None);
         };
-        let kind = parse_kind(&kind);
-        let meta_value = meta.as_deref().and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok());
-        let image_size = meta_value
-            .as_ref()
-            .and_then(|v| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)));
-        let link_text = if kind == ItemKind::Link { text.as_deref() } else { None };
-        let domain = link_text
-            .and_then(|t| url::Url::parse(t.trim()).ok())
-            .and_then(|u| u.host_str().map(str::to_string));
-        let has_favicon: bool = conn
-            .query_row(
-                "SELECT favicon IS NOT NULL FROM link_meta WHERE item_id = ?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(false);
-        let board_ids = ids_of(
-            &conn,
-            "SELECT board_id FROM board_items WHERE item_id = ?1 ORDER BY board_id",
-            [id],
-        )?;
-        let color = meta_value
-            .as_ref()
-            .and_then(|v| v.get("color")?.as_str().map(str::to_string));
-        let preview = text.as_deref().unwrap_or("").chars().take(PREVIEW_CHARS).collect();
-        Ok(Some(ItemDetail {
-            summary: ItemSummary {
-                id,
-                kind,
-                preview,
-                title,
-                domain,
-                has_favicon,
-                color,
-                image_size,
-                source_app,
-                last_copied_at,
-                use_count,
-                board_ids,
-            },
-            text,
-            ocr_text: None,
-            ocr_status: None,
-        }))
+        let text: Option<String> =
+            conn.query_row("SELECT text FROM items WHERE id = ?1", [id], |r| r.get(0))?;
+        let ocr: Option<(Option<String>, String)> = conn
+            .query_row("SELECT text, status FROM ocr WHERE item_id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let (ocr_text, ocr_status) = match ocr {
+            Some((t, s)) => (t, Some(s)),
+            None => (None, None),
+        };
+        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status }))
     }
 
     pub fn payload(&self, id: i64) -> Result<Option<Payload>, StoreError> {

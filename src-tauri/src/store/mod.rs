@@ -1,6 +1,7 @@
 mod boards;
 mod items;
 mod migrations;
+mod search;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use std::sync::Mutex;
 use rusqlite::{Connection, ErrorCode};
 
 use crate::crypto::{self, CryptoError};
+pub use boards::*;
 pub use items::*;
+pub use search::*;
 pub use migrations::LATEST_VERSION;
 
 pub struct Store {
@@ -24,6 +27,8 @@ pub enum StoreError {
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Invalid(String),
 }
 
 const DB_FILE: &str = "hikae.db";
@@ -53,7 +58,7 @@ impl Store {
             .map_err(|e| if is_not_a_db(&e) { StoreError::BadKey } else { e.into() })?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000;",
+            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000; PRAGMA cache_size = -65536;",
         )?;
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;

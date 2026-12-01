@@ -1,0 +1,234 @@
+mod common;
+
+use common::{TempStore, temp_store};
+use hikae_lib::model::{Filter, ItemKind, ItemSummary, Payload};
+use hikae_lib::store::*;
+
+const DAY: i64 = 24 * 3600 * 1000;
+
+fn item(kind: ItemKind, s: &str) -> NewItem {
+    NewItem { kind, payload: Payload::Text(s.into()), color: None, source_app: None }
+}
+
+fn text(s: &str) -> NewItem {
+    item(ItemKind::Text, s)
+}
+
+fn q(s: &str) -> SearchQuery {
+    SearchQuery { text: s.into(), filter: Filter::All, board_id: None, limit: 50 }
+}
+
+fn previews(v: &[ItemSummary]) -> Vec<&str> {
+    v.iter().map(|i| i.preview.as_str()).collect()
+}
+
+fn png(w: u32, h: u32) -> Payload {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba([1, 2, 3, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    Payload::Image { png: out.into_inner(), width: w, height: h }
+}
+
+fn found(t: &TempStore, text_q: &str, id: i64) -> bool {
+    t.store.search(&q(text_q), 10).unwrap().iter().any(|i| i.id == id)
+}
+
+#[test]
+fn search_finds_substring_in_text_title_and_ocr() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("learn about tauri apps"), 1).unwrap().id;
+    let l = s.insert_or_bump(item(ItemKind::Link, "https://github.com/x/y"), 2).unwrap().id;
+    let i = s
+        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: png(4, 4), color: None, source_app: None }, 3)
+        .unwrap()
+        .id;
+    s.set_link_meta(
+        l,
+        LinkMetaRow { title: Some("GitHub – Tauri".into()), favicon_png: Some(vec![1]), status: "ok".into() },
+        4,
+    )
+    .unwrap();
+    s.set_ocr(i, OcrRow { text: "Invoice #42".into(), lang: "en".into(), status: "ok".into() }, 5)
+        .unwrap();
+    assert!(found(&t, "tauri", a));
+    assert!(found(&t, "tauri", l));
+    assert!(found(&t, "invoice", i));
+    assert!(found(&t, "#42", i));
+    // summaries carry the new metadata
+    let r = s.search(&q("invoice"), 10).unwrap();
+    assert_eq!(r[0].preview, "Invoice #42");
+    let d = s.item_detail(l).unwrap().unwrap();
+    assert_eq!(d.summary.title.as_deref(), Some("GitHub – Tauri"));
+    assert!(d.summary.has_favicon);
+    let d = s.item_detail(i).unwrap().unwrap();
+    assert_eq!(d.ocr_text.as_deref(), Some("Invoice #42"));
+    assert_eq!(d.ocr_status.as_deref(), Some("ok"));
+}
+
+#[test]
+fn search_treats_fts_syntax_literally() {
+    let t = temp_store();
+    let s = &t.store;
+    for q_ in ["\"", "a*", "-x", "col:val", "(paren", "AND", "NEAR", "🙂", "控え"] {
+        s.search(&q(q_), 0).unwrap();
+    }
+    s.insert_or_bump(text("key:value pair"), 1).unwrap();
+    assert_eq!(s.search(&q("key:value"), 2).unwrap().len(), 1);
+    assert_eq!(s.search(&q("\"key"), 2).unwrap().len(), 0);
+}
+
+#[test]
+fn search_short_query_uses_like() {
+    let t = temp_store();
+    let s = &t.store;
+    s.insert_or_bump(text("ab cd"), 1).unwrap();
+    s.insert_or_bump(text("100% sure"), 2).unwrap();
+    assert_eq!(s.search(&q("ab"), 3).unwrap().len(), 1);
+    assert!(s.search(&q("zz"), 3).unwrap().is_empty());
+    // LIKE wildcards are literal
+    assert_eq!(previews(&s.search(&q("%"), 3).unwrap()), ["100% sure"]);
+    assert!(s.search(&q("_"), 3).unwrap().is_empty());
+}
+
+#[test]
+fn search_japanese_substring() {
+    let t = temp_store();
+    let s = &t.store;
+    s.insert_or_bump(text("控えを取る"), 1).unwrap();
+    assert_eq!(s.search(&q("控え"), 2).unwrap().len(), 1);
+    assert_eq!(s.search(&q("控えを"), 2).unwrap().len(), 1);
+}
+
+#[test]
+fn filter_code_includes_json() {
+    let t = temp_store();
+    let s = &t.store;
+    s.insert_or_bump(item(ItemKind::Code, "fn main() {}"), 1).unwrap();
+    s.insert_or_bump(item(ItemKind::Json, "{\"a\": 1}"), 2).unwrap();
+    s.insert_or_bump(text("plain"), 3).unwrap();
+    let r = s.search(&SearchQuery { filter: Filter::Code, ..q("") }, 4).unwrap();
+    assert_eq!(r.len(), 2);
+    let r = s.search(&SearchQuery { filter: Filter::Links, ..q("") }, 4).unwrap();
+    assert!(r.is_empty());
+}
+
+#[test]
+fn board_name_matches_items() {
+    let t = temp_store();
+    let s = &t.store;
+    let foo = s.insert_or_bump(text("foo"), 1).unwrap().id;
+    s.insert_or_bump(text("bar"), 2).unwrap();
+    let b = s.create_board("Work").unwrap();
+    s.add_to_board(foo, b.id).unwrap();
+    assert_eq!(previews(&s.search(&q("work"), 3).unwrap()), ["foo"]);
+    // board scope
+    let r = s.search(&SearchQuery { board_id: Some(b.id), ..q("") }, 3).unwrap();
+    assert_eq!(previews(&r), ["foo"]);
+}
+
+#[test]
+fn empty_query_is_recency_ordered() {
+    let t = temp_store();
+    let s = &t.store;
+    s.insert_or_bump(text("old"), 1).unwrap();
+    s.insert_or_bump(text("new"), 3).unwrap();
+    s.insert_or_bump(text("mid"), 2).unwrap();
+    assert_eq!(previews(&s.search(&q("  "), 4).unwrap()), ["new", "mid", "old"]);
+    assert_eq!(s.search(&SearchQuery { limit: 2, ..q("") }, 4).unwrap().len(), 2);
+}
+
+#[test]
+fn frecency_and_recency_break_ties() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("report alpha"), 1).unwrap().id;
+    s.insert_or_bump(text("report beta"), 2).unwrap();
+    for n in 0..4 {
+        s.record_paste(a, 3 + n).unwrap();
+    }
+    // identical bm25 shape; the frequently pasted one wins
+    assert_eq!(s.search(&q("report"), 10).unwrap()[0].id, a);
+}
+
+fn paste_n(s: &Store, id: i64, n: i64, at: i64) {
+    for k in 0..n {
+        s.record_paste(id, at + k).unwrap();
+    }
+}
+
+#[test]
+fn frequent_requires_three_pastes_and_excludes_board_items() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("a"), 1).unwrap().id;
+    let b = s.insert_or_bump(text("b"), 1).unwrap().id;
+    let c = s.insert_or_bump(text("c"), 1).unwrap().id;
+    paste_n(s, a, 3, 10);
+    paste_n(s, b, 5, 10);
+    paste_n(s, c, 2, 10);
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    s.add_to_board(b, pinned).unwrap();
+    let f = s.frequent(8, 100).unwrap();
+    assert_eq!(f.iter().map(|i| i.id).collect::<Vec<_>>(), vec![a]);
+}
+
+#[test]
+fn frequent_decays_old_usage() {
+    let t = temp_store();
+    let s = &t.store;
+    let x = s.insert_or_bump(text("x"), 0).unwrap().id;
+    paste_n(s, x, 5, 1);
+    let now = 60 * DAY;
+    let y = s.insert_or_bump(text("y"), now).unwrap().id;
+    paste_n(s, y, 3, now);
+    let f = s.frequent(8, now + 10).unwrap();
+    assert_eq!(f.iter().map(|i| i.id).collect::<Vec<_>>(), vec![y, x]);
+    assert_eq!(s.frequent(1, now + 10).unwrap().len(), 1);
+}
+
+#[test]
+fn set_link_meta_and_ocr_replace_search_text() {
+    let t = temp_store();
+    let s = &t.store;
+    let l = s.insert_or_bump(item(ItemKind::Link, "https://example.com"), 1).unwrap().id;
+    let meta = |title: &str| LinkMetaRow { title: Some(title.into()), favicon_png: None, status: "ok".into() };
+    s.set_link_meta(l, meta("First Title"), 2).unwrap();
+    s.set_link_meta(l, meta("Second Title"), 3).unwrap();
+    assert!(!found(&t, "first title", l));
+    assert!(found(&t, "second title", l));
+}
+
+#[test]
+#[ignore]
+fn search_10k_under_50ms() {
+    let t = temp_store();
+    let s = &t.store;
+    // Varied pseudo-text: ~3000 distinct words from syllables, 12 words per item.
+    let syl = ["ka", "to", "mi", "re", "su", "no", "la", "vi", "pe", "dar", "mon", "sel", "tin", "gor", "ax"];
+    let mut seed = 12345u64;
+    let mut next = move |m: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as usize) % m
+    };
+    let word = |k: &mut dyn FnMut(usize) -> usize| {
+        let n = 2 + k(2);
+        (0..n).map(|_| syl[k(syl.len())]).collect::<String>()
+    };
+    for n in 0..10_000usize {
+        let body: Vec<String> = (0..12).map(|_| word(&mut next)).collect();
+        s.insert_or_bump(text(&format!("{} #{n}", body.join(" "))), n as i64).unwrap();
+    }
+    let queries = ["a", "ka", "kat", "tomi", "resu no", "dar", "xyz", "e", "mon", "#99", "ax", "selgor"];
+    let mut times = Vec::new();
+    for i in 0..20 {
+        let query = SearchQuery { limit: 200, ..q(queries[i % queries.len()]) };
+        let start = std::time::Instant::now();
+        s.search(&query, 20_000).unwrap();
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(|a, b| a.total_cmp(b));
+    let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
+    eprintln!("search p95 = {p95:.1} ms (all: {times:?})");
+    assert!(p95 < 50.0, "p95 {p95} ms");
+}
