@@ -1,4 +1,5 @@
 pub mod clipboard;
+pub mod commands;
 pub mod crypto;
 pub mod detect;
 pub mod frecency;
@@ -22,12 +23,6 @@ use ingest::{IngestOutcome, PauseState, Workers, ingest};
 use model::ItemKind;
 use settings::SettingsState;
 use store::{Store, open_or_recover};
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
 
 /// Set when the database was unreadable and had to be recreated (Task 21 shows a notice).
 pub struct RecoveredFlag(pub bool);
@@ -195,9 +190,34 @@ pub fn run() {
             log::info!("second instance launched");
         }))
         .plugin(log_builder().build())
-        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("img", |ctx, request| {
+            let store = ctx.app_handle().state::<Arc<Store>>();
+            let (status, body) = commands::img_response(&store, request.uri().path());
+            tauri::http::Response::builder()
+                .status(status)
+                .header("Content-Type", "image/png")
+                .body(body)
+                .expect("valid response")
+        })
         .setup(setup)
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![
+            commands::search_items,
+            commands::frequent_items,
+            commands::item_detail,
+            commands::list_boards,
+            commands::create_board,
+            commands::rename_board,
+            commands::delete_board,
+            commands::reorder_boards,
+            commands::add_to_board,
+            commands::remove_from_board,
+            commands::delete_item,
+            commands::copy_ocr_text,
+            commands::get_settings,
+            commands::update_settings,
+            commands::clear_history,
+            commands::set_pause,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

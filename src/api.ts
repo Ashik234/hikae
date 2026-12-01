@@ -1,0 +1,54 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type {
+  Board,
+  Filter,
+  ItemDetail,
+  ItemSummary,
+  PasteOutcome,
+  Settings,
+  UiInfo,
+  UpdateInfo,
+} from './types';
+
+export const searchItems = (query: string, filter: Filter, boardId: number | null) =>
+  invoke<ItemSummary[]>('search_items', { query, filter, boardId });
+export const frequentItems = () => invoke<ItemSummary[]>('frequent_items');
+export const itemDetail = (id: number) => invoke<ItemDetail | null>('item_detail', { id });
+
+export const listBoards = () => invoke<Board[]>('list_boards');
+export const createBoard = (name: string) => invoke<Board>('create_board', { name });
+export const renameBoard = (id: number, name: string) => invoke<void>('rename_board', { id, name });
+export const deleteBoard = (id: number) => invoke<void>('delete_board', { id });
+export const reorderBoards = (ids: number[]) => invoke<void>('reorder_boards', { ids });
+export const addToBoard = (itemId: number, boardId: number) =>
+  invoke<void>('add_to_board', { itemId, boardId });
+export const removeFromBoard = (itemId: number, boardId: number) =>
+  invoke<void>('remove_from_board', { itemId, boardId });
+export const deleteItem = (id: number) => invoke<void>('delete_item', { id });
+
+export const pasteItem = (id: number, plain: boolean) =>
+  invoke<PasteOutcome>('paste_item', { id, plain });
+export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
+export const hidePopup = () => invoke<void>('hide_popup');
+
+export const getSettings = () => invoke<Settings>('get_settings');
+export const updateSettings = (settings: Settings) => invoke<Settings>('update_settings', { settings });
+export const clearHistory = () => invoke<number>('clear_history');
+/** null = paused until resumed; 0 = resume; n = pause for n minutes. */
+export const setPause = (minutes: number | null) => invoke<void>('set_pause', { minutes });
+export const acknowledgeWelcome = (fetchLinkMeta: boolean, autostart: boolean) =>
+  invoke<void>('acknowledge_welcome', { fetchLinkMeta, autostart });
+export const uiInfo = () => invoke<UiInfo>('ui_info');
+
+export const checkUpdate = () => invoke<UpdateInfo | null>('check_update');
+export const installUpdate = () => invoke<void>('install_update');
+
+export const imgUrl = (kind: 'thumb' | 'full' | 'favicon', id: number) =>
+  `http://img.localhost/${kind}/${id}`;
+
+export const onHistoryChanged = (cb: (payload: { id: number; isNew: boolean }) => void): Promise<UnlistenFn> =>
+  listen<{ id: number; isNew: boolean }>('history-changed', (e) => cb(e.payload));
+export const onPopupShown = (cb: () => void): Promise<UnlistenFn> => listen('popup-shown', () => cb());
+export const onSettingsChanged = (cb: (settings: Settings) => void): Promise<UnlistenFn> =>
+  listen<Settings>('settings-changed', (e) => cb(e.payload));

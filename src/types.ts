@@ -1,0 +1,67 @@
+export type ItemKind = 'text' | 'link' | 'color' | 'json' | 'code' | 'image';
+
+export type Filter = 'all' | 'links' | 'images' | 'code' | 'colors';
+
+export interface ItemSummary {
+  id: number;
+  kind: ItemKind;
+  preview: string;
+  title: string | null;
+  domain: string | null;
+  hasFavicon: boolean;
+  color: string | null;
+  imageSize: [number, number] | null;
+  sourceApp: string | null;
+  /** Unix ms. */
+  lastCopiedAt: number;
+  useCount: number;
+  boardIds: number[];
+}
+
+export interface ItemDetail {
+  summary: ItemSummary;
+  text: string | null;
+  ocrText: string | null;
+  ocrStatus: string | null;
+}
+
+export interface Board {
+  id: number;
+  name: string;
+  position: number;
+  isSystem: boolean;
+  itemCount: number;
+}
+
+export type Theme = 'system' | 'light' | 'dark';
+
+export interface Settings {
+  hotkey: string;
+  autostart: boolean;
+  theme: Theme;
+  fetchLinkMeta: boolean;
+  ignoreApps: string[];
+  /** null = unlimited. */
+  maxItems: number | null;
+  maxAgeDays: number | null;
+  welcomeDone: boolean;
+  lastUpdateCheck: number | null;
+  lastVacuum: number | null;
+}
+
+export interface UiInfo {
+  /** #rrggbb */
+  accent: string;
+  backdrop: 'mica' | 'acrylic' | 'solid';
+  hotkey: string | null;
+  hotkeyFellBack: boolean;
+  ocrAvailable: boolean;
+}
+
+/** Result of pasting an item (finalized by the paste task). */
+export type PasteOutcome = 'pasted' | 'copied' | 'failed' | string;
+
+export interface UpdateInfo {
+  version: string;
+  notes: string;
+}
