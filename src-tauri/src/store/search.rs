@@ -24,15 +24,18 @@ pub struct SearchQuery {
     pub limit: u32,
 }
 
-/// Candidate: (id, bm25, last_copied_at, frecency, frecency_updated_at, via_board)
 struct Cand {
     id: i64,
     bm25: f64,
     last_copied_at: i64,
     frecency: f64,
     frecency_at: Option<i64>,
-    via_board: bool,
+    in_board: bool,
 }
+
+/// Candidate columns; membership of any board is what earns the rank boost.
+const COLS: &str = "i.id, 0.0, i.last_copied_at, i.frecency, i.frecency_updated_at,
+    EXISTS(SELECT 1 FROM board_items bi WHERE bi.item_id = i.id)";
 
 fn like_pattern(term: &str) -> String {
     let mut p = String::from("%");
@@ -76,7 +79,6 @@ fn collect(
     conn: &Connection,
     sql: &str,
     params: Vec<Value>,
-    via_board: bool,
     out: &mut HashMap<i64, Cand>,
 ) -> rusqlite::Result<()> {
     let mut stmt = conn.prepare(sql)?;
@@ -87,14 +89,14 @@ fn collect(
             last_copied_at: r.get(2)?,
             frecency: r.get(3)?,
             frecency_at: r.get(4)?,
-            via_board,
+            in_board: r.get(5)?,
         })
     })?;
     for c in rows {
         let c = c?;
         match out.get_mut(&c.id) {
             Some(prev) => {
-                prev.via_board |= c.via_board;
+                prev.in_board |= c.in_board;
                 prev.bm25 = prev.bm25.min(c.bm25);
             }
             None => {
@@ -121,14 +123,20 @@ impl Store {
         }
 
         let mut cands: HashMap<i64, Cand> = HashMap::new();
-        let cols = "i.id, {bm}, i.last_copied_at, i.frecency, i.frecency_updated_at";
 
         if terms.iter().all(|t| t.chars().count() >= 3) {
             let query = terms.iter().map(|t| fts_phrase(t)).collect::<Vec<_>>().join(" ");
             // Joining items_fts to items inside the MATCH query is ~4x slower than fetching
-            // (rowid, bm25) alone and attaching item columns in a second pass.
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT rowid, bm25(items_fts) FROM items_fts WHERE items_fts MATCH ?1
+            // (rowid, bm25) alone and attaching item columns in a second pass. The scope
+            // (filter / board) is applied inside the capped query so the cap never hides
+            // in-scope matches.
+            let scoped = if scope.is_empty() {
+                String::new()
+            } else {
+                format!(" AND rowid IN (SELECT i.id FROM items i WHERE 1 = 1{scope})")
+            };
+            let mut stmt = conn.prepare(&format!(
+                "SELECT rowid, bm25(items_fts) FROM items_fts WHERE items_fts MATCH ?1{scoped}
                  ORDER BY bm25(items_fts) LIMIT {CANDIDATE_LIMIT}"
             ))?;
             let hits = stmt
@@ -136,12 +144,11 @@ impl Store {
                 .collect::<Result<Vec<_>, _>>()?;
             let bm: HashMap<i64, f64> = hits.iter().copied().collect();
             let sql = format!(
-                "SELECT i.id, 0.0, i.last_copied_at, i.frecency, i.frecency_updated_at
-                 FROM items i WHERE i.id IN ({}){scope}",
+                "SELECT {COLS} FROM items i WHERE i.id IN ({})",
                 id_list(hits.iter().map(|h| h.0))
             );
             let mut found = HashMap::new();
-            collect(&conn, &sql, Vec::new(), false, &mut found)?;
+            collect(&conn, &sql, Vec::new(), &mut found)?;
             for (id, mut c) in found {
                 c.bm25 = bm[&id];
                 cands.insert(id, c);
@@ -157,12 +164,14 @@ impl Store {
                 ));
                 params.push(Value::Text(like_pattern(t)));
             }
+            // The window is the most recent items *within scope*.
             let sql = format!(
-                "SELECT {} FROM (SELECT * FROM items ORDER BY last_copied_at DESC, id DESC LIMIT {LIKE_SCAN_LIMIT}) i
-                 JOIN items_fts f ON f.rowid = i.id WHERE 1 = 1{conds}{scope}",
-                cols.replace("{bm}", "0.0")
+                "SELECT {COLS} FROM
+                   (SELECT i.id, i.last_copied_at, i.frecency, i.frecency_updated_at FROM items i
+                    WHERE 1 = 1{scope} ORDER BY i.last_copied_at DESC, i.id DESC LIMIT {LIKE_SCAN_LIMIT}) i
+                 JOIN items_fts f ON f.rowid = i.id WHERE 1 = 1{conds}"
             );
-            collect(&conn, &sql, params, false, &mut cands)?;
+            collect(&conn, &sql, params, &mut cands)?;
         }
 
         // Items on boards whose name contains any term.
@@ -173,19 +182,18 @@ impl Store {
             any.push(format!("b.name LIKE ?{} ESCAPE '\\'", params.len()));
         }
         let sql = format!(
-            "SELECT DISTINCT {} FROM boards b
+            "SELECT DISTINCT {COLS} FROM boards b
              JOIN board_items bi ON bi.board_id = b.id JOIN items i ON i.id = bi.item_id
              WHERE ({}){scope}",
-            cols.replace("{bm}", "0.0"),
             any.join(" OR ")
         );
-        collect(&conn, &sql, params, true, &mut cands)?;
+        collect(&conn, &sql, params, &mut cands)?;
 
         let mut ranked: Vec<(f64, Cand)> = cands
             .into_values()
             .map(|c| {
                 let f = frecency::decayed(c.frecency, c.frecency_at, now_ms).min(FRECENCY_CAP);
-                let boost = if c.via_board { BOARD_BOOST } else { 0.0 };
+                let boost = if c.in_board { BOARD_BOOST } else { 0.0 };
                 (c.bm25 - boost - f * FRECENCY_WEIGHT, c)
             })
             .collect();

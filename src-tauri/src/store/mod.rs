@@ -58,7 +58,7 @@ impl Store {
             .map_err(|e| if is_not_a_db(&e) { StoreError::BadKey } else { e.into() })?;
         conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000; PRAGMA cache_size = -65536;",
+            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000; PRAGMA cache_size = -8192;",
         )?;
 
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;

@@ -151,6 +151,55 @@ fn frecency_and_recency_break_ties() {
     assert_eq!(s.search(&q("report"), 10).unwrap()[0].id, a);
 }
 
+#[test]
+fn board_membership_boosts_rank() {
+    let t = temp_store();
+    let s = &t.store;
+    // Identical text apart from a digit, so bm25 and frecency tie; recency favours the newer one.
+    let on_board = s.insert_or_bump(text("quarterly report 1"), 1).unwrap().id;
+    s.insert_or_bump(text("quarterly report 2"), 2).unwrap();
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    s.add_to_board(on_board, pinned).unwrap();
+    // The board name does not match the query, so only membership can explain the order.
+    let r = s.search(&q("quarterly"), 10).unwrap();
+    assert_eq!(r[0].id, on_board);
+}
+
+#[test]
+fn scope_is_applied_before_candidate_cap() {
+    let t = temp_store();
+    let s = &t.store;
+    let pad = "padding words to lower the bm25 rank ".repeat(20);
+    // Oldest, lowest-ranked matches: links on a board.
+    let work = s.create_board("Work").unwrap();
+    let mut links = Vec::new();
+    for n in 0..3 {
+        let id = s
+            .insert_or_bump(item(ItemKind::Link, &format!("https://example.com/needle/{n} {pad}")), n)
+            .unwrap()
+            .id;
+        s.add_to_board(id, work.id).unwrap();
+        links.push(id);
+    }
+    // More short, better-ranked matches than the candidate cap.
+    for n in 0..5100i64 {
+        s.insert_or_bump(text(&format!("needle {n}")), 100 + n).unwrap();
+    }
+    let ids = |r: Vec<ItemSummary>| {
+        let mut v: Vec<i64> = r.iter().map(|i| i.id).collect();
+        v.sort();
+        v
+    };
+    for query in ["needle", "ne"] {
+        let by_filter = s.search(&SearchQuery { filter: Filter::Links, ..q(query) }, 20_000).unwrap();
+        assert_eq!(ids(by_filter), links, "filter, query {query:?}");
+        let by_board = s.search(&SearchQuery { board_id: Some(work.id), ..q(query) }, 20_000).unwrap();
+        assert_eq!(ids(by_board), links, "board, query {query:?}");
+    }
+    let capped = s.search(&SearchQuery { limit: 7, ..q("needle") }, 20_000).unwrap();
+    assert_eq!(capped.len(), 7);
+}
+
 fn paste_n(s: &Store, id: i64, n: i64, at: i64) {
     for k in 0..n {
         s.record_paste(id, at + k).unwrap();
