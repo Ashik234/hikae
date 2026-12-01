@@ -408,3 +408,12 @@ impl Store {
         Ok(removed)
     }
 }
+
+impl Store {
+    /// Compacts the database file (run rarely, off the hot path).
+    pub fn vacuum(&self) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch("VACUUM")?;
+        Ok(())
+    }
+}

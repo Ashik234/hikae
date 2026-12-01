@@ -2,10 +2,24 @@ pub mod clipboard;
 pub mod crypto;
 pub mod detect;
 pub mod frecency;
+pub mod ingest;
 pub mod model;
 pub mod privacy;
 pub mod settings;
 pub mod store;
+
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager};
+
+use clipboard::{read_clipboard, spawn_watcher};
+use ingest::{IngestOutcome, PauseState, Workers, ingest};
+use model::ItemKind;
+use settings::SettingsState;
+use store::{Store, open_or_recover};
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -13,10 +27,145 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+/// Set when the database was unreadable and had to be recreated (Task 21 shows a notice).
+pub struct RecoveredFlag(pub bool);
+
+/// Receivers for the worker queues; Tasks 12 (OCR) and 13 (links) take theirs at startup.
+pub struct WorkerReceivers {
+    pub ocr_rx: Mutex<Option<Receiver<i64>>>,
+    pub link_rx: Mutex<Option<Receiver<i64>>>,
+}
+
+const PRUNE_EVERY: u64 = 50;
+const VACUUM_AFTER: Duration = Duration::from_secs(60);
+const VACUUM_INTERVAL_MS: i64 = 7 * 24 * 3600 * 1000;
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn prune_now(store: &Store, settings: &SettingsState) {
+    let (max_items, max_age) = {
+        let s = settings.0.read().unwrap();
+        (s.max_items, s.max_age_days)
+    };
+    if let Err(e) = store.prune(max_items, max_age, now_ms()) {
+        log::warn!("prune failed: {e}");
+    }
+}
+
+fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
+    std::thread::spawn(move || {
+        let mut inserted: u64 = 0;
+        while let Ok(_seq) = rx.recv() {
+            let clip = match read_clipboard() {
+                Ok(c) => c,
+                Err(e) => {
+                    log::warn!("clipboard read failed: {e}");
+                    continue;
+                }
+            };
+            let settings = app.state::<SettingsState>();
+            let pause = app.state::<PauseState>();
+            let now = now_ms();
+            let snapshot = settings.0.read().unwrap().clone();
+            match ingest(&store, clip, &snapshot, pause.is_paused(now), now) {
+                Ok(IngestOutcome::Stored { id, is_new, kind }) => {
+                    log::info!("stored id={id} kind={kind:?} new={is_new}");
+                    if is_new {
+                        let workers = app.state::<Workers>();
+                        let _ = match kind {
+                            ItemKind::Image => workers.ocr_tx.send(id),
+                            ItemKind::Link => workers.link_tx.send(id),
+                            _ => Ok(()),
+                        };
+                        inserted += 1;
+                        if inserted.is_multiple_of(PRUNE_EVERY) {
+                            prune_now(&store, &settings);
+                        }
+                    }
+                    let _ = app.emit("history-changed", json!({ "id": id, "isNew": is_new }));
+                }
+                Ok(IngestOutcome::Skipped(reason)) => log::info!("skipped reason={reason:?}"),
+                Ok(IngestOutcome::Ignored) => log::info!("ignored"),
+                Err(e) => log::warn!("ingest failed: {e}"),
+            }
+        }
+    });
+}
+
+fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
+    let due = {
+        let s = app.state::<SettingsState>();
+        let last = s.0.read().unwrap().last_vacuum;
+        last.is_none_or(|t| now_ms() - t >= VACUUM_INTERVAL_MS)
+    };
+    if !due {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(VACUUM_AFTER);
+        if let Err(e) = store.vacuum() {
+            log::warn!("vacuum failed: {e}");
+            return;
+        }
+        let s = app.state::<SettingsState>();
+        let mut g = s.0.write().unwrap();
+        g.last_vacuum = Some(now_ms());
+        if let Err(e) = settings::save(&s.1, &g) {
+            log::warn!("saving settings failed: {e}");
+        }
+    });
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let settings_path = app.path().data_dir()?.join("Hikae").join("settings.json");
+    let db_dir = app.path().local_data_dir()?.join("Hikae");
+    std::fs::create_dir_all(&db_dir)?;
+    if let Some(parent) = settings_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let loaded = settings::load(&settings_path);
+    let (store, recovered) = open_or_recover(&db_dir, now_ms())?;
+    if recovered {
+        log::warn!("database was unreadable and has been recreated");
+    }
+    let store = Arc::new(store);
+
+    let (ocr_tx, ocr_rx) = mpsc::channel::<i64>();
+    let (link_tx, link_rx) = mpsc::channel::<i64>();
+    app.manage(Workers { ocr_tx, link_tx });
+    app.manage(WorkerReceivers {
+        ocr_rx: Mutex::new(Some(ocr_rx)),
+        link_rx: Mutex::new(Some(link_rx)),
+    });
+    app.manage(RecoveredFlag(recovered));
+    app.manage(SettingsState(RwLock::new(loaded), settings_path));
+    app.manage(PauseState(Mutex::new(None)));
+    app.manage(store.clone());
+
+    prune_now(&store, &app.state::<SettingsState>());
+
+    let (tx, rx) = mpsc::channel::<u32>();
+    spawn_watcher(tx);
+    spawn_ingest_thread(app.handle().clone(), store.clone(), rx);
+    spawn_vacuum_thread(app.handle().clone(), store);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
+            // Task 15 shows the popup here.
+            log::info!("second instance launched");
+        }))
+        .plugin(tauri_plugin_log::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .setup(setup)
         .invoke_handler(tauri::generate_handler![greet])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
