@@ -1,4 +1,5 @@
 mod boards;
+mod items;
 mod migrations;
 
 use std::ffi::OsString;
@@ -8,6 +9,7 @@ use std::sync::Mutex;
 use rusqlite::{Connection, ErrorCode};
 
 use crate::crypto::{self, CryptoError};
+pub use items::*;
 pub use migrations::LATEST_VERSION;
 
 pub struct Store {

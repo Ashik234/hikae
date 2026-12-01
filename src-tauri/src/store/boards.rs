@@ -20,4 +20,15 @@ impl Store {
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+
+    /// Adds an item to a board at the end; no-op if already there.
+    pub fn add_to_board(&self, item_id: i64, board_id: i64) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
+             VALUES (?1, ?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM board_items WHERE board_id = ?1))",
+            [board_id, item_id],
+        )?;
+        Ok(())
+    }
 }

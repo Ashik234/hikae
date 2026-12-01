@@ -1,0 +1,132 @@
+mod common;
+
+use common::temp_store;
+use hikae_lib::model::{ItemKind, Payload};
+use hikae_lib::store::*;
+
+const DAY: i64 = 24 * 3600 * 1000;
+
+fn text(s: &str) -> NewItem {
+    NewItem {
+        kind: ItemKind::Text,
+        payload: Payload::Text(s.into()),
+        color: None,
+        source_app: Some("notepad.exe".into()),
+    }
+}
+
+fn pinned_id(s: &Store) -> i64 {
+    s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id
+}
+
+fn fts_count(t: &common::TempStore, needle: &str) -> i64 {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn.query_row("SELECT count(*) FROM items_fts WHERE items_fts MATCH ?1", [needle], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn insert_then_dedup_bumps() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("hello"), 1).unwrap();
+    let b = s.insert_or_bump(text("hello"), 2).unwrap();
+    assert!(a.is_new);
+    assert!(!b.is_new);
+    assert_eq!(a.id, b.id);
+    assert_eq!(s.item_detail(a.id).unwrap().unwrap().summary.last_copied_at, 2);
+}
+
+#[test]
+fn crlf_and_lf_dedup() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("a\r\nb"), 1).unwrap();
+    let b = s.insert_or_bump(text("a\nb"), 2).unwrap();
+    assert_eq!(a.id, b.id);
+}
+
+#[test]
+fn truncates_text_over_1mb() {
+    let t = temp_store();
+    let s = &t.store;
+    let big = "é".repeat(MAX_TEXT_BYTES);
+    let id = s.insert_or_bump(text(&big), 1).unwrap().id;
+    let d = s.item_detail(id).unwrap().unwrap();
+    let t = d.text.unwrap();
+    assert!(t.ends_with(TRUNCATION_MARKER));
+    assert!(t.len() <= MAX_TEXT_BYTES + TRUNCATION_MARKER.len());
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn image_gets_thumbnail() {
+    let t = temp_store();
+    let s = &t.store;
+    let item = NewItem {
+        kind: ItemKind::Image,
+        payload: Payload::Image { png: png(1000, 500), width: 1000, height: 500 },
+        color: None,
+        source_app: None,
+    };
+    let id = s.insert_or_bump(item, 1).unwrap().id;
+    let thumb = s.thumb_png(id).unwrap().unwrap();
+    let img = image::load_from_memory(&thumb).unwrap();
+    assert_eq!((img.width(), img.height()), (320, 160));
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.image_size, Some((1000, 500)));
+    assert!(matches!(s.payload(id).unwrap(), Some(Payload::Image { width: 1000, height: 500, .. })));
+}
+
+#[test]
+fn record_paste_updates_counts() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("x"), 0).unwrap().id;
+    s.record_paste(id, 10).unwrap();
+    s.record_paste(id, 20).unwrap();
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.use_count, 2);
+}
+
+#[test]
+fn prune_keeps_board_items_and_applies_limits() {
+    let t = temp_store();
+    let s = &t.store;
+    let ids: Vec<i64> =
+        (0..5).map(|i| s.insert_or_bump(text(&format!("item{i}")), i * DAY).unwrap().id).collect();
+    s.add_to_board(ids[0], pinned_id(s)).unwrap();
+    let removed = s.prune(Some(2), Some(3), 4 * DAY).unwrap();
+    assert_eq!(removed, 2);
+    let alive: Vec<bool> = ids.iter().map(|&i| s.item_detail(i).unwrap().is_some()).collect();
+    assert_eq!(alive, vec![true, false, false, true, true]);
+}
+
+#[test]
+fn clear_history_keeps_board_items() {
+    let t = temp_store();
+    let s = &t.store;
+    let ids: Vec<i64> =
+        (0..3).map(|i| s.insert_or_bump(text(&format!("c{i}")), i).unwrap().id).collect();
+    s.add_to_board(ids[1], pinned_id(s)).unwrap();
+    assert_eq!(s.clear_history().unwrap(), 2);
+    assert!(s.item_detail(ids[1]).unwrap().is_some());
+    assert!(s.item_detail(ids[0]).unwrap().is_none());
+    assert!(s.item_detail(ids[2]).unwrap().is_none());
+}
+
+#[test]
+fn delete_removes_fts_row() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("findme"), 1).unwrap().id;
+    assert_eq!(fts_count(&t, "findme"), 1);
+    s.delete_item(id).unwrap();
+    assert_eq!(fts_count(&t, "findme"), 0);
+    assert!(s.item_detail(id).unwrap().is_none());
+}
