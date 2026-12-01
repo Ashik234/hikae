@@ -75,6 +75,17 @@ pub fn content_hash(payload: &Payload) -> [u8; 32] {
     h.finalize().into()
 }
 
+/// `meta_json` contract: always all four keys.
+fn meta_json(color: Option<&str>, size: Option<(u32, u32)>, truncated: bool) -> String {
+    serde_json::json!({
+        "color": color,
+        "w": size.map(|s| s.0),
+        "h": size.map(|s| s.1),
+        "truncated": truncated,
+    })
+    .to_string()
+}
+
 fn truncate_text(t: &str) -> (String, bool) {
     if t.len() <= MAX_TEXT_BYTES {
         return (t.to_string(), false);
@@ -140,12 +151,12 @@ impl Store {
         let (text, image, thumb, byte_size, meta, body) = match &item.payload {
             Payload::Text(t) => {
                 let (stored, truncated) = truncate_text(t);
-                let meta = truncated.then(|| serde_json::json!({ "truncated": true }).to_string());
+                let meta = meta_json(item.color.as_deref(), None, truncated);
                 let size = stored.len() as i64;
-                (Some(stored.clone()), None, None, size, meta, stored)
+                (Some(stored.clone()), None, None, size, Some(meta), stored)
             }
             Payload::Image { png, width, height } => {
-                let meta = serde_json::json!({ "width": width, "height": height }).to_string();
+                let meta = meta_json(item.color.as_deref(), Some((*width, *height)), false);
                 (None, Some(png.clone()), make_thumb(png), png.len() as i64, Some(meta), String::new())
             }
         };
@@ -167,8 +178,6 @@ impl Store {
             ],
         )?;
         let id = tx.last_insert_rowid();
-        // `color` has no column in schema v1; it is derived from the text by the detector.
-        let _ = item.color;
         tx.execute(
             "INSERT INTO items_fts(rowid, body, title, ocr) VALUES (?1, ?2, '', '')",
             params![id, body],
@@ -195,10 +204,10 @@ impl Store {
             return Ok(None);
         };
         let kind = parse_kind(&kind);
-        let image_size = meta
-            .as_deref()
-            .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
-            .and_then(|v| Some((v.get("width")?.as_u64()? as u32, v.get("height")?.as_u64()? as u32)));
+        let meta_value = meta.as_deref().and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok());
+        let image_size = meta_value
+            .as_ref()
+            .and_then(|v| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)));
         let link_text = if kind == ItemKind::Link { text.as_deref() } else { None };
         let domain = link_text
             .and_then(|t| url::Url::parse(t.trim()).ok())
@@ -216,7 +225,9 @@ impl Store {
             "SELECT board_id FROM board_items WHERE item_id = ?1 ORDER BY board_id",
             [id],
         )?;
-        let color = (kind == ItemKind::Color).then(|| text.clone()).flatten();
+        let color = meta_value
+            .as_ref()
+            .and_then(|v| v.get("color")?.as_str().map(str::to_string));
         let preview = text.as_deref().unwrap_or("").chars().take(PREVIEW_CHARS).collect();
         Ok(Some(ItemDetail {
             summary: ItemSummary {
@@ -253,8 +264,8 @@ impl Store {
                 let v: serde_json::Value = serde_json::from_str(meta.as_deref()?).ok()?;
                 Some(Payload::Image {
                     png,
-                    width: v.get("width")?.as_u64()? as u32,
-                    height: v.get("height")?.as_u64()? as u32,
+                    width: v.get("w")?.as_u64()? as u32,
+                    height: v.get("h")?.as_u64()? as u32,
                 })
             }
             _ => None,

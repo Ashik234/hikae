@@ -95,6 +95,50 @@ fn record_paste_updates_counts() {
 }
 
 #[test]
+fn color_item_keeps_color_from_meta() {
+    let t = temp_store();
+    let s = &t.store;
+    let item = NewItem {
+        kind: ItemKind::Color,
+        payload: Payload::Text("rgb(59, 130, 246)".into()),
+        color: Some("#3b82f6".into()),
+        source_app: None,
+    };
+    let id = s.insert_or_bump(item, 1).unwrap().id;
+    let d = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(d.summary.color.as_deref(), Some("#3b82f6"));
+    let plain = s.insert_or_bump(text("no color"), 2).unwrap().id;
+    assert_eq!(s.item_detail(plain).unwrap().unwrap().summary.color, None);
+}
+
+#[test]
+fn prune_by_age_removes_old_non_board_items_only() {
+    let t = temp_store();
+    let s = &t.store;
+    // days 0..=5; item 0 (oldest) is pinned; now = 10 days, max age 7 -> cutoff day 3
+    let ids: Vec<i64> =
+        (0..6).map(|i| s.insert_or_bump(text(&format!("age{i}")), i * DAY).unwrap().id).collect();
+    s.add_to_board(ids[0], pinned_id(s)).unwrap();
+    let removed = s.prune(None, Some(7), 10 * DAY).unwrap();
+    assert_eq!(removed, 2);
+    let alive: Vec<bool> = ids.iter().map(|&i| s.item_detail(i).unwrap().is_some()).collect();
+    assert_eq!(alive, vec![true, false, false, true, true, true]);
+}
+
+#[test]
+fn prune_by_count_keeps_newest_and_board_items() {
+    let t = temp_store();
+    let s = &t.store;
+    let ids: Vec<i64> =
+        (0..5).map(|i| s.insert_or_bump(text(&format!("cnt{i}")), i * DAY).unwrap().id).collect();
+    s.add_to_board(ids[0], pinned_id(s)).unwrap();
+    let removed = s.prune(Some(2), None, 4 * DAY).unwrap();
+    assert_eq!(removed, 2);
+    let alive: Vec<bool> = ids.iter().map(|&i| s.item_detail(i).unwrap().is_some()).collect();
+    assert_eq!(alive, vec![true, false, false, true, true]);
+}
+
+#[test]
 fn prune_keeps_board_items_and_applies_limits() {
     let t = temp_store();
     let s = &t.store;
