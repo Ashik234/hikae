@@ -1,3 +1,4 @@
+pub mod crypto;
 pub mod detect;
 pub mod frecency;
 pub mod model;
