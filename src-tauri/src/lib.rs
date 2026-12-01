@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod detect;
 pub mod frecency;
 pub mod ingest;
+pub mod linkmeta;
 pub mod model;
 pub mod privacy;
 pub mod settings;
@@ -30,7 +31,7 @@ fn greet(name: &str) -> String {
 /// Set when the database was unreadable and had to be recreated (Task 21 shows a notice).
 pub struct RecoveredFlag(pub bool);
 
-/// Receivers for the worker queues; Tasks 12 (OCR) and 13 (links) take theirs at startup.
+/// Receivers for the worker queues; the OCR and link workers take theirs at startup.
 pub struct WorkerReceivers {
     pub ocr_rx: Mutex<Option<Receiver<i64>>>,
     pub link_rx: Mutex<Option<Receiver<i64>>>,
@@ -148,6 +149,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(store.clone());
 
     prune_now(&store, &app.state::<SettingsState>());
+
+    if let Some(link_rx) = app.state::<WorkerReceivers>().link_rx.lock().unwrap().take() {
+        linkmeta::spawn_worker(store.clone(), link_rx, app.handle().clone());
+        // Picks up links left pending (or failed) by earlier runs.
+        linkmeta::kick(&app.state::<Workers>().link_tx);
+    }
 
     let (tx, rx) = mpsc::channel::<u32>();
     spawn_watcher(tx);

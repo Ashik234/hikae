@@ -38,7 +38,7 @@ impl Store {
 pub struct LinkMetaRow {
     pub title: Option<String>,
     pub favicon_png: Option<Vec<u8>>,
-    /// "ok" | "failed" | "skipped"
+    /// "ok" | "failed" | "skipped" | "failed-final" (failed again on the one retry)
     pub status: String,
 }
 
@@ -150,6 +150,20 @@ impl Store {
              ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Link items whose fetch `failed` before `before_ms` (an earlier app run), newest first,
+    /// with their URL text. The worker retries each once and stores `failed-final` on a
+    /// second failure, so they are not returned again.
+    pub fn failed_links_before(&self, before_ms: i64, limit: u32) -> Result<Vec<(i64, String)>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT i.id, COALESCE(i.text, '') FROM items i JOIN link_meta lm ON lm.item_id = i.id
+             WHERE i.kind = 'link' AND lm.status = 'failed' AND lm.fetched_at < ?1
+             ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![before_ms, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
