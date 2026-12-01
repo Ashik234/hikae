@@ -1,0 +1,103 @@
+mod boards;
+mod migrations;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::{Connection, ErrorCode};
+
+use crate::crypto::{self, CryptoError};
+pub use migrations::LATEST_VERSION;
+
+pub struct Store {
+    pub(crate) conn: Mutex<Connection>,
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum StoreError {
+    #[error("wrong key or not a database")]
+    BadKey,
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+const DB_FILE: &str = "hikae.db";
+const KEY_FILE: &str = "db.key";
+
+fn is_not_a_db(e: &rusqlite::Error) -> bool {
+    match e {
+        rusqlite::Error::SqliteFailure(f, msg) => {
+            f.code == ErrorCode::NotADatabase
+                || msg.as_deref().is_some_and(|m| m.contains("file is not a database"))
+        }
+        _ => false,
+    }
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s: OsString = path.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+impl Store {
+    pub fn open(path: &Path, key: &[u8; 32]) -> Result<Store, StoreError> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", crypto::key_hex(key)))?;
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+            .map_err(|e| if is_not_a_db(&e) { StoreError::BadKey } else { e.into() })?;
+        conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 2000;",
+        )?;
+
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < LATEST_VERSION {
+            if version > 0 {
+                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+                std::fs::copy(path, with_suffix(path, &format!(".bak-v{version}")))?;
+            }
+            migrations::migrate(&conn, version)?;
+        }
+        Ok(Store { conn: Mutex::new(conn) })
+    }
+
+    pub fn schema_version(&self) -> Result<i64, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+}
+
+fn set_aside(path: &Path, now_ms: i64) -> std::io::Result<()> {
+    if path.exists() {
+        std::fs::rename(path, with_suffix(path, &format!(".unreadable-{now_ms}")))?;
+    }
+    Ok(())
+}
+
+/// Opens the store in `dir`; if the key cannot be recovered, keeps the old files
+/// renamed and starts a fresh database and key. Returns whether that happened.
+pub fn open_or_recover(dir: &Path, now_ms: i64) -> Result<(Store, bool), StoreError> {
+    let db_path = dir.join(DB_FILE);
+    let attempt = match crypto::load_or_create_key(dir) {
+        Ok(key) => Store::open(&db_path, &key).map(|s| (s, false)),
+        Err(CryptoError::KeyUnavailable) => Err(StoreError::BadKey),
+        Err(CryptoError::Io(e)) => Err(StoreError::Io(e)),
+        Err(CryptoError::Dpapi(m)) => Err(StoreError::Io(std::io::Error::other(m))),
+    };
+    match attempt {
+        Err(StoreError::BadKey) => {
+            set_aside(&db_path, now_ms)?;
+            set_aside(&with_suffix(&db_path, "-wal"), now_ms)?;
+            set_aside(&with_suffix(&db_path, "-shm"), now_ms)?;
+            set_aside(&dir.join(KEY_FILE), now_ms)?;
+            let key = crypto::load_or_create_key(dir)
+                .map_err(|e| StoreError::Io(std::io::Error::other(e.to_string())))?;
+            Ok((Store::open(&db_path, &key)?, true))
+        }
+        other => other,
+    }
+}
