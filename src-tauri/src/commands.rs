@@ -3,11 +3,14 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::State;
+use serde::Serialize;
+use tauri::{AppHandle, State};
 
 use crate::clipboard;
 use crate::ingest::PauseState;
 use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
+use crate::ocr;
+use crate::popup::{self, UiStatus};
 use crate::settings::{self, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
 
@@ -145,9 +148,38 @@ pub fn set_pause(pause: State<'_, PauseState>, minutes: Option<u32>) -> Result<(
     Ok(())
 }
 
+#[tauri::command]
+pub fn hide_popup(app: AppHandle) {
+    popup::hide(&app);
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UiInfo {
+    /// `#rrggbb`
+    pub accent: String,
+    /// `mica` | `acrylic` | `solid`
+    pub backdrop: String,
+    pub hotkey: Option<String>,
+    pub hotkey_fell_back: bool,
+    pub ocr_available: bool,
+}
+
+#[tauri::command]
+pub fn ui_info(status: State<'_, UiStatus>) -> Result<UiInfo, String> {
+    let hotkey = status.hotkey.lock().map_err(|e| e.to_string())?.clone();
+    Ok(UiInfo {
+        accent: popup::accent_hex(),
+        backdrop: status.backdrop.to_string(),
+        hotkey: hotkey.active,
+        hotkey_fell_back: hotkey.fell_back,
+        ocr_available: ocr::ocr_available(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::img_response;
+    use super::{UiInfo, img_response};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
 
@@ -200,5 +232,26 @@ mod tests {
         for p in ["/thumb/abc", "/../x", "/thumb", "/thumb/1/2", "/other/1", ""] {
             assert_eq!(img_response(&store, p).0, 404, "{p}");
         }
+    }
+
+    #[test]
+    fn ui_info_matches_ts_shape() {
+        let info = UiInfo {
+            accent: "#0078d4".into(),
+            backdrop: "acrylic".into(),
+            hotkey: Some("Super+Alt+V".into()),
+            hotkey_fell_back: false,
+            ocr_available: true,
+        };
+        assert_eq!(
+            serde_json::to_value(info).unwrap(),
+            serde_json::json!({
+                "accent": "#0078d4",
+                "backdrop": "acrylic",
+                "hotkey": "Super+Alt+V",
+                "hotkeyFellBack": false,
+                "ocrAvailable": true
+            })
+        );
     }
 }

@@ -1,0 +1,327 @@
+//! The popup window (spec section 6.3): global hotkey, placement near the caret or
+//! cursor, show/hide, and the Mica/Acrylic backdrop.
+
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
+use window_vibrancy::{apply_acrylic, apply_mica};
+use windows::UI::Color;
+use windows::UI::ViewManagement::{UIColorType, UISettings};
+use windows::Win32::Foundation::{ERROR_SUCCESS, POINT};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+};
+use windows::core::w;
+
+use crate::settings::{FALLBACK_HOTKEY, SettingsState, Theme};
+
+pub const LABEL: &str = "popup";
+const LOGICAL_SIZE: (f64, f64) = (640.0, 480.0);
+const GAP: i32 = 8;
+const DEFAULT_ACCENT: &str = "#0078d4";
+const WIN11_FIRST_BUILD: u32 = 22000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Top-left of a popup of `size` shown `gap` below `anchor`, or above it when it would
+/// overflow the bottom, then clamped into `work` (left/top edges win when it cannot fit).
+/// All values are physical pixels.
+pub fn place_popup(anchor: (i32, i32), size: (i32, i32), work: Rect, gap: i32) -> (i32, i32) {
+    let (w, h) = size;
+    let mut y = anchor.1 + gap;
+    if y + h > work.bottom {
+        y = anchor.1 - gap - h;
+    }
+    let x = anchor.0.min(work.right - w).max(work.left);
+    let y = y.min(work.bottom - h).max(work.top);
+    (x, y)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HotkeyStatus {
+    pub active: Option<String>,
+    pub fell_back: bool,
+}
+
+/// The window the popup was summoned over; paste returns focus to it.
+pub struct PasteTarget(pub Mutex<Option<isize /*HWND*/>>);
+
+/// What the UI needs to know about the popup's environment (read by `ui_info`).
+pub struct UiStatus {
+    pub hotkey: Mutex<HotkeyStatus>,
+    pub backdrop: &'static str,
+}
+
+/// Wires the popup window at startup: hide on focus loss, backdrop, hotkey, state.
+pub fn init(app: &AppHandle) {
+    app.manage(PasteTarget(Mutex::new(None)));
+    let backdrop = match app.get_webview_window(LABEL) {
+        Some(win) => {
+            let w = win.clone();
+            win.on_window_event(move |e| {
+                if let WindowEvent::Focused(false) = e {
+                    let _ = w.hide();
+                }
+            });
+            apply_backdrop(&win)
+        }
+        None => {
+            log::warn!("popup window missing");
+            "solid"
+        }
+    };
+    log::info!("popup backdrop: {backdrop}");
+    let preferred = app.state::<SettingsState>().0.read().unwrap().hotkey.clone();
+    let hotkey = register_hotkey(app, &preferred);
+    app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
+}
+
+fn on_hotkey(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
+    if event.state == ShortcutState::Pressed {
+        toggle(app);
+    }
+}
+
+/// Registers `preferred`, else [`FALLBACK_HOTKEY`], else nothing. Replaces any earlier
+/// registration.
+pub fn register_hotkey(app: &AppHandle, preferred: &str) -> HotkeyStatus {
+    let shortcuts = app.global_shortcut();
+    if let Err(e) = shortcuts.unregister_all() {
+        log::warn!("unregistering hotkeys failed: {e}");
+    }
+    let try_register = |hotkey: &str| match shortcuts.on_shortcut(hotkey, on_hotkey) {
+        Ok(()) => {
+            log::info!("hotkey registered: {hotkey}");
+            true
+        }
+        Err(e) => {
+            log::warn!("hotkey {hotkey} could not be registered: {e}");
+            false
+        }
+    };
+    if try_register(preferred) {
+        return HotkeyStatus { active: Some(preferred.to_string()), fell_back: false };
+    }
+    if preferred != FALLBACK_HOTKEY && try_register(FALLBACK_HOTKEY) {
+        return HotkeyStatus { active: Some(FALLBACK_HOTKEY.to_string()), fell_back: true };
+    }
+    log::warn!("no hotkey registered");
+    HotkeyStatus::default()
+}
+
+/// Shows the popup if hidden, hides it if visible.
+pub fn toggle(app: &AppHandle) {
+    let visible = app
+        .get_webview_window(LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if visible { hide(app) } else { show(app) }
+}
+
+/// Records the foreground window as the paste target, places the popup near the caret
+/// (or cursor), shows and focuses it, and emits `popup-shown`.
+pub fn show(app: &AppHandle) {
+    let Some(win) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let own = win.hwnd().ok().map(|h| h.0 as isize);
+    let foreground = unsafe { GetForegroundWindow() }.0 as isize;
+    if foreground != 0 && Some(foreground) != own
+        && let Some(target) = app.try_state::<PasteTarget>()
+    {
+        *target.0.lock().unwrap() = Some(foreground);
+    }
+    position(&win);
+    if let Err(e) = win.show() {
+        log::warn!("showing popup failed: {e}");
+    }
+    if let Err(e) = win.set_focus() {
+        log::warn!("focusing popup failed: {e}");
+    }
+    let _ = win.emit_to(LABEL, "popup-shown", ());
+}
+
+pub fn hide(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(LABEL) {
+        let _ = win.hide();
+    }
+}
+
+/// Caret bottom-left in screen pixels plus the caret height, if the foreground thread
+/// exposes a caret.
+fn caret_anchor() -> Option<((i32, i32), i32)> {
+    unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        if thread == 0 {
+            return None;
+        }
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(thread, &mut info).ok()?;
+        let rc = info.rcCaret;
+        if info.hwndCaret.is_invalid() || rc.bottom <= rc.top {
+            return None;
+        }
+        let mut pt = POINT { x: rc.left, y: rc.bottom };
+        ClientToScreen(info.hwndCaret, &mut pt).ok().ok()?;
+        Some(((pt.x, pt.y), rc.bottom - rc.top))
+    }
+}
+
+fn cursor_anchor() -> (i32, i32) {
+    let mut pt = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut pt) };
+    (pt.x, pt.y)
+}
+
+/// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor.
+fn position(win: &WebviewWindow) {
+    let (anchor, caret_height) = caret_anchor().unwrap_or((cursor_anchor(), 0));
+    let (work, scale) = unsafe {
+        let monitor = MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            log::warn!("monitor info unavailable; popup not moved");
+            return;
+        }
+        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+        let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
+        let r = info.rcWork;
+        (Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, f64::from(dpi_x) / 96.0)
+    };
+    let size = ((LOGICAL_SIZE.0 * scale).round() as i32, (LOGICAL_SIZE.1 * scale).round() as i32);
+    let (x, mut y) = place_popup(anchor, size, work, GAP);
+    if y < anchor.1 {
+        // Placed above: keep the caret line itself uncovered.
+        y = (y - caret_height).max(work.top);
+    }
+    // Move first so a DPI change on the new monitor cannot rescale the size set after it.
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+    let _ = win.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+    // `set_position` moves the outer frame, which has invisible borders around the
+    // client area; offset by them so the visible popup lands at (x, y).
+    let (dx, dy) = match (win.outer_position(), win.inner_position()) {
+        (Ok(outer), Ok(inner)) => (inner.x - outer.x, inner.y - outer.y),
+        _ => (0, 0),
+    };
+    let _ = win.set_position(PhysicalPosition::new(x - dx, y - dy));
+}
+
+fn ui_color(kind: UIColorType) -> Option<Color> {
+    UISettings::new().and_then(|s| s.GetColorValue(kind)).ok()
+}
+
+/// Windows accent color as `#rrggbb`.
+pub fn accent_hex() -> String {
+    ui_color(UIColorType::Accent)
+        .map(|c| format!("#{:02x}{:02x}{:02x}", c.R, c.G, c.B))
+        .unwrap_or_else(|| DEFAULT_ACCENT.to_string())
+}
+
+fn system_is_dark() -> bool {
+    ui_color(UIColorType::Background).is_some_and(|c| u16::from(c.R) + u16::from(c.G) + u16::from(c.B) < 384)
+}
+
+/// `CurrentBuildNumber` from the registry (`GetVersionEx` lies to unmanifested apps).
+fn windows_build() -> Option<u32> {
+    let mut buf = [0u16; 32];
+    let mut bytes = size_of_val(&buf) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let len = (bytes as usize / 2).min(buf.len());
+    String::from_utf16_lossy(&buf[..len]).trim_end_matches('\0').parse().ok()
+}
+
+/// Mica on Windows 11, tinted Acrylic on Windows 10, `"solid"` (the page paints its own
+/// background) if neither applies.
+pub fn apply_backdrop(win: &WebviewWindow) -> &'static str {
+    let theme = win
+        .app_handle()
+        .try_state::<SettingsState>()
+        .map(|s| s.0.read().unwrap().theme)
+        .unwrap_or_default();
+    let dark = match theme {
+        Theme::Light => false,
+        Theme::Dark => true,
+        Theme::System => system_is_dark(),
+    };
+    let result = if windows_build().is_some_and(|b| b >= WIN11_FIRST_BUILD) {
+        let mica_dark = (theme != Theme::System).then_some(dark);
+        apply_mica(win, mica_dark).map(|_| "mica")
+    } else {
+        let tint = if dark { (32, 32, 32, 200) } else { (243, 243, 243, 200) };
+        apply_acrylic(win, Some(tint)).map(|_| "acrylic")
+    };
+    result.unwrap_or_else(|e| {
+        log::warn!("backdrop unavailable: {e}");
+        "solid"
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: Rect = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
+
+    #[test]
+    fn place_popup_below_anchor() {
+        assert_eq!(place_popup((100, 100), (640, 480), W, 8), (100, 108));
+    }
+
+    #[test]
+    fn place_popup_flips_above_near_bottom() {
+        assert_eq!(place_popup((100, 900), (640, 480), W, 8), (100, 412));
+    }
+
+    #[test]
+    fn place_popup_clamps_right_edge() {
+        assert_eq!(place_popup((1800, 100), (640, 480), W, 8).0, 1280);
+    }
+
+    #[test]
+    fn place_popup_negative_monitor() {
+        let left = Rect { left: -2560, top: -200, right: 0, bottom: 1240 };
+        let (x, y) = place_popup((-50, 1200), (960, 720), left, 8);
+        assert!(x >= -2560 && x + 960 <= 0 && y >= -200 && y + 720 <= 1240);
+    }
+
+    #[test]
+    fn place_popup_taller_than_work_area_pins_top() {
+        let small = Rect { left: 0, top: 0, right: 800, bottom: 400 };
+        assert_eq!(place_popup((10, 10), (640, 480), small, 8).1, 0);
+    }
+
+    #[test]
+    fn popup_accent_is_rrggbb() {
+        let hex = accent_hex();
+        assert_eq!(hex.len(), 7, "{hex}");
+        assert!(hex.starts_with('#') && hex[1..].chars().all(|c| c.is_ascii_hexdigit()), "{hex}");
+    }
+
+    #[test]
+    fn popup_reads_windows_build() {
+        assert!(windows_build().is_some_and(|b| b > 10000));
+    }
+}

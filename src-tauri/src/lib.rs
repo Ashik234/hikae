@@ -7,6 +7,7 @@ pub mod ingest;
 pub mod linkmeta;
 pub mod model;
 pub mod ocr;
+pub mod popup;
 pub mod privacy;
 pub mod settings;
 pub mod store;
@@ -160,6 +161,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     spawn_watcher(tx);
     spawn_ingest_thread(app.handle().clone(), store.clone(), rx);
     spawn_vacuum_thread(app.handle().clone(), store);
+    popup::init(app.handle());
     Ok(())
 }
 
@@ -185,11 +187,12 @@ fn log_builder() -> tauri_plugin_log::Builder {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
-            // Task 15 shows the popup here.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             log::info!("second instance launched");
+            popup::show(app);
         }))
         .plugin(log_builder().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol("img", |ctx, request| {
             let store = ctx.app_handle().state::<Arc<Store>>();
             let (status, body) = commands::img_response(&store, request.uri().path());
@@ -217,6 +220,8 @@ pub fn run() {
             commands::update_settings,
             commands::clear_history,
             commands::set_pause,
+            commands::hide_popup,
+            commands::ui_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
