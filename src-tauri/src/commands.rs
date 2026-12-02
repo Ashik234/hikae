@@ -351,6 +351,11 @@ pub async fn check_update(app: AppHandle) -> Result<Option<crate::updater::Updat
 }
 
 #[tauri::command]
+pub fn last_update_result(state: State<'_, crate::updater::UpdateState>) -> crate::updater::UpdateResult {
+    state.last_result()
+}
+
+#[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     crate::updater::install(&app).await
 }

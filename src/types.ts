@@ -75,3 +75,12 @@ export interface UpdateInfo {
   version: string;
   notes: string;
 }
+
+/** Outcome of the latest update check (kept by the backend). */
+export type UpdateResult =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'upToDate' }
+  | { kind: 'available'; version: string }
+  | { kind: 'notConfigured'; message: string }
+  | { kind: 'error'; message: string };

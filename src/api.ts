@@ -10,6 +10,7 @@ import type {
   Settings,
   UiInfo,
   UpdateInfo,
+  UpdateResult,
 } from './types';
 
 export const searchItems = (query: string, filter: Filter, boardId: number | null) =>
@@ -61,8 +62,10 @@ export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenF
 /** The tray asks an open Settings window to show a section (e.g. "about"). */
 export const onSettingsSection = (cb: (section: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings-section', (e) => cb(e.payload));
-/** The tray's "Check for updates" finished (shown in Settings › About). */
-export const onUpdateChecked = (
-  cb: (outcome: { info: UpdateInfo | null; error: string | null }) => void,
-): Promise<UnlistenFn> =>
-  listen<{ info: UpdateInfo | null; error: string | null }>('update-checked', (e) => cb(e.payload));
+export const lastUpdateResult = () => invoke<UpdateResult>('last_update_result');
+/** An update check finished (from the tray, the startup check or About). */
+export const onUpdateChecked = (cb: (result: UpdateResult) => void): Promise<UnlistenFn> =>
+  listen<UpdateResult>('update-checked', (e) => cb(e.payload));
+/** A check found (version) or cleared (null) the pending update. */
+export const onUpdateAvailable = (cb: (version: string | null) => void): Promise<UnlistenFn> =>
+  listen<string | null>('update-available', (e) => cb(e.payload));

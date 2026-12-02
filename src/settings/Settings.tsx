@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSettings, onSettingsChanged, onSettingsSection, uiInfo, updateSettings } from '../api';
+import { getSettings, onSettingsChanged, onSettingsSection, onUpdateAvailable, uiInfo, updateSettings } from '../api';
 import type { Settings as SettingsModel, UiInfo } from '../types';
 import About from './About';
 import Boards from './Boards';
@@ -61,6 +61,7 @@ export default function Settings() {
       .catch(console.error);
     void refreshUi();
     keep(onSettingsChanged(accept));
+    keep(onUpdateAvailable(() => void refreshUi()));
     keep(onSettingsSection((s) => isSection(s) && setSection(s)));
     return () => {
       cancelled = true;

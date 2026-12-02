@@ -8,6 +8,8 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let settings: SettingsModel;
 let updateError: string | null;
+let lastResult: unknown;
+let installFails = false;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
 
 const base: SettingsModel = {
@@ -42,6 +44,8 @@ beforeEach(() => {
   calls = [];
   settings = { ...base, ignoreApps: [...base.ignoreApps] };
   updateError = null;
+  lastResult = { kind: 'idle' };
+  installFails = false;
   updateCheck = { info: null, error: null };
   mockIPC(
     (cmd, args) => {
@@ -59,6 +63,10 @@ beforeEach(() => {
         case 'check_update':
           if (updateCheck.error) return Promise.reject(updateCheck.error);
           return updateCheck.info;
+        case 'install_update':
+          return installFails ? Promise.reject('The update could not be installed. Try again later.') : null;
+        case 'last_update_result':
+          return lastResult;
         case 'pause_status':
           return { paused: false, until: null };
         case 'list_boards':
@@ -186,4 +194,22 @@ test('About: check for updates reports up to date, available and not configured'
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('Updates are not configured in this build.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Install and restart' })).not.toBeInTheDocument();
+});
+
+test('About shows the stored result of a check that finished before it opened', async () => {
+  lastResult = { kind: 'notConfigured', message: 'Updates are not configured in this build.' };
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByText('Updates are not configured in this build.')).toBeInTheDocument();
+});
+
+test('About keeps Install available after an install failure', async () => {
+  lastResult = { kind: 'available', version: '0.2.0' };
+  installFails = true;
+  render(<Settings />);
+  await openSection('About');
+  await userEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
+  expect(await screen.findByText('The update could not be installed. Try again later.')).toBeInTheDocument();
+  expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
 });

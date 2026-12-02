@@ -1,22 +1,11 @@
 import { useEffect, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { checkUpdate, installUpdate, onUpdateChecked, openLicenses } from '../api';
-import type { UiInfo } from '../types';
+import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLicenses } from '../api';
+import type { UiInfo, UpdateResult } from '../types';
 
 export const OCR_HINT = 'Add a language with OCR support in Settings → Time & language → Language';
 
-type UpdateStatus =
-  | { kind: 'idle' }
-  | { kind: 'checking' }
-  | { kind: 'upToDate' }
-  | { kind: 'available'; version: string }
-  | { kind: 'installing' }
-  | { kind: 'error'; message: string };
-
-function outcomeStatus(version: string | null, error: string | null): UpdateStatus {
-  if (error) return { kind: 'error', message: error };
-  return version ? { kind: 'available', version } : { kind: 'upToDate' };
-}
+type UpdateStatus = UpdateResult | { kind: 'installing' };
 
 function statusText(s: UpdateStatus): string {
   switch (s.kind) {
@@ -30,6 +19,7 @@ function statusText(s: UpdateStatus): string {
       return `Hikae ${s.version} is available.`;
     case 'installing':
       return 'Downloading the update…';
+    case 'notConfigured':
     case 'error':
       return s.message;
   }
@@ -41,17 +31,18 @@ export default function About({ ui }: { ui: UiInfo | null }) {
     void getVersion().then(setVersion).catch(console.error);
   }, []);
 
-  const [status, setStatus] = useState<UpdateStatus>(
-    ui?.updateVersion ? { kind: 'available', version: ui.updateVersion } : { kind: 'idle' },
-  );
-  useEffect(() => {
-    if (ui?.updateVersion) setStatus({ kind: 'available', version: ui.updateVersion });
-  }, [ui?.updateVersion]);
+  const [status, setStatus] = useState<UpdateStatus>({ kind: 'idle' });
+  const [installError, setInstallError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void onUpdateChecked((o) => setStatus(outcomeStatus(o.info?.version ?? null, o.error)))
+    // Subscribe first, then read the stored result, so a check finishing in between is not lost.
+    void onUpdateChecked((r) => setStatus(r))
       .then((un) => (cancelled ? un() : (unlisten = un)))
+      .then(() => lastUpdateResult())
+      .then((r) => {
+        if (!cancelled && r) setStatus((cur) => (cur.kind === 'idle' ? r : cur));
+      })
       .catch(console.error);
     return () => {
       cancelled = true;
@@ -60,20 +51,24 @@ export default function About({ ui }: { ui: UiInfo | null }) {
   }, []);
 
   const check = async () => {
+    setInstallError(null);
     setStatus({ kind: 'checking' });
     try {
       const info = await checkUpdate();
-      setStatus(outcomeStatus(info?.version ?? null, null));
+      setStatus(info ? { kind: 'available', version: info.version } : { kind: 'upToDate' });
     } catch (e) {
-      setStatus(outcomeStatus(null, String(e)));
+      setStatus({ kind: 'error', message: String(e) });
     }
   };
-  const install = async () => {
+  const install = async (version: string) => {
+    setInstallError(null);
     setStatus({ kind: 'installing' });
     try {
       await installUpdate();
     } catch (e) {
-      setStatus(outcomeStatus(null, String(e)));
+      // Stay on "available" so the user can try again.
+      setStatus({ kind: 'available', version });
+      setInstallError(String(e));
     }
   };
 
@@ -99,9 +94,14 @@ export default function About({ ui }: { ui: UiInfo | null }) {
       <p className="settings-hint" role="status">
         {statusText(status)}
       </p>
+      {installError && (
+        <p className="settings-error" role="alert">
+          {installError}
+        </p>
+      )}
       {status.kind === 'available' && (
         <p>
-          <button type="button" className="settings-link" onClick={() => void install()}>
+          <button type="button" className="settings-link" onClick={() => void install(status.version)}>
             Install and restart
           </button>
         </p>

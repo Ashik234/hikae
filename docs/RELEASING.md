@@ -42,7 +42,8 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
    ```
 
 3. Build with the release config, which turns on updater artifacts (the normal
-   `npm run tauri build` works without a key and produces no `.sig`):
+   `npm run tauri build` works without a key and produces no `.sig`). The release config
+   builds only the NSIS installer, the one the updater uses (no MSI):
 
    ```powershell
    npm run tauri build -- --config src-tauri/tauri.release.conf.json

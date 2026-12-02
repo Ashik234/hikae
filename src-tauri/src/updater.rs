@@ -23,17 +23,46 @@ pub struct UpdateInfo {
     pub notes: String,
 }
 
-/// Result of a tray-initiated check, sent to Settings > About.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-struct CheckOutcome {
-    info: Option<UpdateInfo>,
-    error: Option<String>,
+/// Outcome of the latest update check, kept so Settings > About can show it even when it
+/// opens after the check finished.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UpdateResult {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate,
+    Available { version: String },
+    NotConfigured { message: String },
+    Error { message: String },
+}
+
+impl UpdateResult {
+    fn from_check(r: &Result<Option<UpdateInfo>, String>) -> Self {
+        match r {
+            Ok(Some(i)) => Self::Available { version: i.version.clone() },
+            Ok(None) => Self::UpToDate,
+            Err(m) if m == NOT_CONFIGURED => Self::NotConfigured { message: m.clone() },
+            Err(m) => Self::Error { message: m.clone() },
+        }
+    }
 }
 
 /// The update found by the latest check (kept so Install does not need a second lookup).
 #[derive(Default)]
 pub struct UpdateState {
     pub found: Mutex<Option<(UpdateInfo, Update)>>,
+    pub result: Mutex<UpdateResult>,
+}
+
+impl UpdateState {
+    pub fn set_result(&self, r: UpdateResult) {
+        *self.result.lock().unwrap() = r;
+    }
+
+    pub fn last_result(&self) -> UpdateResult {
+        self.result.lock().unwrap().clone()
+    }
 }
 
 /// True when never checked, or the last check was at least 24 hours ago.
@@ -57,8 +86,22 @@ fn is_configured(app: &AppHandle) -> bool {
         .is_some_and(|k| !k.is_empty() && k != PUBKEY_PLACEHOLDER)
 }
 
-/// Looks for a newer release; remembers it and refreshes the tray tooltip.
+/// Looks for a newer release; remembers the outcome, refreshes the tray tooltip and tells
+/// open windows (`update-checked`).
 pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
+    if let Some(state) = app.try_state::<UpdateState>() {
+        state.set_result(UpdateResult::Checking);
+    }
+    let outcome = check_inner(app).await;
+    let result = UpdateResult::from_check(&outcome);
+    if let Some(state) = app.try_state::<UpdateState>() {
+        state.set_result(result.clone());
+    }
+    let _ = app.emit("update-checked", result);
+    outcome
+}
+
+async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     if !is_configured(app) {
         log::warn!("update check skipped: no signing public key configured");
         return Err(NOT_CONFIGURED.to_string());
@@ -113,17 +156,14 @@ pub fn spawn_startup_check(app: AppHandle) {
     });
 }
 
-/// Tray "Check for updates": runs a check, then shows Settings > About with the result.
+/// Tray "Check for updates": opens Settings > About and runs a check; About shows the
+/// stored result (on load, and live through `update-checked`).
 pub fn check_from_tray(app: &AppHandle) {
     tray::open_settings_at(app, Some("about"));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         stamp_check(&app);
-        let outcome = match check(&app).await {
-            Ok(info) => CheckOutcome { info, error: None },
-            Err(error) => CheckOutcome { info: None, error: Some(error) },
-        };
-        let _ = app.emit("update-checked", outcome);
+        let _ = check(&app).await;
     });
 }
 
@@ -146,7 +186,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::should_check;
+    use super::{NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, should_check};
 
     const DAY: i64 = 24 * 3600 * 1000;
 
@@ -163,5 +203,40 @@ mod tests {
     #[test]
     fn should_check_after_24h() {
         assert!(should_check(Some(1_000), 1_000 + DAY));
+    }
+
+    #[test]
+    fn stored_result_starts_idle_and_keeps_the_last_outcome() {
+        let state = UpdateState::default();
+        assert_eq!(state.last_result(), UpdateResult::Idle);
+        state.set_result(UpdateResult::UpToDate);
+        assert_eq!(state.last_result(), UpdateResult::UpToDate);
+    }
+
+    #[test]
+    fn check_outcomes_map_to_results() {
+        let info = UpdateInfo { version: "0.2.0".into(), notes: String::new() };
+        assert_eq!(UpdateResult::from_check(&Ok(None)), UpdateResult::UpToDate);
+        assert_eq!(
+            UpdateResult::from_check(&Ok(Some(info))),
+            UpdateResult::Available { version: "0.2.0".into() }
+        );
+        assert_eq!(
+            UpdateResult::from_check(&Err(NOT_CONFIGURED.to_string())),
+            UpdateResult::NotConfigured { message: NOT_CONFIGURED.into() }
+        );
+        assert_eq!(
+            UpdateResult::from_check(&Err("boom".into())),
+            UpdateResult::Error { message: "boom".into() }
+        );
+    }
+
+    #[test]
+    fn result_serializes_with_a_kind_tag() {
+        assert_eq!(
+            serde_json::to_value(UpdateResult::Available { version: "0.2.0".into() }).unwrap(),
+            serde_json::json!({ "kind": "available", "version": "0.2.0" })
+        );
+        assert_eq!(serde_json::to_value(UpdateResult::UpToDate).unwrap(), serde_json::json!({ "kind": "upToDate" }));
     }
 }

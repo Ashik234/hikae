@@ -273,6 +273,7 @@ pub fn run() {
             commands::ui_info,
             commands::check_update,
             commands::install_update,
+            commands::last_update_result,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
