@@ -1,0 +1,238 @@
+//! Paste into the previous app (spec section 6.4): put the item on the clipboard, hide
+//! the popup, give the foreground back to the window the popup was summoned over and
+//! send it Ctrl+V. Never logs content.
+
+use std::ffi::c_void;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+};
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+
+use crate::clipboard;
+use crate::model::Payload;
+use crate::popup::{self, PasteTarget};
+use crate::store::Store;
+
+/// Keys the hotkey (Win+Alt+V) or the popup's Shift+Enter may still be holding; Ctrl+V
+/// is sent only once they are up, else the target would get e.g. Ctrl+Shift+V.
+const MODIFIERS: [VIRTUAL_KEY; 5] = [VK_LWIN, VK_RWIN, VK_MENU, VK_CONTROL, VK_SHIFT];
+const MODIFIER_TIMEOUT: Duration = Duration::from_millis(500);
+const MODIFIER_POLL: Duration = Duration::from_millis(10);
+/// Pause between restoring the target and sending Ctrl+V, so it is ready for input.
+const PASTE_DELAY: Duration = Duration::from_millis(50);
+/// Upper bound on waiting for the main thread to hide the popup.
+const HIDE_TIMEOUT: Duration = Duration::from_millis(500);
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PasteOutcome {
+    /// Ctrl+V was sent to the previous window.
+    Pasted,
+    /// The item is on the clipboard, but no keystroke was sent.
+    ClipboardOnly,
+}
+
+fn key(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    }
+}
+
+/// Ctrl down, V down, V up, Ctrl up.
+pub fn ctrl_v_inputs() -> [INPUT; 4] {
+    let down = KEYBD_EVENT_FLAGS(0);
+    [
+        key(VK_CONTROL, down),
+        key(VK_V, down),
+        key(VK_V, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ]
+}
+
+fn any_modifier_down() -> bool {
+    // SAFETY: plain Win32 query; a negative value means the key is down.
+    MODIFIERS.iter().any(|vk| unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0)
+}
+
+/// Polls until none of [`MODIFIERS`] is held; `false` if some still are after `timeout`.
+pub fn wait_modifiers_released(timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if !any_modifier_down() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(MODIFIER_POLL);
+    }
+}
+
+/// Brings `target` to the foreground and sends it Ctrl+V. A missing, stale or invalid
+/// target, a refused foreground switch, modifiers still held after the timeout, or a
+/// rejected `SendInput` leave the item on the clipboard only. Blocks for 50 ms or more:
+/// never call it on the UI thread.
+pub fn send_paste(target: Option<isize>) -> PasteOutcome {
+    let Some(hwnd) = target.filter(|&h| h != 0).map(|h| HWND(h as *mut c_void)) else {
+        log::info!("paste: no target window");
+        return PasteOutcome::ClipboardOnly;
+    };
+    // SAFETY: plain Win32 calls; IsWindow tolerates any handle value.
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() {
+            log::info!("paste: target window is gone");
+            return PasteOutcome::ClipboardOnly;
+        }
+        if !SetForegroundWindow(hwnd).as_bool() {
+            log::warn!("paste: target window could not be brought to the foreground");
+            return PasteOutcome::ClipboardOnly;
+        }
+    }
+    if !wait_modifiers_released(MODIFIER_TIMEOUT) {
+        log::warn!("paste: modifier keys still held; Ctrl+V not sent");
+        return PasteOutcome::ClipboardOnly;
+    }
+    std::thread::sleep(PASTE_DELAY);
+    let inputs = ctrl_v_inputs();
+    // SAFETY: `inputs` is a valid INPUT slice and cbsize is the size of one INPUT.
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        log::warn!("paste: SendInput inserted {sent} of {} events", inputs.len());
+        return PasteOutcome::ClipboardOnly;
+    }
+    PasteOutcome::Pasted
+}
+
+/// What goes on the clipboard: for a plain paste of an image, its OCR text if it has
+/// any; otherwise the payload itself (text is always written as CF_UNICODETEXT only).
+fn clip_content(payload: Payload, plain: bool, ocr_text: Option<String>) -> Payload {
+    match (&payload, ocr_text) {
+        (Payload::Image { .. }, Some(text)) if plain && !text.is_empty() => Payload::Text(text),
+        _ => payload,
+    }
+}
+
+/// Hides the popup on the main thread and waits (bounded) until it is hidden, so the
+/// foreground switch that follows happens with the popup already gone. Its focus-loss
+/// handler then finds it invisible and does nothing.
+fn hide_popup_now(app: &AppHandle) {
+    let (tx, rx) = mpsc::channel();
+    let handle = app.clone();
+    let queued = app.run_on_main_thread(move || {
+        popup::hide(&handle);
+        let _ = tx.send(());
+    });
+    match queued {
+        Ok(()) if rx.recv_timeout(HIDE_TIMEOUT).is_err() => log::warn!("paste: popup hide timed out"),
+        Ok(()) => {}
+        Err(e) => log::warn!("paste: hiding popup failed: {e}"),
+    }
+}
+
+/// Writes item `id` to the clipboard (Hikae's own write, which the watcher ignores),
+/// hides the popup and pastes into the window the popup was summoned over. Records the
+/// use for frecency whatever the outcome. Blocking: run it off the UI thread.
+pub fn paste_item(
+    app: &AppHandle,
+    store: &Store,
+    id: i64,
+    plain: bool,
+    now_ms: i64,
+) -> Result<PasteOutcome, String> {
+    let payload = store
+        .payload(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("item {id} not found"))?;
+    let ocr_text = if plain && matches!(payload, Payload::Image { .. }) {
+        store.item_detail(id).map_err(|e| e.to_string())?.and_then(|d| d.ocr_text)
+    } else {
+        None
+    };
+    clipboard::write_payload(&clip_content(payload, plain, ocr_text)).map_err(|e| e.to_string())?;
+    hide_popup_now(app);
+    let target = app
+        .try_state::<PasteTarget>()
+        .and_then(|t| *t.0.lock().unwrap_or_else(|e| e.into_inner()));
+    let outcome = send_paste(target);
+    if let Err(e) = store.record_paste(id, now_ms) {
+        log::warn!("paste: recording use of id={id} failed: {e}");
+    }
+    log::info!("paste id={id} plain={plain} outcome={outcome:?}");
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_v_sequence_is_correct() {
+        let keys: Vec<(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)> = ctrl_v_inputs()
+            .iter()
+            .map(|i| {
+                assert_eq!(i.r#type, INPUT_KEYBOARD);
+                // SAFETY: `ki` is the active member for INPUT_KEYBOARD.
+                let ki = unsafe { i.Anonymous.ki };
+                assert_eq!((ki.wScan, ki.time, ki.dwExtraInfo), (0, 0, 0));
+                (ki.wVk, ki.dwFlags)
+            })
+            .collect();
+        let down = KEYBD_EVENT_FLAGS(0);
+        assert_eq!(
+            keys,
+            [(VK_CONTROL, down), (VK_V, down), (VK_V, KEYEVENTF_KEYUP), (VK_CONTROL, KEYEVENTF_KEYUP)]
+        );
+    }
+
+    #[test]
+    fn send_paste_to_invalid_window_returns_clipboard_only() {
+        assert_eq!(send_paste(Some(0x1234_5678)), PasteOutcome::ClipboardOnly);
+        assert_eq!(send_paste(Some(0)), PasteOutcome::ClipboardOnly);
+        assert_eq!(send_paste(None), PasteOutcome::ClipboardOnly);
+    }
+
+    #[test]
+    fn paste_modifier_wait_is_bounded() {
+        let start = Instant::now();
+        wait_modifiers_released(Duration::from_millis(50));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn paste_outcome_matches_ts_shape() {
+        assert_eq!(serde_json::to_value(PasteOutcome::Pasted).unwrap(), "pasted");
+        assert_eq!(serde_json::to_value(PasteOutcome::ClipboardOnly).unwrap(), "clipboardOnly");
+    }
+
+    fn image() -> Payload {
+        Payload::Image { png: vec![1, 2, 3], width: 1, height: 1 }
+    }
+
+    #[test]
+    fn paste_plain_image_writes_ocr_text() {
+        let got = clip_content(image(), true, Some("scanned".into()));
+        assert_eq!(got, Payload::Text("scanned".into()));
+    }
+
+    #[test]
+    fn paste_plain_image_without_ocr_text_writes_image() {
+        assert_eq!(clip_content(image(), true, None), image());
+        assert_eq!(clip_content(image(), true, Some(String::new())), image());
+    }
+
+    #[test]
+    fn paste_rich_image_and_text_write_payload() {
+        assert_eq!(clip_content(image(), false, Some("scanned".into())), image());
+        let text = Payload::Text("hello".into());
+        assert_eq!(clip_content(text.clone(), true, None), text);
+        assert_eq!(clip_content(text.clone(), false, None), text);
+    }
+}

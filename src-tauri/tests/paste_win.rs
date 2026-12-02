@@ -1,0 +1,92 @@
+//! Paste round trip into a real Notepad. It overwrites the clipboard and sends Ctrl+V to
+//! the desktop, so it is `#[ignore]`d; run with `--ignored --test-threads=1` and leave
+//! the keyboard alone while it runs.
+
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use hikae_lib::clipboard::write_text;
+use hikae_lib::paste::{PasteOutcome, send_paste};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetWindowThreadProcessId, IsWindowVisible, SendMessageW, WM_GETTEXT,
+};
+use windows::core::w;
+
+/// Kills Notepad even when an assertion fails.
+struct Notepad(Child);
+
+impl Drop for Notepad {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn wait_for<T>(timeout: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(v) = f() {
+            return Some(v);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The visible top-level Notepad window owned by process `pid`.
+fn notepad_window(pid: u32) -> Option<HWND> {
+    let mut after = None;
+    loop {
+        let hwnd = unsafe { FindWindowExW(None, after, w!("Notepad"), None) }.ok()?;
+        let mut owner = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut owner)) };
+        if owner == pid && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return Some(hwnd);
+        }
+        after = Some(hwnd);
+    }
+}
+
+fn window_text(hwnd: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let len = unsafe {
+        SendMessageW(hwnd, WM_GETTEXT, Some(WPARAM(buf.len())), Some(LPARAM(buf.as_mut_ptr() as isize)))
+    };
+    String::from_utf16_lossy(&buf[..len.0 as usize])
+}
+
+/// In the app, Hikae owns the foreground (the popup took the Enter key), which is what
+/// lets `SetForegroundWindow` succeed. A test process is in the background, so it
+/// injects a zero-distance mouse move to become the source of the last input event.
+fn take_last_input() {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } },
+    };
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+}
+
+#[test]
+#[ignore]
+fn paste_round_trip_into_notepad() {
+    let notepad = Notepad(Command::new("notepad.exe").spawn().expect("notepad starts"));
+    let top = wait_for(Duration::from_secs(5), || notepad_window(notepad.0.id())).expect("notepad window");
+    // The top window is findable while it is still creating its edit control.
+    let edit = wait_for(Duration::from_secs(5), || unsafe { FindWindowExW(Some(top), None, w!("Edit"), None) }.ok())
+        .expect("notepad edit control");
+
+    write_text("hikae paste test").unwrap();
+    take_last_input();
+    assert_eq!(send_paste(Some(top.0 as isize)), PasteOutcome::Pasted);
+
+    let pasted = wait_for(Duration::from_secs(2), || {
+        Some(window_text(edit)).filter(|t| !t.is_empty())
+    });
+    assert_eq!(pasted.as_deref(), Some("hikae paste test"));
+}

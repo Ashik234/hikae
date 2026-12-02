@@ -7,6 +7,7 @@ pub mod ingest;
 pub mod linkmeta;
 pub mod model;
 pub mod ocr;
+pub mod paste;
 pub mod popup;
 pub mod privacy;
 pub mod settings;
@@ -230,6 +231,7 @@ pub fn run() {
             commands::update_settings,
             commands::clear_history,
             commands::set_pause,
+            commands::paste_item,
             commands::hide_popup,
             commands::ui_info,
         ])

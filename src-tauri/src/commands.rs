@@ -10,6 +10,7 @@ use crate::clipboard;
 use crate::ingest::PauseState;
 use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
 use crate::ocr;
+use crate::paste::{self, PasteOutcome};
 use crate::popup::{self, UiStatus};
 use crate::settings::{self, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
@@ -146,6 +147,21 @@ pub fn set_pause(pause: State<'_, PauseState>, minutes: Option<u32>) -> Result<(
         Some(n) => pause.pause_for(Some(i64::from(n) * 60_000), now_ms()),
     }
     Ok(())
+}
+
+/// Async and on a blocking thread: the modifier wait and paste delay must not freeze the
+/// UI (sync commands run on the main thread).
+#[tauri::command]
+pub async fn paste_item(
+    app: AppHandle,
+    store: State<'_, Arc<Store>>,
+    id: i64,
+    plain: bool,
+) -> Result<PasteOutcome, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || paste::paste_item(&app, &store, id, plain, now_ms()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
