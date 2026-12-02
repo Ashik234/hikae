@@ -58,8 +58,8 @@ export interface UiInfo {
   ocrAvailable: boolean;
 }
 
-/** Result of pasting an item (finalized by the paste task). */
-export type PasteOutcome = 'pasted' | 'copied' | 'failed' | string;
+/** Result of pasting an item. */
+export type PasteOutcome = 'pasted' | 'clipboardOnly';
 
 export interface UpdateInfo {
   version: string;

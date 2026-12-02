@@ -193,14 +193,24 @@ pub fn run() {
         }))
         .plugin(log_builder().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .register_uri_scheme_protocol("img", |ctx, request| {
-            let store = ctx.app_handle().state::<Arc<Store>>();
-            let (status, body) = commands::img_response(&store, request.uri().path());
-            tauri::http::Response::builder()
-                .status(status)
-                .header("Content-Type", "image/png")
-                .body(body)
-                .expect("valid response")
+        .register_asynchronous_uri_scheme_protocol("img", |ctx, request, responder| {
+            // The DB read (up to a 25 MB BLOB, behind the shared store mutex) must not run
+            // on the UI thread.
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || {
+                let (status, body) = match app.try_state::<Arc<Store>>() {
+                    Some(store) => commands::img_response(&store, &path),
+                    None => (500, Vec::new()),
+                };
+                responder.respond(
+                    tauri::http::Response::builder()
+                        .status(status)
+                        .header("Content-Type", "image/png")
+                        .body(body)
+                        .expect("valid response"),
+                );
+            });
         })
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
