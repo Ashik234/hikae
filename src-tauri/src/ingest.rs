@@ -4,14 +4,38 @@ use std::io::Cursor;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
-use crate::clipboard::RawClip;
+use crate::clipboard::{ClipHeader, RawClip};
 use crate::detect::detect_text;
+use crate::imaging;
 use crate::model::{ItemKind, Payload};
 use crate::privacy::{Decision, SkipReason, decide};
 use crate::settings::Settings;
-use crate::store::{NewItem, Store, StoreError};
+use crate::store::{NewItem, PreparedItem, Store, StoreError};
 
-pub const MAX_IMAGE_RGBA_BYTES: usize = 25 * 1024 * 1024;
+/// Largest image stored, measured as the encoded PNG (spec 6.1). Decoding is separately
+/// capped at [`imaging::MAX_DECODED_RGBA_BYTES`] of RGBA.
+pub const MAX_IMAGE_PNG_BYTES: usize = 25 * 1024 * 1024;
+
+/// Why a clipboard change is not read at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// Hikae's own write (a paste): pasting does not reorder history.
+    SelfWrite,
+    Skip(SkipReason),
+}
+
+/// Decides, from what is known before any content is copied, whether the capture path
+/// reads this clipboard change: not Hikae's own write (`last_self_write`), then the
+/// privacy rules (pause, clipboard flags, ignored apps).
+pub fn gate(h: &ClipHeader, last_self_write: u32, ignore_apps: &[String], paused: bool) -> Result<(), Gate> {
+    if h.sequence == last_self_write {
+        return Err(Gate::SelfWrite);
+    }
+    match decide(h.flags, h.source_exe, ignore_apps, paused) {
+        Decision::Record => Ok(()),
+        Decision::Skip(reason) => Err(Gate::Skip(reason)),
+    }
+}
 
 const IMAGE_EXTS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
 
@@ -66,6 +90,33 @@ pub fn ingest(
     paused: bool,
     now_ms: i64,
 ) -> Result<IngestOutcome, StoreError> {
+    ingest_capped(store, clip, settings, paused, now_ms, MAX_IMAGE_PNG_BYTES)
+}
+
+/// The image item for `img`: encoded as PNG, at most `max_png` bytes, hashed and
+/// thumbnailed from the pixels already in hand (no decode). `None` if it is too large.
+fn image_item(img: &image::RgbaImage, source_app: Option<String>, max_png: usize) -> Option<PreparedItem> {
+    let (width, height) = img.dimensions();
+    if !imaging::rgba_size_ok(width, height) {
+        return None;
+    }
+    let mut png = Vec::new();
+    img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    if png.len() > max_png {
+        return None;
+    }
+    let item = NewItem { kind: ItemKind::Image, payload: Payload::Image { png, width, height }, color: None, source_app };
+    Some(item.prepare_with_rgba(img))
+}
+
+fn ingest_capped(
+    store: &Store,
+    clip: RawClip,
+    settings: &Settings,
+    paused: bool,
+    now_ms: i64,
+    max_png: usize,
+) -> Result<IngestOutcome, StoreError> {
     if let Decision::Skip(reason) =
         decide(&clip.flags, clip.source_exe.as_deref(), &settings.ignore_apps, paused)
     {
@@ -81,28 +132,27 @@ pub fn ingest(
         .as_deref()
         .map(|p| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string());
 
-    let (kind, payload, color) = if use_image {
-        let img = clip.image.as_ref().expect("checked above");
-        let (w, h) = img.dimensions();
-        if (w as usize).saturating_mul(h as usize).saturating_mul(4) > MAX_IMAGE_RGBA_BYTES {
-            return Ok(IngestOutcome::Ignored);
-        }
-        let mut png = Vec::new();
-        if img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).is_err() {
-            return Ok(IngestOutcome::Ignored);
-        }
-        (ItemKind::Image, Payload::Image { png, width: w, height: h }, None)
-    } else if text_ok {
-        let text = clip.text.expect("checked above");
-        let d = detect_text(&text);
-        (d.kind, Payload::Text(text), d.color)
+    // Hash and thumbnail are computed here, before the store lock is taken.
+    let image = if use_image {
+        clip.image.as_ref().and_then(|img| image_item(img, source_app.clone(), max_png))
     } else {
-        return Ok(IngestOutcome::Ignored);
+        None
     };
-
-    let out = store.insert_or_bump(NewItem { kind, payload, color, source_app }, now_ms)?;
+    // An image that is too large falls back to the text, if there is any.
+    let prepared = match image {
+        Some(item) => item,
+        None if text_ok => {
+            let text = clip.text.expect("checked above");
+            let d = detect_text(&text);
+            NewItem { kind: d.kind, payload: Payload::Text(text), color: d.color, source_app }.prepare()
+        }
+        None => return Ok(IngestOutcome::Ignored),
+    };
+    let kind = prepared.kind();
+    let out = store.insert_prepared(prepared, now_ms)?;
     Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind })
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -195,13 +245,68 @@ mod tests {
     }
 
     #[test]
-    fn skips_image_over_25mb() {
+    fn stores_4k_screenshot() {
+        // 3840x2160 is 33 MB of RGBA but a small PNG: the cap is on the encoded PNG.
         let (_d, s) = store();
         let mut c = text_clip("");
         c.text = None;
-        c.image = Some(img(3000, 2200));
+        c.image = Some(img(3840, 2160));
         let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
+        let IngestOutcome::Stored { id, kind: ItemKind::Image, .. } = out else { panic!("{out:?}") };
+        let thumb = image::load_from_memory(&s.thumb_png(id).unwrap().unwrap()).unwrap();
+        assert_eq!((thumb.width(), thumb.height()), (320, 180));
+    }
+
+    /// Pixels that do not compress, so the PNG is about as large as the RGBA.
+    fn noise(w: u32, h: u32) -> image::RgbaImage {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        image::RgbaImage::from_fn(w, h, |_, _| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            image::Rgba(((seed >> 32) as u32).to_le_bytes())
+        })
+    }
+
+    #[test]
+    fn skips_image_whose_png_is_over_the_cap() {
+        let (_d, s) = store();
+        let mut c = text_clip("");
+        c.text = None;
+        c.image = Some(noise(64, 64)); // ~16 KB of PNG
+        let out = ingest_capped(&s, c.clone(), &Settings::default(), false, 10, 8 * 1024).unwrap();
         assert_eq!(out, IngestOutcome::Ignored);
+        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 64 * 1024).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Image, .. }), "{out:?}");
+    }
+
+    #[test]
+    fn image_over_the_cap_falls_back_to_its_text() {
+        let (_d, s) = store();
+        let mut c = text_clip("shot.png");
+        c.image = Some(noise(64, 64));
+        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 8 * 1024).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }), "{out:?}");
+    }
+
+    fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {
+        ClipHeader { sequence: seq, flags, source_exe: exe }
+    }
+
+    #[test]
+    fn gate_skips_own_writes_then_applies_privacy_rules() {
+        let plain = PrivacyFlags::default();
+        let private = PrivacyFlags { exclude_monitor: true, ..PrivacyFlags::default() };
+        let ignore = Settings::default().ignore_apps;
+        assert_eq!(gate(&header(7, &plain, Some("notepad.exe")), 6, &ignore, false), Ok(()));
+        assert_eq!(gate(&header(7, &plain, Some("notepad.exe")), 7, &ignore, false), Err(Gate::SelfWrite));
+        assert_eq!(gate(&header(7, &plain, None), 6, &ignore, true), Err(Gate::Skip(SkipReason::Paused)));
+        assert_eq!(
+            gate(&header(7, &private, None), 6, &ignore, false),
+            Err(Gate::Skip(SkipReason::ExcludeMonitor))
+        );
+        assert_eq!(
+            gate(&header(7, &plain, Some("keepassxc.exe")), 6, &ignore, false),
+            Err(Gate::Skip(SkipReason::IgnoredApp))
+        );
     }
 
     #[test]

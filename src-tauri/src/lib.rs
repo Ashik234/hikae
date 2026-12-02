@@ -3,6 +3,7 @@ pub mod commands;
 pub mod crypto;
 pub mod detect;
 pub mod frecency;
+pub mod imaging;
 pub mod ingest;
 pub mod linkmeta;
 pub mod model;
@@ -23,8 +24,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
-use clipboard::{read_clipboard, spawn_watcher};
-use ingest::{IngestOutcome, PauseState, Workers, ingest};
+use std::sync::atomic::Ordering;
+
+use clipboard::{LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard_gated, spawn_watcher};
+use ingest::{Gate, IngestOutcome, PauseState, Workers, ingest};
 use model::ItemKind;
 use settings::SettingsState;
 use store::{Store, open_or_recover};
@@ -63,20 +66,35 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
     std::thread::spawn(move || {
         let mut inserted: u64 = 0;
         while let Ok(_seq) = rx.recv() {
-            let clip = match read_clipboard() {
-                Ok(c) => c,
-                Err(e) => {
-                    log::warn!("clipboard read failed: {e}");
-                    continue;
-                }
-            };
             let settings = app.state::<SettingsState>();
             let pause = app.state::<PauseState>();
             let now = now_ms();
             let snapshot = settings.0.read().unwrap().clone();
             // A timed pause may have run out since the last check.
             tray::sync_pause(&app);
-            match ingest(&store, clip, &snapshot, pause.is_paused(now), now) {
+            let paused = pause.is_paused(now);
+            // Decided before any content is copied: paused, private and ignored content
+            // never enters this process, and a paste that happened since the watcher
+            // reported this change is not captured back.
+            let read = read_clipboard_gated(|h| {
+                ingest::gate(h, LAST_SELF_WRITE_SEQ.load(Ordering::SeqCst), &snapshot.ignore_apps, paused)
+            });
+            let clip = match read {
+                Ok(ReadOutcome::Read(c)) => c,
+                Ok(ReadOutcome::Declined(Gate::SelfWrite)) => {
+                    log::debug!("own clipboard write; not captured");
+                    continue;
+                }
+                Ok(ReadOutcome::Declined(Gate::Skip(reason))) => {
+                    log::info!("skipped reason={reason:?}");
+                    continue;
+                }
+                Err(e) => {
+                    log::warn!("clipboard read failed: {e}");
+                    continue;
+                }
+            };
+            match ingest(&store, clip, &snapshot, paused, now) {
                 Ok(IngestOutcome::Stored { id, is_new, kind }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
                     if is_new {

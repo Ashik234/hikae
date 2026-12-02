@@ -49,11 +49,19 @@ pub fn has_format(fmt: u32) -> bool {
 /// Copies the global-memory data of `fmt` out of the clipboard. Call while the clipboard is open.
 /// `None` if the format is absent, not an HGLOBAL, or empty.
 pub fn global_bytes(fmt: u32) -> Option<Vec<u8>> {
+    with_global(fmt, <[u8]>::to_vec)
+}
+
+/// Runs `f` on the global-memory data of `fmt` in place (nothing is copied unless `f`
+/// copies it), so a caller can inspect a header before deciding to copy the block. Call
+/// while the clipboard is open. `None` if the format is absent, not an HGLOBAL, or empty.
+pub fn with_global<R>(fmt: u32, f: impl FnOnce(&[u8]) -> R) -> Option<R> {
     if !has_format(fmt) {
         return None;
     }
     // SAFETY: the clipboard is open (caller contract); the handle stays owned by the
-    // clipboard, we only lock it, copy `GlobalSize` bytes and unlock it.
+    // clipboard, we only lock it, let `f` read `GlobalSize` bytes and unlock it. The slice
+    // does not outlive the lock.
     unsafe {
         let h = HGLOBAL(GetClipboardData(fmt).ok()?.0);
         let size = GlobalSize(h);
@@ -64,9 +72,9 @@ pub fn global_bytes(fmt: u32) -> Option<Vec<u8>> {
         if p.is_null() {
             return None;
         }
-        let bytes = std::slice::from_raw_parts(p, size).to_vec();
+        let out = f(std::slice::from_raw_parts(p, size));
         let _ = GlobalUnlock(h);
-        Some(bytes)
+        Some(out)
     }
 }
 

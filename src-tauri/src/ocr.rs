@@ -119,12 +119,9 @@ fn row(status: &str) -> OcrRow {
 }
 
 fn ocr_png(png: &[u8]) -> OcrRow {
-    let img = match image::load_from_memory_with_format(png, image::ImageFormat::Png) {
-        Ok(img) => img.to_rgba8(),
-        Err(e) => {
-            log::warn!("ocr: decoding image failed: {e}");
-            return row("failed");
-        }
+    let Some(img) = crate::imaging::decode_png(png) else {
+        log::warn!("ocr: decoding image failed");
+        return row("failed");
     };
     match recognize(&img) {
         Ok(OcrOutcome::Text { text, lang }) => OcrRow { text, lang, status: "ok".into() },

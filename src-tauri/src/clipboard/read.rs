@@ -1,9 +1,12 @@
 //! Reading the clipboard: text, image (PNG / DIBV5 / DIB), privacy flags, source app.
 
+use std::convert::Infallible;
+
 use windows::Win32::System::DataExchange::{GetClipboardOwner, GetClipboardSequenceNumber};
 
-use super::formats::{CF_DIB, CF_DIBV5, CF_UNICODETEXT, global_bytes, read_flags, registered};
+use super::formats::{CF_DIB, CF_DIBV5, CF_UNICODETEXT, read_flags, registered, with_global};
 use super::{ClipError, OpenGuard, lock_clipboard, owner};
+use crate::imaging::{self, MAX_DECODED_RGBA_BYTES};
 use crate::privacy::PrivacyFlags;
 
 /// One clipboard snapshot. Deliberately not `Debug`, so its content cannot end up in logs.
@@ -16,38 +19,112 @@ pub struct RawClip {
     pub sequence: u32,
 }
 
+/// What is known about the clipboard before any content is copied.
+pub struct ClipHeader<'a> {
+    pub sequence: u32,
+    pub flags: &'a PrivacyFlags,
+    /// Lowercase executable name of the owner (or foreground) process.
+    pub source_exe: Option<&'a str>,
+}
+
+/// Result of [`read_clipboard_gated`].
+pub enum ReadOutcome<T> {
+    Read(RawClip),
+    /// The gate refused; no text or image bytes were copied.
+    Declined(T),
+}
+
 enum RawImage {
     Png(Vec<u8>),
     Dib(Vec<u8>),
 }
 
-/// Snapshot of the clipboard. Holds the clipboard only while copying bytes out;
-/// decoding and the owner process lookup happen after it is closed.
+/// An image format's block, judged from its header before anything is copied.
+enum ImageBlock {
+    Copied(Vec<u8>),
+    /// Decoded RGBA would exceed [`MAX_DECODED_RGBA_BYTES`]. Every format holds the same
+    /// image, so the others are not tried.
+    TooLarge,
+    /// Header unreadable: the next format is tried.
+    Unreadable,
+}
+
+/// Snapshot of the clipboard with no gate: all content is copied. The capture path uses
+/// [`read_clipboard_gated`].
 pub fn read_clipboard() -> Result<RawClip, ClipError> {
+    match read_clipboard_gated(|_| Ok::<(), Infallible>(()))? {
+        ReadOutcome::Read(clip) => Ok(clip),
+        ReadOutcome::Declined(never) => match never {},
+    }
+}
+
+/// Opens the clipboard, reads its sequence number, privacy flags and source app, and asks
+/// `gate` whether to go on, all before copying any content: paused, private or ignored
+/// content never enters this process. An image whose header announces more than
+/// [`MAX_DECODED_RGBA_BYTES`] of RGBA is not copied either. The clipboard is held only
+/// while copying; decoding happens after it is closed.
+pub fn read_clipboard_gated<T>(
+    gate: impl FnOnce(&ClipHeader) -> Result<(), T>,
+) -> Result<ReadOutcome<T>, ClipError> {
     let lock = lock_clipboard();
     let open = OpenGuard::open(&lock)?;
     // SAFETY: plain Win32 queries while the clipboard is open.
     let sequence = unsafe { GetClipboardSequenceNumber() };
     let owner_hwnd = unsafe { GetClipboardOwner() }.ok();
     let flags = read_flags();
-    let text = global_bytes(CF_UNICODETEXT);
-    let image = global_bytes(registered().png)
-        .map(RawImage::Png)
-        .or_else(|| global_bytes(CF_DIBV5).map(RawImage::Dib))
-        .or_else(|| global_bytes(CF_DIB).map(RawImage::Dib));
+    let source_exe = owner::exe_from_owner(owner_hwnd);
+    let header = ClipHeader { sequence, flags: &flags, source_exe: source_exe.as_deref() };
+    if let Err(declined) = gate(&header) {
+        return Ok(ReadOutcome::Declined(declined));
+    }
+    let text = with_global(CF_UNICODETEXT, utf16z_to_string);
+    let image = read_image_block();
     drop(open);
     drop(lock);
 
-    Ok(RawClip {
-        text: text.map(|b| utf16z_to_string(&b)),
+    Ok(ReadOutcome::Read(RawClip {
+        text,
         image: image.and_then(|img| match img {
-            RawImage::Png(b) => decode_png(&b),
+            RawImage::Png(b) => imaging::decode_png(&b),
             RawImage::Dib(b) => decode_dib(&b),
         }),
         flags,
-        source_exe: owner::exe_from_owner(owner_hwnd),
+        source_exe,
         sequence,
-    })
+    }))
+}
+
+/// Copies the first image format with a readable header (PNG, then DIBV5, then DIB) if
+/// its dimensions pass the size guard. Call while the clipboard is open.
+fn read_image_block() -> Option<RawImage> {
+    type Dims = fn(&[u8]) -> Option<(u32, u32)>;
+    type Wrap = fn(Vec<u8>) -> RawImage;
+    let formats: [(u32, Dims, Wrap); 3] = [
+        (registered().png, imaging::png_dimensions, RawImage::Png),
+        (CF_DIBV5, imaging::dib_dimensions, RawImage::Dib),
+        (CF_DIB, imaging::dib_dimensions, RawImage::Dib),
+    ];
+    for (fmt, dims, wrap) in formats {
+        match with_global(fmt, |b| check_block(b, dims(b))) {
+            None | Some(ImageBlock::Unreadable) => continue,
+            Some(ImageBlock::TooLarge) => return None,
+            Some(ImageBlock::Copied(bytes)) => return Some(wrap(bytes)),
+        }
+    }
+    None
+}
+
+/// Slack for headers, masks and a palette on top of the RGBA size, for the block itself.
+const BLOCK_SLACK: usize = 64 * 1024;
+
+fn check_block(b: &[u8], dims: Option<(u32, u32)>) -> ImageBlock {
+    match dims {
+        None => ImageBlock::Unreadable,
+        Some((w, h)) if !imaging::rgba_size_ok(w, h) || b.len() > MAX_DECODED_RGBA_BYTES + BLOCK_SLACK => {
+            ImageBlock::TooLarge
+        }
+        Some(_) => ImageBlock::Copied(b.to_vec()),
+    }
 }
 
 /// UTF-16LE bytes up to the first NUL (or the end).
@@ -62,78 +139,90 @@ fn utf16z_to_string(b: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn decode_png(b: &[u8]) -> Option<image::RgbaImage> {
-    image::load_from_memory_with_format(b, image::ImageFormat::Png)
-        .ok()
-        .map(|i| i.to_rgba8())
-}
-
 const BI_RGB: u32 = 0;
 const BI_BITFIELDS: u32 = 3;
+const VALID_BIT_COUNTS: [u16; 6] = [1, 4, 8, 16, 24, 32];
 
 fn u32_at(b: &[u8], off: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(off..off + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(b.get(off..off.checked_add(4)?)?.try_into().ok()?))
 }
 
 /// Decodes a packed DIB (BITMAPINFOHEADER/V4/V5 + optional masks/palette + pixels) by
 /// prepending a BITMAPFILEHEADER and decoding it as BMP. For 32-bit uncompressed DIBs the
 /// fourth byte is used as alpha, unless every alpha byte is 0 (then the image is opaque).
+/// The data is untrusted: every size is computed with checked arithmetic, and malformed,
+/// truncated or oversized ([`imaging::rgba_size_ok`]) bitmaps are rejected.
 pub(super) fn decode_dib(dib: &[u8]) -> Option<image::RgbaImage> {
-    let header_size = u32_at(dib, 0)? as usize;
+    let header_size = usize::try_from(u32_at(dib, 0)?).ok()?;
     if header_size < 40 || dib.len() < header_size {
         return None;
     }
-    let width = u32_at(dib, 4)? as i32;
-    let height = u32_at(dib, 8)? as i32;
-    let bit_count = u16::from_le_bytes([dib[14], dib[15]]);
+    let (width, height_abs) = imaging::dib_dimensions(dib)?;
+    if !imaging::rgba_size_ok(width, height_abs) {
+        return None;
+    }
+    let bottom_up = u32_at(dib, 8)? as i32 > 0;
+    let bit_count = u16::from_le_bytes(dib.get(14..16)?.try_into().ok()?);
+    if !VALID_BIT_COUNTS.contains(&bit_count) {
+        return None;
+    }
     let compression = u32_at(dib, 16)?;
-    let clr_used = u32_at(dib, 32)? as usize;
+    let clr_used = usize::try_from(u32_at(dib, 32)?).ok()?;
 
     let palette = match clr_used {
         0 if bit_count <= 8 => (1usize << bit_count) * 4,
-        n => n * 4,
+        n => n.checked_mul(4)?,
     };
-    let stride = (width.unsigned_abs() as usize * bit_count as usize).div_ceil(32) * 4;
-    let pixels_len = stride * height.unsigned_abs() as usize;
-    let mut offset = header_size + palette;
+    let stride = (width as usize)
+        .checked_mul(usize::from(bit_count))?
+        .div_ceil(32)
+        .checked_mul(4)?;
+    let pixels_len = stride.checked_mul(height_abs as usize)?;
+    let mut offset = header_size.checked_add(palette)?;
     if compression == BI_BITFIELDS {
         // BITMAPINFOHEADER is followed by three DWORD masks. V4/V5 headers hold the masks
         // themselves, but some producers still append them; detect that by the data size.
-        if header_size == 40 || dib.len() >= offset + 12 + pixels_len {
-            offset += 12;
+        let with_masks = offset.checked_add(12)?;
+        if header_size == 40 || with_masks.checked_add(pixels_len).is_some_and(|end| dib.len() >= end) {
+            offset = with_masks;
         }
     }
+    let uncompressed = compression == BI_RGB || compression == BI_BITFIELDS;
+    if uncompressed && offset.checked_add(pixels_len).is_none_or(|end| dib.len() < end) {
+        return None; // truncated
+    }
 
+    let file_size = u32::try_from(dib.len().checked_add(14)?).ok()?;
+    let data_offset = u32::try_from(offset.checked_add(14)?).ok()?;
     let mut bmp = Vec::with_capacity(14 + dib.len());
     bmp.extend_from_slice(b"BM");
-    bmp.extend_from_slice(&((14 + dib.len()) as u32).to_le_bytes());
+    bmp.extend_from_slice(&file_size.to_le_bytes());
     bmp.extend_from_slice(&[0; 4]);
-    bmp.extend_from_slice(&((14 + offset) as u32).to_le_bytes());
+    bmp.extend_from_slice(&data_offset.to_le_bytes());
     bmp.extend_from_slice(dib);
-    let mut img = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)
-        .ok()?
-        .to_rgba8();
+    let mut img = imaging::decode_limited(&bmp, image::ImageFormat::Bmp)?;
+    if img.dimensions() != (width, height_abs) {
+        return None;
+    }
 
     let alpha_in_byte3 = compression == BI_RGB
         || (compression == BI_BITFIELDS && header_size >= 108 && u32_at(dib, 52)? == 0xFF00_0000);
     if bit_count == 32 && alpha_in_byte3 {
-        let data = dib.get(offset..offset + pixels_len)?;
+        let data = dib.get(offset..offset.checked_add(pixels_len)?)?;
         let all_zero = data.as_chunks::<4>().0.iter().all(|px| px[3] == 0);
         let (w, h) = img.dimensions();
         for y in 0..h {
-            let src_row = (if height > 0 { h - 1 - y } else { y }) as usize;
+            let src_row = (if bottom_up { h - 1 - y } else { y }) as usize;
+            let row = data.get(src_row * stride..)?;
             for x in 0..w {
-                let a = if all_zero {
-                    255
-                } else {
-                    data[src_row * stride + x as usize * 4 + 3]
-                };
+                let a = if all_zero { 255 } else { *row.get(x as usize * 4 + 3)? };
                 img.get_pixel_mut(x, y).0[3] = a;
             }
         }
     }
     Some(img)
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -180,6 +269,59 @@ mod tests {
         let img = decode_dib(&dib32([[half, RED], [BLUE, BLUE]], false)).unwrap();
         assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0, 128]);
         assert_eq!(img.get_pixel(1, 0).0[3], 0);
+    }
+
+    /// BITMAPINFOHEADER with the given fields, followed by `pixel_bytes` zero bytes.
+    fn header(width: i32, height: i32, bit_count: u16, compression: u32, clr_used: u32, pixel_bytes: usize) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&40u32.to_le_bytes());
+        d.extend_from_slice(&width.to_le_bytes());
+        d.extend_from_slice(&height.to_le_bytes());
+        d.extend_from_slice(&1u16.to_le_bytes());
+        d.extend_from_slice(&bit_count.to_le_bytes());
+        d.extend_from_slice(&compression.to_le_bytes());
+        d.extend_from_slice(&[0; 12]); // size image, resolution
+        d.extend_from_slice(&clr_used.to_le_bytes());
+        d.extend_from_slice(&[0; 4]); // clr_important
+        d.resize(d.len() + pixel_bytes, 0);
+        d
+    }
+
+    #[test]
+    fn hostile_dib_headers_are_rejected_without_panicking() {
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("huge dims", header(i32::MAX, i32::MAX, 32, 0, 0, 64)),
+            ("min height", header(1, i32::MIN, 32, 0, 0, 64)),
+            ("huge width, 1 row", header(i32::MAX, 1, 32, 0, 0, 64)),
+            ("negative width", header(-2, 2, 32, 0, 0, 16)),
+            ("zero width", header(0, 2, 32, 0, 0, 16)),
+            ("zero height", header(2, 0, 32, 0, 0, 16)),
+            ("bit count 0", header(2, 2, 0, 0, 0, 16)),
+            ("bit count 33", header(2, 2, 33, 0, 0, 16)),
+            ("bit count 64", header(2, 2, 64, 0, 0, 64)),
+            ("huge dims, 64 bpp", header(i32::MAX, i32::MAX, 64, 0, 0, 64)),
+            ("huge dims, bit count 0xffff, bitfields", header(i32::MAX, i32::MIN, 0xffff, 3, 0, 64)),
+            ("huge palette", header(2, 2, 8, 0, u32::MAX, 16)),
+            ("truncated pixels", header(4, 4, 32, 0, 0, 20)),
+            ("truncated bitfields", header(4, 4, 32, 3, 0, 8)),
+            ("header only", header(2, 2, 32, 0, 0, 0)),
+            ("too large for the guard", header(20_000, 20_000, 32, 0, 0, 64)),
+        ];
+        for (name, dib) in cases {
+            assert!(decode_dib(&dib).is_none(), "{name}");
+        }
+        let mut short_header = header(2, 2, 32, 0, 0, 16);
+        short_header[0..4].copy_from_slice(&1000u32.to_le_bytes());
+        assert!(decode_dib(&short_header).is_none(), "header size beyond the buffer");
+        assert!(decode_dib(&[40, 0, 0]).is_none(), "shorter than a size field");
+    }
+
+    #[test]
+    fn well_formed_24_bit_dib_still_decodes() {
+        // 2x2, 24 bpp: rows padded to 8 bytes.
+        let img = decode_dib(&header(2, 2, 24, 0, 0, 16)).unwrap();
+        assert_eq!(img.dimensions(), (2, 2));
+        assert_eq!(img.get_pixel(0, 0).0, [0, 0, 0, 255]);
     }
 
     #[test]

@@ -26,6 +26,51 @@ fn fts_count(t: &common::TempStore, needle: &str) -> i64 {
         .unwrap()
 }
 
+fn frecency_of(t: &common::TempStore, id: i64) -> (f64, Option<i64>) {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn.query_row("SELECT frecency, frecency_updated_at FROM items WHERE id = ?1", [id], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+    .unwrap()
+}
+
+#[test]
+fn copies_do_not_count_towards_frecency() {
+    // Spec 6.7: only pastes from Hikae count; copies from other apps do not.
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("copied twice"), 1).unwrap().id;
+    assert_eq!(frecency_of(&t, id), (0.0, None), "a new item starts at zero");
+    s.insert_or_bump(text("copied twice"), 2).unwrap();
+    assert_eq!(frecency_of(&t, id), (0.0, None), "copying it again changes nothing");
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.last_copied_at, 2);
+    s.record_paste(id, 3).unwrap();
+    assert_eq!(frecency_of(&t, id), (1.0, Some(3)), "a paste counts");
+    s.insert_or_bump(text("copied twice"), 4).unwrap();
+    assert_eq!(frecency_of(&t, id), (1.0, Some(3)), "a later copy keeps the paste score");
+}
+
+#[test]
+fn image_prepared_from_pixels_dedups_with_png_payload() {
+    let t = temp_store();
+    let s = &t.store;
+    let rgba = image::RgbaImage::from_pixel(600, 300, image::Rgba([10, 20, 30, 255]));
+    let item = |png: Vec<u8>| NewItem {
+        kind: ItemKind::Image,
+        payload: Payload::Image { png, width: 600, height: 300 },
+        color: None,
+        source_app: None,
+    };
+    let from_pixels = s.insert_prepared(item(png(600, 300)).prepare_with_rgba(&rgba), 1).unwrap();
+    assert!(from_pixels.is_new);
+    let thumb = image::load_from_memory(&s.thumb_png(from_pixels.id).unwrap().unwrap()).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (320, 160));
+    let from_png = s.insert_or_bump(item(png(600, 300)), 2).unwrap();
+    assert_eq!(from_png.id, from_pixels.id, "same pixels, same hash");
+    assert!(!from_png.is_new);
+}
+
 #[test]
 fn insert_then_dedup_bumps() {
     let t = temp_store();

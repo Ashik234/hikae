@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
+use image::RgbaImage;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
 use super::{Store, StoreError};
 use crate::frecency;
+use crate::imaging;
 use crate::model::{ItemDetail, ItemKind, ItemSummary, Payload};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -50,32 +52,58 @@ fn parse_kind(s: &str) -> ItemKind {
     }
 }
 
-/// text: sha256("t" + text with CRLF folded to LF); image: sha256("i" + w + h + decoded RGBA).
-pub fn content_hash(payload: &Payload) -> [u8; 32] {
+/// A [`NewItem`] with its content hash and thumbnail already computed, so the insert
+/// holds the store lock only for the database work.
+pub struct PreparedItem {
+    item: NewItem,
+    hash: [u8; 32],
+    thumb: Option<Vec<u8>>,
+}
+
+impl PreparedItem {
+    pub fn kind(&self) -> ItemKind {
+        self.item.kind
+    }
+}
+
+impl NewItem {
+    /// Computes the hash and (for images) the thumbnail, decoding an image's PNG once.
+    /// Runs without the store lock.
+    pub fn prepare(self) -> PreparedItem {
+        let (hash, thumb) = match &self.payload {
+            Payload::Text(t) => (text_hash(t), None),
+            Payload::Image { png, .. } => match imaging::decode_png(png) {
+                Some(rgba) => (image_hash(&rgba), make_thumb(&rgba)),
+                // Undecodable PNG: hash the raw bytes, no thumbnail.
+                None => (sha256(&[b"I", png]), None),
+            },
+        };
+        PreparedItem { item: self, hash, thumb }
+    }
+
+    /// [`NewItem::prepare`] for an image whose decoded pixels the caller already holds
+    /// (the capture path): nothing is decoded. `rgba` must be the payload's image.
+    pub fn prepare_with_rgba(self, rgba: &RgbaImage) -> PreparedItem {
+        PreparedItem { hash: image_hash(rgba), thumb: make_thumb(rgba), item: self }
+    }
+}
+
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
-    match payload {
-        Payload::Text(t) => {
-            h.update(b"t");
-            h.update(t.replace("\r\n", "\n").as_bytes());
-        }
-        Payload::Image { png, .. } => {
-            match image::load_from_memory_with_format(png, image::ImageFormat::Png) {
-                Ok(img) => {
-                    let rgba = img.to_rgba8();
-                    h.update(b"i");
-                    h.update(rgba.width().to_le_bytes());
-                    h.update(rgba.height().to_le_bytes());
-                    h.update(rgba.as_raw());
-                }
-                Err(_) => {
-                    // Undecodable PNG: fall back to hashing the raw bytes.
-                    h.update(b"I");
-                    h.update(png);
-                }
-            }
-        }
+    for p in parts {
+        h.update(p);
     }
     h.finalize().into()
+}
+
+/// sha256("t" + text with CRLF folded to LF).
+fn text_hash(t: &str) -> [u8; 32] {
+    sha256(&[b"t", t.replace("\r\n", "\n").as_bytes()])
+}
+
+/// sha256("i" + w + h + RGBA pixels).
+fn image_hash(rgba: &RgbaImage) -> [u8; 32] {
+    sha256(&[b"i", &rgba.width().to_le_bytes(), &rgba.height().to_le_bytes(), rgba.as_raw()])
 }
 
 /// `meta_json` contract: always all four keys.
@@ -100,8 +128,7 @@ fn truncate_text(t: &str) -> (String, bool) {
     (format!("{}{}", &t[..end], TRUNCATION_MARKER), true)
 }
 
-fn make_thumb(png: &[u8]) -> Option<Vec<u8>> {
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?;
+fn make_thumb(img: &RgbaImage) -> Option<Vec<u8>> {
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return None;
@@ -110,7 +137,7 @@ fn make_thumb(png: &[u8]) -> Option<Vec<u8>> {
     let scale = f64::from(THUMB_SIDE) / f64::from(w.max(h));
     let tw = ((f64::from(w) * scale).round() as u32).max(1);
     let th = ((f64::from(h) * scale).round() as u32).max(1);
-    let thumb = image::imageops::thumbnail(&img.to_rgba8(), tw, th);
+    let thumb = image::imageops::thumbnail(img, tw, th);
     let mut out = Cursor::new(Vec::new());
     thumb.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
@@ -222,42 +249,43 @@ pub(crate) fn load_summary(conn: &Connection, id: i64) -> rusqlite::Result<Optio
 const NOT_ON_BOARD: &str = "id NOT IN (SELECT item_id FROM board_items)";
 
 impl Store {
+    /// [`NewItem::prepare`] (outside the lock), then [`Store::insert_prepared`].
     pub fn insert_or_bump(&self, item: NewItem, now_ms: i64) -> Result<InsertOutcome, StoreError> {
-        let hash = content_hash(&item.payload);
+        self.insert_prepared(item.prepare(), now_ms)
+    }
+
+    /// Inserts a new item, or moves an existing one with the same content to the top
+    /// (`last_copied_at`). Copies never change frecency (spec 6.7: only pastes count).
+    pub fn insert_prepared(&self, prepared: PreparedItem, now_ms: i64) -> Result<InsertOutcome, StoreError> {
+        let PreparedItem { item, hash, thumb } = prepared;
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let existing: Option<(i64, f64, Option<i64>)> = tx
-            .query_row(
-                "SELECT id, frecency, frecency_updated_at FROM items WHERE hash = ?1",
-                [&hash[..]],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
+        let existing: Option<i64> = tx
+            .query_row("SELECT id FROM items WHERE hash = ?1", [&hash[..]], |r| r.get(0))
             .optional()?;
-        if let Some((id, score, at)) = existing {
-            tx.execute(
-                "UPDATE items SET last_copied_at = ?1, frecency = ?2, frecency_updated_at = ?1 WHERE id = ?3",
-                params![now_ms, frecency::bump(score, at, now_ms), id],
-            )?;
+        if let Some(id) = existing {
+            tx.execute("UPDATE items SET last_copied_at = ?1 WHERE id = ?2", params![now_ms, id])?;
             tx.commit()?;
             return Ok(InsertOutcome { id, is_new: false });
         }
 
-        let (text, image, thumb, byte_size, meta, body) = match &item.payload {
+        let (text, image, thumb, byte_size, meta, body) = match item.payload {
             Payload::Text(t) => {
-                let (stored, truncated) = truncate_text(t);
+                let (stored, truncated) = truncate_text(&t);
                 let meta = meta_json(item.color.as_deref(), None, truncated);
                 let size = stored.len() as i64;
                 (Some(stored.clone()), None, None, size, Some(meta), stored)
             }
             Payload::Image { png, width, height } => {
-                let meta = meta_json(item.color.as_deref(), Some((*width, *height)), false);
-                (None, Some(png.clone()), make_thumb(png), png.len() as i64, Some(meta), String::new())
+                let meta = meta_json(item.color.as_deref(), Some((width, height)), false);
+                let size = png.len() as i64;
+                (None, Some(png), thumb, size, Some(meta), String::new())
             }
         };
         tx.execute(
             "INSERT INTO items(kind, text, image, thumb, hash, byte_size, source_app, created_at,
                                last_copied_at, frecency, frecency_updated_at, meta_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?8, ?10)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 0, NULL, ?9)",
             params![
                 kind_str(item.kind),
                 text,
@@ -267,7 +295,6 @@ impl Store {
                 byte_size,
                 item.source_app,
                 now_ms,
-                frecency::bump(0.0, None, now_ms),
                 meta,
             ],
         )?;

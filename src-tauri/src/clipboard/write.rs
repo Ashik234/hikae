@@ -10,18 +10,20 @@ use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, Glo
 
 use super::formats::{CF_DIB, CF_UNICODETEXT, registered};
 use super::{ClipError, LAST_SELF_WRITE_SEQ, OpenGuard, lock_clipboard};
+use crate::imaging;
 use crate::model::Payload;
 
 /// Puts `p` on the clipboard and returns the clipboard sequence number after the write.
-/// An image whose PNG cannot be decoded is rejected with `E_INVALIDARG`.
+/// An image whose PNG cannot be decoded (within the size limits) is rejected with
+/// `E_INVALIDARG`.
 pub fn write_payload(p: &Payload) -> Result<u32, ClipError> {
     match p {
         Payload::Text(s) => write_text(s),
         Payload::Image { png, .. } => {
-            let rgba = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-                .map_err(|_| windows::core::Error::from(E_INVALIDARG))?
-                .to_rgba8();
-            write_formats(&[(registered().png, png), (CF_DIB, &encode_dib(&rgba))])
+            let invalid = || ClipError::from(windows::core::Error::from(E_INVALIDARG));
+            let rgba = imaging::decode_png(png).ok_or_else(invalid)?;
+            let dib = encode_dib(&rgba).ok_or_else(invalid)?;
+            write_formats(&[(registered().png, png), (CF_DIB, &dib)])
         }
     }
 }
@@ -36,23 +38,36 @@ pub fn write_text(s: &str) -> Result<u32, ClipError> {
 }
 
 /// Replaces the clipboard content with `formats` and records the resulting sequence
-/// number in `LAST_SELF_WRITE_SEQ` so the watcher ignores this change.
+/// number in `LAST_SELF_WRITE_SEQ` so the watcher and the capture path ignore this change.
+/// The sequence is recorded whenever the clipboard was emptied, also when a later step
+/// fails: a half-written clipboard is still Hikae's own write.
 fn write_formats(formats: &[(u32, &[u8])]) -> Result<u32, ClipError> {
     // Held until the sequence is recorded: the watcher takes this lock before comparing,
     // so it cannot observe the new sequence before `LAST_SELF_WRITE_SEQ` holds it.
     let lock = lock_clipboard();
-    {
-        let _open = OpenGuard::open(&lock)?;
+    let open = OpenGuard::open(&lock)?;
+    let mut emptied = false;
+    let written = (|| {
         // SAFETY: the clipboard is open on this thread (guard).
         unsafe { EmptyClipboard()? };
+        emptied = true;
         for &(fmt, data) in formats {
             set_data(fmt, data)?;
         }
-    } // CloseClipboard (the sequence number changes again on close)
-    // SAFETY: plain Win32 query.
-    let seq = unsafe { GetClipboardSequenceNumber() };
-    LAST_SELF_WRITE_SEQ.store(seq, Ordering::SeqCst);
-    Ok(seq)
+        Ok::<(), ClipError>(())
+    })();
+    drop(open); // CloseClipboard (the sequence number changes again on close)
+    // Not recorded when nothing changed: the current number may then belong to another
+    // app's copy that the watcher has not handled yet.
+    let seq = if emptied {
+        // SAFETY: plain Win32 query.
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        LAST_SELF_WRITE_SEQ.store(seq, Ordering::SeqCst);
+        seq
+    } else {
+        0
+    };
+    written.map(|()| seq)
 }
 
 /// Copies `data` into a movable global block and hands it to the clipboard.
@@ -77,18 +92,19 @@ fn set_data(fmt: u32, data: &[u8]) -> Result<(), ClipError> {
     Ok(())
 }
 
-/// Packed 32-bit bottom-up BI_RGB DIB (BITMAPINFOHEADER + BGRA pixels).
-fn encode_dib(img: &image::RgbaImage) -> Vec<u8> {
+/// Packed 32-bit bottom-up BI_RGB DIB (BITMAPINFOHEADER + BGRA pixels). `None` if the
+/// size does not fit the header fields.
+fn encode_dib(img: &image::RgbaImage) -> Option<Vec<u8>> {
     let (w, h) = img.dimensions();
-    let pixels = (w * h * 4) as usize;
-    let mut d = Vec::with_capacity(40 + pixels);
+    let pixels = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut d = Vec::with_capacity(pixels.checked_add(40)?);
     d.extend_from_slice(&40u32.to_le_bytes()); // biSize
-    d.extend_from_slice(&(w as i32).to_le_bytes()); // biWidth
-    d.extend_from_slice(&(h as i32).to_le_bytes()); // biHeight (> 0: bottom-up)
+    d.extend_from_slice(&i32::try_from(w).ok()?.to_le_bytes()); // biWidth
+    d.extend_from_slice(&i32::try_from(h).ok()?.to_le_bytes()); // biHeight (> 0: bottom-up)
     d.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
     d.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
     d.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
-    d.extend_from_slice(&(pixels as u32).to_le_bytes()); // biSizeImage
+    d.extend_from_slice(&u32::try_from(pixels).ok()?.to_le_bytes()); // biSizeImage
     d.extend_from_slice(&[0; 16]); // resolution, colors used/important
     for y in (0..h).rev() {
         for x in 0..w {
@@ -96,18 +112,30 @@ fn encode_dib(img: &image::RgbaImage) -> Vec<u8> {
             d.extend_from_slice(&[b, g, r, a]);
         }
     }
-    d
+    Some(d)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Overwrites the clipboard, so ignored like the other clipboard tests.
+    #[test]
+    #[ignore]
+    fn partial_write_still_records_the_sequence() {
+        // Format 0 is invalid: EmptyClipboard succeeds, SetClipboardData fails.
+        LAST_SELF_WRITE_SEQ.store(0, Ordering::SeqCst);
+        assert!(write_formats(&[(CF_UNICODETEXT, &[b'x', 0, 0, 0]), (0, &[1, 2, 3])]).is_err());
+        // SAFETY: plain Win32 query.
+        let now = unsafe { GetClipboardSequenceNumber() };
+        assert_eq!(LAST_SELF_WRITE_SEQ.load(Ordering::SeqCst), now);
+    }
+
     #[test]
     fn encoded_dib_decodes_back() {
         let mut img = image::RgbaImage::from_pixel(3, 2, image::Rgba([10, 20, 30, 255]));
         img.put_pixel(2, 0, image::Rgba([200, 0, 0, 64]));
-        let back = super::super::read::decode_dib(&encode_dib(&img)).unwrap();
+        let back = super::super::read::decode_dib(&encode_dib(&img).unwrap()).unwrap();
         assert_eq!(back, img);
     }
 }

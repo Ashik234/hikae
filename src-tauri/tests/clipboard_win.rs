@@ -1,10 +1,14 @@
 //! Windows clipboard integration tests. They overwrite the real clipboard, so they are
 //! `#[ignore]`d; run with `--ignored --test-threads=1`.
 
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use hikae_lib::clipboard::{ClipError, read_clipboard, spawn_watcher, write_payload, write_text};
+use hikae_lib::clipboard::{
+    ClipError, LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard, read_clipboard_gated, spawn_watcher, write_payload,
+    write_text,
+};
 use hikae_lib::model::Payload;
 use windows::Win32::Foundation::{GlobalFree, HANDLE};
 use windows::Win32::System::DataExchange::{
@@ -17,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, w};
 
 const CF_UNICODETEXT: u32 = 13;
+const CF_DIB: u32 = 8;
 
 fn register(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }
@@ -171,4 +176,68 @@ fn read_retries_then_gives_up_when_clipboard_is_held() {
     assert!(matches!(r, Err(ClipError::Busy)), "expected Busy");
     assert!(elapsed < Duration::from_millis(600), "took {elapsed:?}");
     holder.join().unwrap();
+}
+
+#[test]
+#[ignore]
+fn gated_read_declines_private_content_before_copying() {
+    raw_set(&[
+        (CF_UNICODETEXT, utf16z("secret")),
+        (register("ExcludeClipboardContentFromMonitorProcessing"), Vec::new()),
+    ]);
+    let mut seen = None;
+    let r = read_clipboard_gated(|h| {
+        seen = Some((h.sequence, h.flags.exclude_monitor));
+        if h.flags.exclude_monitor { Err("private") } else { Ok(()) }
+    })
+    .unwrap();
+    assert!(matches!(r, ReadOutcome::Declined("private")));
+    let (seq, excluded) = seen.expect("gate was asked");
+    assert!(seq != 0 && excluded);
+}
+
+#[test]
+#[ignore]
+fn gated_read_recognises_own_write() {
+    write_text("pasted by hikae").unwrap();
+    let last = LAST_SELF_WRITE_SEQ.load(Ordering::SeqCst);
+    let r = read_clipboard_gated(|h| if h.sequence == last { Err(()) } else { Ok(()) }).unwrap();
+    assert!(matches!(r, ReadOutcome::Declined(())), "own write must be recognised");
+    raw_set(&[(CF_UNICODETEXT, utf16z("someone else"))]);
+    let r = read_clipboard_gated(|h| if h.sequence == last { Err(()) } else { Ok(()) }).unwrap();
+    let ReadOutcome::Read(clip) = r else { panic!("an external copy must be read") };
+    assert_eq!(clip.text.as_deref(), Some("someone else"));
+}
+
+fn dib_header(w: i32, h: i32) -> Vec<u8> {
+    let mut d = Vec::new();
+    d.extend_from_slice(&40u32.to_le_bytes());
+    d.extend_from_slice(&w.to_le_bytes());
+    d.extend_from_slice(&h.to_le_bytes());
+    d.extend_from_slice(&1u16.to_le_bytes());
+    d.extend_from_slice(&32u16.to_le_bytes());
+    d.extend_from_slice(&[0; 24]);
+    d
+}
+
+#[test]
+#[ignore]
+fn image_header_over_the_size_guard_is_not_copied() {
+    // Claims 20000x20000 (1.6 GB of RGBA) but holds only a header: rejected from the
+    // header alone; the text is kept.
+    raw_set(&[(CF_UNICODETEXT, utf16z("caption")), (CF_DIB, dib_header(20_000, 20_000))]);
+    let clip = read_clipboard().unwrap();
+    assert!(clip.image.is_none());
+    assert_eq!(clip.text.as_deref(), Some("caption"));
+}
+
+#[test]
+#[ignore]
+fn reads_a_4k_dib() {
+    let (w, h) = (3840usize, 2160usize);
+    let mut dib = dib_header(w as i32, h as i32);
+    dib.resize(40 + w * h * 4, 0x80);
+    raw_set(&[(CF_DIB, dib)]);
+    let img = read_clipboard().unwrap().image.expect("4K image read");
+    assert_eq!(img.dimensions(), (w as u32, h as u32));
 }

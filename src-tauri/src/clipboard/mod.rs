@@ -15,7 +15,7 @@ use std::time::Duration;
 use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
 
 pub use owner::owner_exe;
-pub use read::{RawClip, read_clipboard};
+pub use read::{ClipHeader, RawClip, ReadOutcome, read_clipboard, read_clipboard_gated};
 pub use watcher::spawn_watcher;
 pub use write::{write_payload, write_text};
 
