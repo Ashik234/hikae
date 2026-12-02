@@ -67,3 +67,14 @@ test('reset clears state', () => {
   expect([s.query, s.filter, s.boardId, s.selected, s.zone]).toEqual(['', 'all', null, 0, 'list']);
   expect([s.previewOpen, s.pickerOpen, s.menu]).toEqual([false, false, null]);
 });
+
+test('setQuery, setFilter and setBoard reset selection to the top', async () => {
+  await usePopupStore.getState().refresh();
+  const { setQuery, setFilter, setBoard } = usePopupStore.getState();
+  for (const change of [() => setQuery('a'), () => setFilter('code'), () => setBoard(2)]) {
+    usePopupStore.setState({ selected: 2 });
+    change();
+    expect(usePopupStore.getState().selected).toBe(0);
+  }
+  await vi.waitFor(() => expect(searchArgs.length).toBeGreaterThanOrEqual(3));
+});

@@ -48,16 +48,16 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   boards: [],
 
   setQuery(q) {
-    set({ query: q });
+    set({ query: q, selected: 0 });
     clearTimeout(queryTimer);
     queryTimer = setTimeout(() => void get().refresh(), QUERY_DEBOUNCE_MS);
   },
   setFilter(f) {
-    set({ filter: f });
+    set({ filter: f, selected: 0 });
     void get().refresh();
   },
   setBoard(id) {
-    set({ boardId: id });
+    set({ boardId: id, selected: 0 });
     void get().refresh();
   },
 

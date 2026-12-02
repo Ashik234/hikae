@@ -1,0 +1,41 @@
+import type { ItemSummary } from './types';
+
+/** Builds an ItemSummary for tests; `over` replaces any field. */
+export const makeItem = (id: number, over: Partial<ItemSummary> = {}): ItemSummary => ({
+  id,
+  kind: 'text',
+  preview: `item ${id}`,
+  title: null,
+  domain: null,
+  hasFavicon: false,
+  color: null,
+  imageSize: null,
+  sourceApp: null,
+  lastCopiedAt: 0,
+  useCount: 0,
+  boardIds: [],
+  ...over,
+});
+
+/**
+ * jsdom has no layout: give scroll containers a height so the virtual list renders rows,
+ * and a no-op scrollTo. Returns a restore function.
+ */
+export function fakeLayout(height = 1000): () => void {
+  const proto = HTMLElement.prototype;
+  const prevHeight = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+  const prevWidth = Object.getOwnPropertyDescriptor(proto, 'clientWidth');
+  const prevScrollTo = proto.scrollTo;
+  Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => height });
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 640 });
+  proto.scrollTo = function scrollTo() {} as typeof proto.scrollTo;
+  const restore = (name: string, prev: PropertyDescriptor | undefined) => {
+    if (prev) Object.defineProperty(proto, name, prev);
+    else delete (proto as unknown as Record<string, unknown>)[name];
+  };
+  return () => {
+    restore('clientHeight', prevHeight);
+    restore('clientWidth', prevWidth);
+    proto.scrollTo = prevScrollTo;
+  };
+}
