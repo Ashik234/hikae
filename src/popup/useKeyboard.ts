@@ -122,7 +122,10 @@ export function handleKeyDown(e: KeyboardEvent) {
       if (zone === 'boards') {
         const ordered = orderedBoards(s.boards);
         const board = ordered[Math.min(s.boardsIndex, ordered.length - 1)];
-        if (board) toggleBoard(board.id);
+        if (board) {
+          toggleBoard(board.id);
+          usePopupStore.setState({ zone: 'list', selected: 0 });
+        }
       } else if (target) void pasteGuarded(target.id, e.shiftKey);
       break;
     case ' ':
@@ -137,8 +140,12 @@ export function handleKeyDown(e: KeyboardEvent) {
       break;
     case 'Tab': {
       e.preventDefault();
-      const next = (ZONES.indexOf(s.zone) + (e.shiftKey ? ZONES.length - 1 : 1)) % ZONES.length;
-      usePopupStore.setState({ zone: ZONES[next] });
+      // Only zones that are rendered and have chips can take focus.
+      const avail = ZONES.filter(
+        (z) => z === 'list' || (s.query === '' && (z === 'shelf' ? chips.length : s.boards.length) > 0),
+      );
+      const at = Math.max(0, avail.indexOf(zone));
+      usePopupStore.setState({ zone: avail[(at + (e.shiftKey ? avail.length - 1 : 1)) % avail.length] });
       break;
     }
     case 'Escape':

@@ -113,7 +113,7 @@ test('enter in boards zone selects board, again clears it', async () => {
   expect(usePopupStore.getState().boardId).toBe(5);
   expect(called('paste_item')).toHaveLength(0);
   await vi.waitFor(() => expect(called('search_items').slice(-1)[0]?.args).toMatchObject({ boardId: 5 }));
-  await userEvent.keyboard('{Enter}');
+  await userEvent.keyboard('{Tab}{Tab}{Enter}');
   expect(usePopupStore.getState().boardId).toBeNull();
 });
 
@@ -236,12 +236,12 @@ test('context menu keyboard: arrows, enter, esc; clamped inside popup', async ()
 
 test('context menu on shelf chip delete calls deleteItem and refreshes', async () => {
   await renderPopup();
+  const before = called('frequent_items').length;
+  expect(before).toBeGreaterThan(0);
   fireEvent.contextMenu(screen.getByText('often pasted'));
   await userEvent.click(await screen.findByText('Delete'));
   await vi.waitFor(() => expect(called('delete_item')[0].args).toEqual({ id: 10 }));
-  const before = called('frequent_items').length;
-  await vi.waitFor(() => expect(called('frequent_items').length).toBeGreaterThan(0));
-  expect(before).toBeGreaterThan(0);
+  await vi.waitFor(() => expect(called('frequent_items').length).toBeGreaterThan(before));
 });
 
 test('tab cycles zones', async () => {
@@ -252,4 +252,34 @@ test('tab cycles zones', async () => {
   expect(usePopupStore.getState().zone).toBe('boards');
   await userEvent.keyboard('{Tab}');
   expect(usePopupStore.getState().zone).toBe('list');
+});
+
+test('tab skips an empty shelf and an empty boards row', async () => {
+  frequent = [];
+  boards = [];
+  await renderPopup();
+  await userEvent.keyboard('{Tab}');
+  expect(usePopupStore.getState().zone).toBe('list');
+  frequent = [makeItem(10)];
+  await usePopupStore.getState().refresh();
+  await userEvent.keyboard('{Tab}');
+  expect(usePopupStore.getState().zone).toBe('shelf');
+  await userEvent.keyboard('{Tab}');
+  expect(usePopupStore.getState().zone).toBe('list');
+});
+
+test('tab stays in list while a query hides the strips', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'a');
+  await userEvent.keyboard('{Tab}');
+  expect(usePopupStore.getState().zone).toBe('list');
+});
+
+test('selecting a board returns to the list zone with the first row selected', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{ArrowDown}{Tab}{Tab}{ArrowRight}{Enter}');
+  expect(usePopupStore.getState().zone).toBe('list');
+  expect(usePopupStore.getState().selected).toBe(0);
+  await userEvent.keyboard('{ArrowDown}');
+  expect(usePopupStore.getState().selected).toBe(1);
 });

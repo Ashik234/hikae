@@ -188,9 +188,10 @@ test('ctrl+b opens picker', async () => {
 
 test('tab cycles zones', async () => {
   await renderPopup();
+  // The shelf is empty here, so Tab goes list -> boards -> list.
   await userEvent.keyboard('{Tab}');
-  expect(usePopupStore.getState().zone).toBe('shelf');
-  await userEvent.keyboard('{Tab}{Tab}');
+  expect(usePopupStore.getState().zone).toBe('boards');
+  await userEvent.keyboard('{Tab}');
   expect(usePopupStore.getState().zone).toBe('list');
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
   expect(usePopupStore.getState().zone).toBe('boards');
