@@ -1,51 +1,85 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useEffect } from 'react';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { getSettings, onHistoryChanged, onPopupShown, onSettingsChanged, uiInfo } from './api';
+import Popup from './popup/Popup';
+import Settings from './settings/Settings';
+import Welcome from './welcome/Welcome';
+import { usePopupStore } from './store';
+import type { Settings as SettingsModel } from './types';
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
-
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
-
-  return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
-  );
+function applyTheme(theme: SettingsModel['theme']) {
+  const root = document.documentElement;
+  if (theme === 'system') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
 }
 
-export default App;
+async function applyUiInfo() {
+  const info = await uiInfo();
+  const root = document.documentElement;
+  root.style.setProperty('--accent', info.accent);
+  root.setAttribute('data-backdrop', info.backdrop);
+}
+
+function useAppearance() {
+  useEffect(() => {
+    let cancelled = false;
+    const unlisteners: Array<() => void> = [];
+    void applyUiInfo().catch(console.error);
+    void getSettings().then((s) => applyTheme(s.theme)).catch(console.error);
+    void onSettingsChanged((s) => applyTheme(s.theme)).then((un) =>
+      cancelled ? un() : unlisteners.push(un),
+    );
+    return () => {
+      cancelled = true;
+      unlisteners.forEach((un) => un());
+    };
+  }, []);
+}
+
+function usePopupSync() {
+  useEffect(() => {
+    let cancelled = false;
+    const unlisteners: Array<() => void> = [];
+    const keep = (p: Promise<() => void>) =>
+      void p.then((un) => (cancelled ? un() : unlisteners.push(un)));
+    const refresh = () => void usePopupStore.getState().refresh().catch(console.error);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    keep(
+      onPopupShown(() => {
+        usePopupStore.getState().reset();
+        refresh();
+      }),
+    );
+    keep(
+      onHistoryChanged(() => {
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 50);
+      }),
+    );
+    refresh();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      unlisteners.forEach((un) => un());
+    };
+  }, []);
+}
+
+function PopupWindow() {
+  usePopupSync();
+  return <Popup />;
+}
+
+export default function App() {
+  useAppearance();
+  switch (getCurrentWebviewWindow().label) {
+    case 'popup':
+      return <PopupWindow />;
+    case 'settings':
+      return <Settings />;
+    case 'welcome':
+      return <Welcome />;
+    default:
+      return null;
+  }
+}

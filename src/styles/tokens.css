@@ -1,0 +1,75 @@
+:root {
+  --bg: #f7f7f8;
+  --bg-elevated: #ffffff;
+  --fg: #1b1b1f;
+  --fg-muted: #6b6b76;
+  --border: #dcdce2;
+  --accent: #0078d4;
+  --radius: 8px;
+  --row-h: 52px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #202024;
+    --bg-elevated: #2b2b31;
+    --fg: #f3f3f5;
+    --fg-muted: #a0a0ab;
+    --border: #3a3a42;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #202024;
+  --bg-elevated: #2b2b31;
+  --fg: #f3f3f5;
+  --fg-muted: #a0a0ab;
+  --border: #3a3a42;
+  color-scheme: dark;
+}
+
+/* Backdrop modes: solid keeps the opaque --bg; mica/acrylic let the OS material show through. */
+:root[data-backdrop="mica"],
+:root[data-backdrop="acrylic"] {
+  --bg: transparent;
+  --bg-elevated: rgba(255, 255, 255, 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-backdrop="mica"]:not([data-theme="light"]),
+  :root[data-backdrop="acrylic"]:not([data-theme="light"]) {
+    --bg-elevated: rgba(43, 43, 49, 0.55);
+  }
+}
+
+:root[data-theme="dark"][data-backdrop="mica"],
+:root[data-theme="dark"][data-backdrop="acrylic"] {
+  --bg-elevated: rgba(43, 43, 49, 0.55);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
