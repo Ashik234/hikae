@@ -153,16 +153,52 @@
 
 .strip-chip {
   flex: none;
-  max-width: 160px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
   height: 22px;
   padding: 0 9px;
   overflow: hidden;
+  border: 0;
   border-radius: 11px;
   background: var(--tile);
+  color: inherit;
+  font: inherit;
   font-size: 12px;
-  line-height: 22px;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: default;
+}
+
+.strip-chip .icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--fg-muted);
+}
+
+.strip-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip-chip:hover {
+  background: var(--hover);
+}
+
+.strip-chip[aria-pressed="true"] {
+  background: var(--selected);
+}
+
+.strip-chip[data-focused="true"] {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+.strip-count {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
 }
 
 /* ---- History list ---- */

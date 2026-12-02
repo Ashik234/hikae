@@ -15,6 +15,11 @@ export interface PopupState {
   zone: Zone;
   previewOpen: boolean;
   pickerOpen: boolean;
+  /** Item the board picker acts on (set when the picker opens). */
+  pickerItemId: number | null;
+  /** Focused chip in the Frequent shelf / Boards row (when that zone is active). */
+  shelfIndex: number;
+  boardsIndex: number;
   menu: { id: number; x: number; y: number } | null;
   setQuery(q: string): void;
   setFilter(f: Filter): void;
@@ -38,6 +43,9 @@ const initial = {
   zone: 'list' as Zone,
   previewOpen: false,
   pickerOpen: false,
+  pickerItemId: null as number | null,
+  shelfIndex: 0,
+  boardsIndex: 0,
   menu: null as PopupState['menu'],
 };
 

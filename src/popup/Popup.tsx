@@ -1,50 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { onPopupShown } from '../api';
 import { usePopupStore } from '../store';
-import type { ItemSummary } from '../types';
+import BoardPicker from './BoardPicker';
+import BoardsRow from './BoardsRow';
+import ContextMenu from './ContextMenu';
+import FrequentShelf from './FrequentShelf';
 import ItemList from './ItemList';
 import Preview from './Preview';
 import SearchBar from './SearchBar';
 import { useKeyboard } from './useKeyboard';
 import '../styles/popup.css';
-
-const chipLabel = (item: ItemSummary) =>
-  item.title ?? (item.kind === 'image' ? 'Image' : item.preview.trim().split('\n')[0]);
-
-// Shelf and Boards rows: read-only placeholders until Task 20 adds their interactions.
-function Shelf() {
-  const frequent = usePopupStore((s) => s.frequent);
-  if (frequent.length === 0) return null;
-  return (
-    <section className="strip" aria-label="Frequent">
-      <span className="strip-label">Frequent</span>
-      <div className="strip-items">
-        {frequent.map((item) => (
-          <span key={item.id} className="strip-chip">
-            {chipLabel(item)}
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function BoardsRow() {
-  const boards = usePopupStore((s) => s.boards);
-  if (boards.length === 0) return null;
-  return (
-    <section className="strip" aria-label="Boards">
-      <span className="strip-label">Boards</span>
-      <div className="strip-items">
-        {boards.map((b) => (
-          <span key={b.id} className="strip-chip">
-            {b.name}
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
 
 function Footer() {
   return (
@@ -103,13 +68,15 @@ export default function Popup() {
       <SearchBar inputRef={inputRef} />
       {!searching && (
         <div className="strips">
-          <Shelf />
+          <FrequentShelf />
           <BoardsRow />
         </div>
       )}
       <ItemList />
       <Footer />
       <Preview />
+      <BoardPicker />
+      <ContextMenu />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
-import { addToBoard, deleteItem, hidePopup, listBoards, pasteItem } from '../api';
+import { addToBoard, deleteItem, hidePopup, listBoards, pasteItem, removeFromBoard } from '../api';
 import { usePopupStore, type Zone } from '../store';
+import { orderedBoards, toggleBoard } from './BoardsRow';
+import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
 
 const ZONES: Zone[] = ['list', 'shelf', 'boards'];
@@ -21,19 +23,27 @@ export async function pasteGuarded(id: number, plain: boolean): Promise<void> {
   }
 }
 
-async function pinToBoard(itemId: number) {
+/** Finds an item in the visible list or the Frequent shelf. */
+export function findItem(id: number) {
+  const { items, frequent } = usePopupStore.getState();
+  return items.find((i) => i.id === id) ?? frequent.find((i) => i.id === id);
+}
+
+/** Adds an item to Pinned, or removes it when `toggle` is set and it is already pinned. */
+export async function pinToBoard(itemId: number, toggle = false) {
   try {
     const { boards } = usePopupStore.getState();
     const pinned = (boards.length ? boards : await listBoards()).find((b) => b.isSystem);
     if (!pinned) return;
-    await addToBoard(itemId, pinned.id);
+    if (toggle && findItem(itemId)?.boardIds.includes(pinned.id)) await removeFromBoard(itemId, pinned.id);
+    else await addToBoard(itemId, pinned.id);
     await usePopupStore.getState().refresh();
   } catch (err) {
     console.warn('pin failed', err);
   }
 }
 
-async function removeItem(itemId: number) {
+export async function removeItem(itemId: number) {
   try {
     await deleteItem(itemId);
     await usePopupStore.getState().refresh();
@@ -55,7 +65,20 @@ export function handleKeyDown(e: KeyboardEvent) {
   // IME composition owns Enter/Space/arrows/Esc; leave them alone.
   if (e.isComposing || e.keyCode === 229) return;
   const s = usePopupStore.getState();
+  if (s.pickerOpen || s.menu) {
+    // Overlays own every key except Esc.
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onEscape();
+    }
+    return;
+  }
+  // Shelf/Boards are hidden while searching, so their zones don't apply then.
+  const zone: Zone = s.query !== '' ? 'list' : s.zone;
+  const chips = s.frequent.slice(0, SHELF_MAX);
+  const chip = chips[Math.min(s.shelfIndex, chips.length - 1)];
   const current = s.items[s.selected];
+  const target = zone === 'shelf' ? chip : current;
   // Typing a query in the search box: Space and Delete belong to the text field.
   const typing = e.target instanceof HTMLInputElement && s.query !== '';
   const plainCtrl = e.ctrlKey && !e.altKey && !e.shiftKey;
@@ -69,12 +92,12 @@ export function handleKeyDown(e: KeyboardEvent) {
   }
   if (plainCtrl && e.key.toLowerCase() === 'b') {
     e.preventDefault();
-    usePopupStore.setState({ pickerOpen: true });
+    if (target) usePopupStore.setState({ pickerOpen: true, pickerItemId: target.id });
     return;
   }
   if (plainCtrl && e.key.toLowerCase() === 'p') {
     e.preventDefault();
-    if (current) void pinToBoard(current.id);
+    if (target) void pinToBoard(target.id);
     return;
   }
 
@@ -82,11 +105,25 @@ export function handleKeyDown(e: KeyboardEvent) {
     case 'ArrowDown':
     case 'ArrowUp':
       e.preventDefault();
-      if (s.zone === 'list') s.move(e.key === 'ArrowDown' ? 1 : -1);
+      if (zone === 'list') s.move(e.key === 'ArrowDown' ? 1 : -1);
       break;
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      if (zone === 'list') break; // caret movement in the search box
+      e.preventDefault();
+      const d = e.key === 'ArrowRight' ? 1 : -1;
+      const count = zone === 'shelf' ? chips.length : s.boards.length;
+      const key = zone === 'shelf' ? 'shelfIndex' : 'boardsIndex';
+      usePopupStore.setState({ [key]: Math.max(0, Math.min(s[key] + d, count - 1)) });
+      break;
+    }
     case 'Enter':
       e.preventDefault();
-      if (current) void pasteGuarded(current.id, e.shiftKey);
+      if (zone === 'boards') {
+        const ordered = orderedBoards(s.boards);
+        const board = ordered[Math.min(s.boardsIndex, ordered.length - 1)];
+        if (board) toggleBoard(board.id);
+      } else if (target) void pasteGuarded(target.id, e.shiftKey);
       break;
     case ' ':
       if (typing) break;
@@ -94,7 +131,7 @@ export function handleKeyDown(e: KeyboardEvent) {
       usePopupStore.setState((st) => ({ previewOpen: !st.previewOpen }));
       break;
     case 'Delete':
-      if (typing) break;
+      if (typing || zone !== 'list') break;
       e.preventDefault();
       if (current) void removeItem(current.id);
       break;
