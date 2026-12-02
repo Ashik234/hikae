@@ -1,0 +1,220 @@
+# Hikae QA
+
+Two parts: the measured performance budgets (spec §9) and the manual checklist for what
+automated tests cannot cover (spec §10, plus every owner check collected while building v1).
+
+Run the checklist on a **release build** before each release. Tick an item only after doing
+it by hand. The items ticked and marked *(auto)* passed when scripted on the author's machine
+against a throwaway profile (2026-12-02); they are worth repeating by hand once. Every
+unticked item still needs a person at the keyboard.
+
+## Test setup without touching your real profile
+
+```powershell
+# from the repo root, in PowerShell (not Git Bash)
+npm run tauri build -- --no-bundle
+cargo run --manifest-path src-tauri/Cargo.toml --example seed -- "$env:TEMP\hikae-qa" 1000
+$env:HIKAE_PROFILE_DIR = "$env:TEMP\hikae-qa"
+.\src-tauri\target\release\hikae.exe
+```
+
+`HIKAE_PROFILE_DIR` keeps `settings.json`, `hikae.db`, `db.key`, the log
+(`<dir>\logs\Hikae.log`) and the WebView2 data in that folder. The seed writes settings with
+the welcome done and autostart off. Quit your everyday Hikae first: the app is
+single-instance and owns the global shortcut. Turning **autostart** on or off (in Settings
+or by closing the Welcome window) still writes the real `HKCU\…\Run\Hikae` entry, whatever
+the profile. Checks that are about the real install (installer, autostart, updates) need the
+installed app instead.
+
+## Performance budgets (spec §9)
+
+Measured 2026-12-02 on the author's machine: Windows 10 Pro 22H2 (build 19045), Intel Core
+i5-7400 (4 cores, 3.0 GHz), 16 GB RAM, Intel HD Graphics 630, one 1920×1080 screen at 100%,
+WebView2 runtime 158.0.4370.45. Release build (`npm run tauri build -- --no-bundle`), run
+directly with `HIKAE_PROFILE_DIR` pointing at a profile seeded with the `seed` example (links
+with titles, text, code, JSON, colors, screenshots with OCR text, two boards, ten pasted
+items). The author was using the PC (browser, video) during the runs, so expect some noise.
+
+| Budget (spec §9) | Result | Verdict |
+|---|---|---|
+| Popup visible ≤ 100 ms after hotkey (warm) | median **50 ms** to the first painted frame, 45–61 ms in 7 of 8 summons; 134 ms on the first summon after launch | met (warm) |
+| Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median. 10k items: **p95 < 50 ms** on a varied corpus; **60–120 ms** for terms found in ~20% of all items | met at 1k; partly at 10k |
+| Idle CPU ≈ 0% | **0.07% of one core** over 10 min (0.42 s CPU, all in the WebView2 browser process; `hikae.exe` itself 0.000 s) | met |
+| Idle memory ≤ 150 MB private working set | **17–21 MB** idle after the popup was used; 42 MB before first use; 53 MB while shown | met |
+| Text capture → stored ≤ 50 ms | not measured separately | — |
+
+### How each number was taken
+
+**Popup latency** (1000 items). A script pressed Win+Alt+V with `SendInput`, noting the
+precise system time, then polled `IsWindowVisible` on the popup; a listener injected into the
+popup page (WebView2 `--remote-debugging-port`, used for this run only) noted when the
+`popup-shown` event was handled and when the next frame was painted (two
+`requestAnimationFrame`s), in the same system-time clock. 8 summons with page timings:
+
+| Step | Median | Range |
+|---|---|---|
+| hotkey → window visible | 14 ms | 7–115 ms (11 summons) |
+| hotkey → `popup-shown` handled | 26 ms | 21–103 ms |
+| hotkey → first frame painted | 50 ms | 45–134 ms (134 ms = first summon after launch) |
+
+**Search latency** (IPC round trip of `search_items` from the popup page, release build,
+median of 7 runs per query, typing "invoice" and "github" one letter at a time, plus CJK and
+multi-word queries):
+
+- 1000 items: median 2.4–11.8 ms per query; the slowest single call was 75 ms (the first
+  query after launch, cold cache).
+- Keystroke → list re-rendered and painted, measured in the page: 19–68 ms, including the
+  popup's intentional 30 ms debounce.
+- 10,000 items, varied text (`search_10k_under_50ms` in `src-tauri/tests/store_search.rs`,
+  run with `--release -- --ignored`): passes, p95 < 50 ms. (In a debug build it reports
+  p95 ≈ 88 ms; it is a release-mode test.)
+- 10,000 items from the `seed` example, whose vocabulary is only 16 words, so a word like
+  "invoice" is in about a fifth of all items: 3+ letter queries for such words take
+  **113–120 ms** median (FTS ranks every match, capped at 5000); 1–2 letter queries (the
+  `LIKE` scan over the 5000 newest items) **60–68 ms**; rare terms 3–12 ms. Keystroke →
+  painted up to 178 ms. Over budget for very common terms at 10k items; the default
+  retention keeps 1000 items, where every query stays under 12 ms.
+
+**Idle CPU.** `TotalProcessorTime` of `hikae.exe` plus every descendant `msedgewebview2.exe`
+(found through `Win32_Process.ParentProcessId`), sampled at the start and end of a 10-minute
+window with the popup hidden, after the 60 s vacuum and the update check had run.
+
+**Idle memory.** Sum of `WorkingSetPrivate` (`Win32_PerfFormattedData_PerfProc_Process`, the
+"Memory (private working set)" column of Task Manager) over `hikae.exe` and its 6 WebView2
+child processes:
+
+| Moment (1000 items) | Private working set |
+|---|---|
+| 90 s after start, popup never shown | 41.7 MB |
+| Popup visible (memory target Normal) | 53.0 MB |
+| 5 s after hiding (memory target Low) | 45.0 MB |
+| 60 s after hiding | 16.7 MB |
+| After 10 more idle minutes | 20.6 MB |
+| 10k-item profile, 60 s after searching and hiding | 35.9 MB |
+
+For reference, the committed private bytes of the same processes were 132 MB. The popup's
+WebView2 is set to `MemoryUsageTargetLevel::Low` whenever it is hidden and back to `Normal`
+before it is shown; the Settings and Welcome windows are destroyed when closed (checked:
+closing Settings removes its window and its renderer process). Well under the 150 MB budget,
+so `TrySuspend` was not needed.
+
+## Manual checklist
+
+Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = needs Windows 11,
+**untested** on the author's Windows 10 machine; *(2 monitors)* = needs a second monitor,
+**untested** on the author's single 1080p screen.
+
+### Shortcut and popup
+
+- [ ] Real keyboard **Win+Alt+V** opens the popup; Windows does not also react (no Start
+      menu, no other Win+Alt+V action).
+- [ ] The popup stays open after a real-keyboard summon (a scripted summon once lost focus
+      after ~1 s).
+- [ ] If Win+Alt+V is taken by another app, Hikae falls back to **Ctrl+Alt+V** and says so
+      in Settings › General and in the tray tooltip.
+- [ ] Popup appears just below the text caret in Notepad; near the mouse pointer where
+      there is no caret.
+- [ ] Popup near the bottom of the screen flips above the caret; near the right/left/top
+      edges it stays fully on screen.
+- [ ] Clicking another window hides the popup; Esc hides it (first Esc clears a search).
+- [ ] Launching `hikae.exe` a second time shows the popup of the running instance instead of
+      starting another one.
+- [ ] *(2 monitors)* Multi-monitor with mixed DPI (100% + 150%): popup opens on the monitor
+      of the caret, at the right size (about 640×480 logical px) on each.
+
+### Pasting
+
+- [ ] Win+Alt+V → type → **Enter** pastes into **Notepad**.
+- [ ] Same in **Chrome** (address bar and a text field), **VS Code** and **Word**.
+- [ ] **Shift+Enter** pastes plain text (no formatting in Word).
+- [ ] **Ctrl+1–9** pastes the Nth visible item.
+- [ ] A screenshot item: **Enter** pastes the image into Paint, Word and a browser (for
+      example a chat or docs editor); **Shift+Enter** pastes its OCR text.
+- [ ] Elevated target: in Notepad started **as administrator**, Enter pastes nothing (UIPI),
+      but pressing **Ctrl+V** by hand pastes the item.
+- [ ] The paste lands in the window that was active before the popup, never in another one.
+
+### Capture and privacy
+
+- [ ] Copy text, a link, a color (`#3b82f6`), JSON and a code snippet: each shows the right
+      card (link title + icon, swatch, pretty JSON, highlighted code).
+- [ ] **Win+Shift+S** screenshot is captured as an image (log: `stored id=N kind=Image`).
+- [ ] The source app shown for items is right for real apps (Chrome, VS Code, Snipping Tool).
+- [ ] **KeePass / KeePassXC** entry copy is not captured (log: `skipped reason=IgnoredApp`
+      or a privacy-flag reason); same for **Bitwarden**.
+- [ ] Windows' own **Win+V** clipboard history still works and is unaffected.
+- [ ] Tray › **Pause** (5 min / 1 hour / until resumed): copies are not recorded, the tray
+      icon shows the paused seal; **Resume** records again; a timed pause ends by itself.
+- [x] *(auto)* **50 MB text** copy: Hikae stays responsive and stores it truncated to 1 MB
+      with the "[truncated by Hikae]" marker.
+      *Author run:* a 51.5-million-character text was stored truncated to 1 MB
+      (1,048,601 bytes) ending with the marker. The first read reported "clipboard busy"
+      (the sender was still rendering ~100 MB); the next change notification stored it.
+      Popup responsiveness during the copy was not checked.
+- [ ] Copy the same thing twice: one item, moved to the top (no duplicate).
+
+### OCR
+
+- [ ] Copy a screenshot with text: the log shows `ocr id=N status=ok` and the text is
+      searchable in the popup within a few seconds; Space preview shows it with "Copy text".
+- [ ] **8K screenshot** (7680×4320): expected to be captured and OCR'd (downscaled
+      to the engine maximum). *Author run:* a 2560×1440 screenshot was stored and OCR'd in
+      about 1 s ("Invoice 4242 total 1337 EUR"). **Finding:** capture skips images whose
+      decoded RGBA size is over 25 MB (`MAX_IMAGE_RGBA_BYTES` in `ingest.rs`), so 3840×2160
+      (33 MB) and 7680×4320 (133 MB) screenshots are not captured at all; owner to decide
+      whether the limit should apply to the encoded PNG instead. The 4K/8K copies could not be
+      run by script (another program held the clipboard open for minutes at a time).
+- [ ] On a PC without an OCR language, Settings › About says OCR is not available and how
+      to add a language.
+
+### Link titles
+
+- [ ] Titles and icons for 10 common sites.
+      *Not run by script:* the clipboard was held open by another program during the run.
+- [ ] Secret-looking links (`?token=…`, `?code=…`), `localhost` and IP links get no fetch and
+      show domain + URL only.
+- [ ] Turning off **Settings › General › Fetch link titles and icons** stops all fetches.
+
+### Look and theme
+
+- [ ] Switch Windows **light ↔ dark** while Hikae runs: the popup (Acrylic on Windows 10)
+      and the **tray icon** follow without a restart.
+- [ ] The theme override in Settings (Light/Dark) applies to the popup and Settings.
+- [ ] Popup seal glyph, cards and the Space preview look right in both themes.
+- [ ] "Reduce motion" (Windows Settings › Accessibility › Visual effects › Animation effects
+      off) removes the open animation.
+- [ ] Installer, taskbar and tray icons look right on light and dark taskbars, including
+      the **paused** tray icon.
+- [ ] *(Win11)* **Mica** backdrop on Windows 11 — untested on the author's machine.
+
+### First run, settings, recovery
+
+- [ ] **First-run welcome**: with no settings file, the welcome window appears with
+      the shortcut, link-title toggle and autostart toggle; "Got it" (or closing it) saves
+      the choices; link titles are fetched only after that.
+      *Not run by script:* closing the welcome window applies its autostart toggle (on by
+      default), which writes the real `HKCU\…\Run\Hikae` entry even with a test profile.
+      Do this check on a test account or turn the toggle off first.
+- [x] *(auto)* **Key-loss recovery**: quit Hikae, delete `db.key`, start again: Hikae starts
+      a fresh history, keeps the old files renamed (`*.unreadable-<time>`) and opens Settings
+      with a notice.
+      *Author run (test profile):* passed: log `database was unreadable and has been
+      recreated`, the old database kept as `hikae.db.unreadable-<ms>`, Settings opened.
+- [ ] Settings › Privacy › **Clear history** (confirm) removes everything except board items.
+- [ ] Boards: create, rename, reorder, delete in Settings › Boards; Ctrl+B / Ctrl+P from the
+      popup; Pinned cannot be deleted.
+
+### Install, autostart, updates
+
+- [ ] The NSIS installer installs per-user without admin; SmartScreen "More info → Run
+      anyway" works for the unsigned build.
+- [ ] **Autostart**: with "Start Hikae when I sign in" on, Hikae is in the tray after a
+      **reboot**; with it off, it is not.
+- [ ] Before the first public release: generate the update-signing key and paste the public
+      key into `tauri.conf.json` (see [RELEASING.md](RELEASING.md)).
+- [ ] **Update flow**: install the previous version, publish a newer signed release, then
+      Tray › Check for updates (and Settings › About) finds it, installs on confirmation and
+      restarts into the new version.
+- [ ] **Migration backup**: on a throwaway profile (`HIKAE_PROFILE_DIR`), start a build with a
+      newer schema over an older database: a backup copy is written before migrating and the
+      history is intact.

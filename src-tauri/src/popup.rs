@@ -6,7 +6,12 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
+};
 use window_vibrancy::{apply_acrylic, apply_mica};
+use windows_core_wv2::Interface;
 use windows::UI::Color;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{ERROR_SUCCESS, POINT};
@@ -77,6 +82,8 @@ pub fn init(app: &AppHandle) {
                     on_blur(&handle, own);
                 }
             });
+            // The popup starts hidden.
+            set_memory_target(&win, false);
             apply_backdrop(&win)
         }
         None => {
@@ -177,6 +184,7 @@ pub fn show(app: &AppHandle) {
         *target.0.lock().unwrap() = Some(foreground);
     }
     position(&win);
+    set_memory_target(&win, true);
     if let Err(e) = win.show() {
         log::warn!("showing popup failed: {e}");
     }
@@ -192,10 +200,37 @@ pub fn show(app: &AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(LABEL)
-        && let Err(e) = win.hide()
-    {
-        log::warn!("hiding popup failed: {e}");
+    if let Some(win) = app.get_webview_window(LABEL) {
+        if let Err(e) = win.hide() {
+            log::warn!("hiding popup failed: {e}");
+        }
+        set_memory_target(&win, false);
+    }
+}
+
+/// WebView2 memory target: `Low` while the window is hidden (WebView2 trims its working
+/// set and caches), `Normal` while it is shown.
+fn memory_target(visible: bool) -> COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL {
+    if visible { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW }
+}
+
+/// Applies [`memory_target`] to `win`'s WebView2 (needs runtime 1.0.1661+; older runtimes
+/// just keep the default level).
+pub fn set_memory_target(win: &WebviewWindow, visible: bool) {
+    let level = memory_target(visible);
+    let result = win.with_webview(move |wv| {
+        let applied = unsafe {
+            wv.controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_19>())
+                .and_then(|core| core.SetMemoryUsageTargetLevel(level))
+        };
+        if let Err(e) = applied {
+            log::warn!("setting WebView2 memory target failed: {e}");
+        }
+    });
+    if let Err(e) = result {
+        log::warn!("reaching the webview failed: {e}");
     }
 }
 
@@ -374,6 +409,12 @@ mod tests {
         let hex = accent_hex();
         assert_eq!(hex.len(), 7, "{hex}");
         assert!(hex.starts_with('#') && hex[1..].chars().all(|c| c.is_ascii_hexdigit()), "{hex}");
+    }
+
+    #[test]
+    fn popup_memory_target_is_low_only_while_hidden() {
+        assert_eq!(memory_target(false), COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        assert_eq!(memory_target(true), COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
     }
 
     #[test]
