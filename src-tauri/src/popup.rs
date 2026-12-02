@@ -2,6 +2,7 @@
 //! cursor, show/hide, and the Mica/Acrylic backdrop.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
@@ -24,6 +25,8 @@ const LOGICAL_SIZE: (f64, f64) = (640.0, 480.0);
 const GAP: i32 = 8;
 const DEFAULT_ACCENT: &str = "#0078d4";
 const WIN11_FIRST_BUILD: u32 = 22000;
+/// How long a blur waits for the foreground switch to settle before checking it.
+const BLUR_SETTLE: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
@@ -67,10 +70,11 @@ pub fn init(app: &AppHandle) {
     app.manage(PasteTarget(Mutex::new(None)));
     let backdrop = match app.get_webview_window(LABEL) {
         Some(win) => {
-            let w = win.clone();
+            let handle = app.clone();
+            let own = win.hwnd().ok().map(|h| h.0 as isize);
             win.on_window_event(move |e| {
                 if let WindowEvent::Focused(false) = e {
-                    let _ = w.hide();
+                    on_blur(&handle, own);
                 }
             });
             apply_backdrop(&win)
@@ -84,6 +88,37 @@ pub fn init(app: &AppHandle) {
     let preferred = app.state::<SettingsState>().0.read().unwrap().hotkey.clone();
     let hotkey = register_hotkey(app, &preferred);
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
+}
+
+/// Whether the popup has really lost the foreground: `own` is not the foreground window
+/// (an unknown own handle counts as lost).
+fn lost_foreground(foreground: isize, own: Option<isize>) -> bool {
+    own.is_none_or(|own| foreground != own)
+}
+
+fn popup_lost_foreground(own: Option<isize>) -> bool {
+    lost_foreground(unsafe { GetForegroundWindow() }.0 as isize, own)
+}
+
+/// A blur only means the webview lost keyboard focus (e.g. to its own parent HWND during
+/// show or WebView2 start-up), and it arrives before the foreground switch settles. So
+/// re-check the real foreground window after a short delay and hide only if it moved
+/// to another window while the popup is still visible.
+fn on_blur(app: &AppHandle, own: Option<isize>) {
+    let lost_now = popup_lost_foreground(own);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(BLUR_SETTLE);
+        let lost = popup_lost_foreground(own);
+        let visible = app
+            .get_webview_window(LABEL)
+            .and_then(|w| w.is_visible().ok())
+            .unwrap_or(false);
+        log::debug!("popup blur: lost foreground at blur={lost_now}, after settle={lost}, visible={visible}");
+        if visible && lost {
+            hide(&app);
+        }
+    });
 }
 
 fn on_hotkey(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
@@ -148,12 +183,17 @@ pub fn show(app: &AppHandle) {
     if let Err(e) = win.set_focus() {
         log::warn!("focusing popup failed: {e}");
     }
-    let _ = win.emit_to(LABEL, "popup-shown", ());
+    log::debug!("popup shown: foreground={}", !popup_lost_foreground(own));
+    if let Err(e) = win.emit_to(LABEL, "popup-shown", ()) {
+        log::warn!("emitting popup-shown failed: {e}");
+    }
 }
 
 pub fn hide(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window(LABEL) {
-        let _ = win.hide();
+    if let Some(win) = app.get_webview_window(LABEL)
+        && let Err(e) = win.hide()
+    {
+        log::warn!("hiding popup failed: {e}");
     }
 }
 
@@ -205,15 +245,21 @@ fn position(win: &WebviewWindow) {
         y = (y - caret_height).max(work.top);
     }
     // Move first so a DPI change on the new monitor cannot rescale the size set after it.
-    let _ = win.set_position(PhysicalPosition::new(x, y));
-    let _ = win.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
+    if let Err(e) = win.set_position(PhysicalPosition::new(x, y)) {
+        log::warn!("moving popup failed: {e}");
+    }
+    if let Err(e) = win.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32)) {
+        log::warn!("sizing popup failed: {e}");
+    }
     // `set_position` moves the outer frame, which has invisible borders around the
     // client area; offset by them so the visible popup lands at (x, y).
     let (dx, dy) = match (win.outer_position(), win.inner_position()) {
         (Ok(outer), Ok(inner)) => (inner.x - outer.x, inner.y - outer.y),
         _ => (0, 0),
     };
-    let _ = win.set_position(PhysicalPosition::new(x - dx, y - dy));
+    if let Err(e) = win.set_position(PhysicalPosition::new(x - dx, y - dy)) {
+        log::warn!("moving popup failed: {e}");
+    }
 }
 
 fn ui_color(kind: UIColorType) -> Option<Color> {
@@ -311,6 +357,14 @@ mod tests {
     fn place_popup_taller_than_work_area_pins_top() {
         let small = Rect { left: 0, top: 0, right: 800, bottom: 400 };
         assert_eq!(place_popup((10, 10), (640, 480), small, 8).1, 0);
+    }
+
+    #[test]
+    fn popup_blur_hides_only_when_foreground_moved() {
+        assert!(!lost_foreground(42, Some(42)), "popup still foreground");
+        assert!(lost_foreground(7, Some(42)), "another window is foreground");
+        assert!(lost_foreground(0, Some(42)), "no foreground window");
+        assert!(lost_foreground(42, None), "own handle unknown");
     }
 
     #[test]
