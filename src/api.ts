@@ -61,3 +61,8 @@ export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenF
 /** The tray asks an open Settings window to show a section (e.g. "about"). */
 export const onSettingsSection = (cb: (section: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings-section', (e) => cb(e.payload));
+/** The tray's "Check for updates" finished (shown in Settings › About). */
+export const onUpdateChecked = (
+  cb: (outcome: { info: UpdateInfo | null; error: string | null }) => void,
+): Promise<UnlistenFn> =>
+  listen<{ info: UpdateInfo | null; error: string | null }>('update-checked', (e) => cb(e.payload));

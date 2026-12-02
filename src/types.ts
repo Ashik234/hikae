@@ -58,6 +58,8 @@ export interface UiInfo {
   ocrAvailable: boolean;
   /** The database was unreadable at startup and a new one was started. */
   storeRecovered: boolean;
+  /** Version of an update found by the latest check. */
+  updateVersion?: string | null;
 }
 
 export interface PauseInfo {

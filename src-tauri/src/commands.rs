@@ -323,10 +323,16 @@ pub struct UiInfo {
     pub ocr_available: bool,
     /// The database was unreadable at startup and a new one was started.
     pub store_recovered: bool,
+    /// Version of an update found by the latest check, if any.
+    pub update_version: Option<String>,
 }
 
 #[tauri::command]
-pub fn ui_info(status: State<'_, UiStatus>, recovered: State<'_, RecoveredFlag>) -> Result<UiInfo, String> {
+pub fn ui_info(
+    app: AppHandle,
+    status: State<'_, UiStatus>,
+    recovered: State<'_, RecoveredFlag>,
+) -> Result<UiInfo, String> {
     let hotkey = status.hotkey.lock().map_err(|e| e.to_string())?.clone();
     Ok(UiInfo {
         accent: popup::accent_hex(),
@@ -335,7 +341,18 @@ pub fn ui_info(status: State<'_, UiStatus>, recovered: State<'_, RecoveredFlag>)
         hotkey_fell_back: hotkey.fell_back,
         ocr_available: ocr::ocr_available(),
         store_recovered: recovered.0,
+        update_version: crate::updater::pending_version(&app),
     })
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Result<Option<crate::updater::UpdateInfo>, String> {
+    crate::updater::check(&app).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    crate::updater::install(&app).await
 }
 
 #[cfg(test)]
@@ -405,6 +422,7 @@ mod tests {
             hotkey_fell_back: false,
             ocr_available: true,
             store_recovered: false,
+            update_version: None,
         };
         assert_eq!(
             serde_json::to_value(info).unwrap(),
@@ -414,7 +432,8 @@ mod tests {
                 "hotkey": "Super+Alt+V",
                 "hotkeyFellBack": false,
                 "ocrAvailable": true,
-                "storeRecovered": false
+                "storeRecovered": false,
+                "updateVersion": null
             })
         );
     }

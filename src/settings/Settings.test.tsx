@@ -8,6 +8,7 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let settings: SettingsModel;
 let updateError: string | null;
+let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
@@ -41,6 +42,7 @@ beforeEach(() => {
   calls = [];
   settings = { ...base, ignoreApps: [...base.ignoreApps] };
   updateError = null;
+  updateCheck = { info: null, error: null };
   mockIPC(
     (cmd, args) => {
       if (cmd.startsWith('plugin:event')) return 0;
@@ -54,6 +56,9 @@ beforeEach(() => {
           if (updateError) return Promise.reject(updateError);
           settings = (args as { settings: SettingsModel }).settings;
           return settings;
+        case 'check_update':
+          if (updateCheck.error) return Promise.reject(updateCheck.error);
+          return updateCheck.info;
         case 'pause_status':
           return { paused: false, until: null };
         case 'list_boards':
@@ -164,4 +169,21 @@ test('retention forever sends null', async () => {
   await userEvent.selectOptions(screen.getByLabelText('Keep items for'), 'forever');
   await vi.waitFor(() => expect(lastUpdate()?.maxAgeDays).toBeNull());
   expect(lastUpdate()?.maxItems).toBeNull();
+});
+
+test('About: check for updates reports up to date, available and not configured', async () => {
+  render(<Settings />);
+  await openSection('About');
+  await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Hikae is up to date.')).toBeInTheDocument();
+
+  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+
+  updateCheck = { info: null, error: 'Updates are not configured in this build.' };
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Updates are not configured in this build.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).not.toBeInTheDocument();
 });

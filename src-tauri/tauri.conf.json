@@ -39,6 +39,19 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/ashik-dignizant/hikae/releases/latest/download/latest.json"
+      ],
+      "pubkey": "REPLACE_WITH_OWNER_PUBKEY"
+    }
   }
 }

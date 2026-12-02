@@ -13,6 +13,7 @@ function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
   if (!ui) return null;
   const notices: string[] = [];
   if (ui.storeRecovered) notices.push(RECOVERED_NOTICE);
+  if (ui.updateVersion) notices.push(`Hikae ${ui.updateVersion} is available. Open About to install it.`);
   if (!ui.hotkey) {
     notices.push('No shortcut could be registered: other apps are using it. Pick a different one below.');
   } else if (ui.hotkeyFellBack) {

@@ -13,6 +13,7 @@ pub mod privacy;
 pub mod settings;
 pub mod store;
 pub mod tray;
+pub mod updater;
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, RwLock};
@@ -147,6 +148,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(RecoveredFlag(recovered));
     app.manage(SettingsState(RwLock::new(loaded), settings_path));
     app.manage(PauseState(Mutex::new(None)));
+    app.manage(updater::UpdateState::default());
     app.manage(store.clone());
 
     prune_now(&store, &app.state::<SettingsState>());
@@ -171,6 +173,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         log::error!("creating the tray icon failed: {e}");
     }
     show_startup_windows(app.handle(), recovered);
+    updater::spawn_startup_check(app.handle().clone());
     Ok(())
 }
 
@@ -222,6 +225,8 @@ pub fn run() {
         .plugin(log_builder().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .register_asynchronous_uri_scheme_protocol("img", |ctx, request, responder| {
             // The DB read (up to a 25 MB BLOB, behind the shared store mutex) must not run
             // on the UI thread.
@@ -266,6 +271,8 @@ pub fn run() {
             commands::paste_item,
             commands::hide_popup,
             commands::ui_info,
+            commands::check_update,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

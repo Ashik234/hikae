@@ -101,7 +101,7 @@ pub fn display_hotkey(accel: &str) -> String {
         .join("+")
 }
 
-fn tooltip_text(hotkey: Option<&str>, paused: bool) -> String {
+fn tooltip_text(hotkey: Option<&str>, paused: bool, update: Option<&str>) -> String {
     let mut text = String::from("Hikae");
     match hotkey {
         Some(h) => text.push_str(&format!("\nShortcut: {}", display_hotkey(h))),
@@ -109,6 +109,9 @@ fn tooltip_text(hotkey: Option<&str>, paused: bool) -> String {
     }
     if paused {
         text.push_str("\nRecording paused");
+    }
+    if let Some(v) = update {
+        text.push_str(&format!("\nHikae {v} is available"));
     }
     text
 }
@@ -184,7 +187,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayShown(Mutex::new(Some((paused, light)))));
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(icon_bytes(paused, light))?)
-        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused))
+        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))
         .menu(&build_menu(app, paused)?)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu_event)
@@ -203,8 +206,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
-        // Task 23 wires the updater; until then this shows the About section.
-        Some(TrayAction::CheckUpdates) => open_settings_at(app, Some("about")),
+        Some(TrayAction::CheckUpdates) => crate::updater::check_from_tray(app),
         Some(TrayAction::Quit) => app.exit(0),
         None => {}
     }
@@ -223,7 +225,7 @@ pub fn set_tray_paused(app: &AppHandle, paused: bool) {
         .and_then(|icon| tray.set_icon(Some(icon)))
         .and_then(|_| build_menu(app, paused))
         .and_then(|menu| tray.set_menu(Some(menu)))
-        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused))));
+        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))));
     if let Err(e) = result {
         log::warn!("updating tray failed: {e}");
     }
@@ -233,7 +235,7 @@ pub fn set_tray_paused(app: &AppHandle, paused: bool) {
 pub fn refresh_tooltip(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let paused = pause_info(app).paused;
-        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused))) {
+        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))) {
             log::warn!("updating tray tooltip failed: {e}");
         }
     }
@@ -407,9 +409,9 @@ mod tests {
 
     #[test]
     fn tray_tooltip_names_hotkey_and_pause() {
-        assert_eq!(tooltip_text(Some("Super+Alt+V"), false), "Hikae\nShortcut: Win+Alt+V");
+        assert_eq!(tooltip_text(Some("Super+Alt+V"), false, None), "Hikae\nShortcut: Win+Alt+V");
         assert_eq!(
-            tooltip_text(None, true),
+            tooltip_text(None, true, None),
             "Hikae\nNo shortcut: choose one in Settings\nRecording paused"
         );
         assert_eq!(display_hotkey("Control+Alt+V"), "Ctrl+Alt+V");
