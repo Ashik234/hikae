@@ -1,0 +1,340 @@
+/* Settings and Welcome windows: decorated, opaque, following the theme tokens. */
+
+.settings,
+.welcome {
+  --hairline: color-mix(in srgb, var(--fg) 10%, transparent);
+  --tile: color-mix(in srgb, var(--fg) 6%, transparent);
+  --hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  --danger: #c42b1c;
+  box-sizing: border-box;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  user-select: none;
+}
+
+.settings *,
+.welcome * {
+  box-sizing: border-box;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: 184px 1fr;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 20px 12px;
+  border-right: 1px solid var(--hairline);
+}
+
+.settings-title {
+  margin: 0 8px 14px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.settings-nav-item {
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.settings-nav-item:hover {
+  background: var(--hover);
+}
+
+.settings-nav-item[aria-current='page'] {
+  background: var(--tile);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.settings-main {
+  overflow-y: auto;
+  padding: 20px 28px 28px;
+}
+
+.settings-section h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.settings-section h3 {
+  margin: 22px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  padding: 10px 14px;
+  margin-bottom: 6px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.settings-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-label {
+  font-weight: 500;
+}
+
+.settings-hint {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.settings-section > .settings-hint {
+  margin-bottom: 8px;
+}
+
+.settings-notice,
+.settings-error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.settings-notice {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.settings-error {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tile);
+  box-shadow: inset 0 -1px 0 var(--hairline);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.settings-button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.settings-button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.settings-button:disabled {
+  opacity: 0.45;
+}
+
+.settings-button.small {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.settings-button.primary {
+  background: var(--accent);
+  box-shadow: none;
+  color: #fff;
+}
+
+.settings-button.danger {
+  color: var(--danger);
+}
+
+.settings-button.recording {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.settings-button:focus-visible,
+.settings-nav-item:focus-visible,
+.settings-link:focus-visible,
+.settings-input:focus-visible,
+.settings-select:focus-visible,
+.settings-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.settings-select,
+.settings-input {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tile);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  user-select: text;
+}
+
+.settings-select option {
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+.settings-switch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.settings-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+.settings-list:empty {
+  display: none;
+}
+
+.settings-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 8px 6px 14px;
+}
+
+.settings-list-row + .settings-list-row {
+  border-top: 1px solid var(--hairline);
+}
+
+.settings-board-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-inline-form {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-inline-form .settings-input {
+  flex: 1;
+}
+
+.settings-button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.settings-dialog {
+  width: min(380px, calc(100% - 32px));
+  padding: 20px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 12px 32px rgb(0 0 0 / 0.3);
+}
+
+.settings-dialog h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.settings-dialog p {
+  margin: 0 0 18px;
+  color: var(--fg-muted);
+  line-height: 1.45;
+}
+
+.settings-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 28px;
+}
+
+.welcome-title {
+  margin: 0 0 10px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.welcome-lead {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}
+
+.welcome-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.welcome-actions .settings-button {
+  min-width: 96px;
+  height: 32px;
+}

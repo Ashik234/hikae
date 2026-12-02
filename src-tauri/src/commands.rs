@@ -4,16 +4,21 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use serde_json::json;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
 
 use crate::clipboard;
-use crate::ingest::PauseState;
+use crate::ingest::Workers;
+use crate::linkmeta;
 use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
 use crate::ocr;
 use crate::paste::{self, PasteOutcome};
-use crate::popup::{self, UiStatus};
-use crate::settings::{self, Settings, SettingsState};
+use crate::popup::{self, HotkeyStatus, UiStatus};
+use crate::settings::{self, FALLBACK_HOTKEY, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
+use crate::tray::{self, PauseInfo};
+use crate::RecoveredFlag;
 
 const SEARCH_LIMIT: u32 = 200;
 const FREQUENT_LIMIT: u32 = 8;
@@ -125,13 +130,146 @@ pub fn get_settings(state: State<'_, SettingsState>) -> Result<Settings, String>
     Ok(state.0.read().map_err(|e| e.to_string())?.clone())
 }
 
-/// Persists and stores the new settings; side effects (hotkey, autostart, ...) come later.
+/// Side effects a settings change needs.
+#[derive(Debug, Default, PartialEq)]
+pub struct SettingsEffects {
+    pub hotkey: bool,
+    /// `Some(on)` when autostart must be enabled / disabled.
+    pub autostart: Option<bool>,
+    pub prune: bool,
+    pub kick_links: bool,
+    pub theme: bool,
+}
+
+pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
+    SettingsEffects {
+        hotkey: old.hotkey != new.hotkey,
+        autostart: (old.autostart != new.autostart).then_some(new.autostart),
+        prune: old.max_items != new.max_items || old.max_age_days != new.max_age_days,
+        kick_links: !old.fetch_link_meta && new.fetch_link_meta,
+        theme: old.theme != new.theme,
+    }
+}
+
+fn apply_autostart(app: &AppHandle, on: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    let result = if on { launcher.enable() } else { launcher.disable() };
+    result.map_err(|e| format!("Couldn't change the start-up setting: {e}"))
+}
+
+fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
+    *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
+}
+
+fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settings, String> {
+    let state = app.state::<SettingsState>();
+    let old = state.0.read().map_err(|e| e.to_string())?.clone();
+    // Owned by the backend: never taken from a (possibly stale) window copy.
+    new.welcome_done = old.welcome_done;
+    new.last_update_check = old.last_update_check;
+    new.last_vacuum = old.last_vacuum;
+    let fx = settings_effects(&old, &new);
+
+    if fx.hotkey {
+        let status = popup::register_hotkey(app, &new.hotkey);
+        if status.active.is_none() {
+            set_hotkey_status(app, popup::register_hotkey(app, &old.hotkey));
+            return Err(format!(
+                "{} and the fallback {} are both in use by other apps. Pick another shortcut.",
+                tray::display_hotkey(&new.hotkey),
+                tray::display_hotkey(FALLBACK_HOTKEY)
+            ));
+        }
+        set_hotkey_status(app, status);
+        tray::refresh_tooltip(app);
+    }
+    if let Some(on) = fx.autostart {
+        apply_autostart(app, on)?;
+    }
+    {
+        let mut g = state.0.write().map_err(|e| e.to_string())?;
+        settings::save(&state.1, &new).map_err(|e| e.to_string())?;
+        *g = new.clone();
+    }
+    if fx.prune {
+        match app.state::<Arc<Store>>().prune(new.max_items, new.max_age_days, now_ms()) {
+            Ok(n) if n > 0 => {
+                let _ = app.emit("history-changed", json!({ "id": 0, "isNew": false }));
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("prune failed: {e}"),
+        }
+    }
+    if fx.kick_links {
+        linkmeta::kick(&app.state::<Workers>().link_tx);
+    }
+    if fx.theme {
+        if let Some(win) = app.get_webview_window(popup::LABEL) {
+            popup::apply_backdrop(&win);
+        }
+        tray::apply_window_theme(app);
+    }
+    let _ = app.emit("settings-changed", &new);
+    Ok(new)
+}
+
+/// Persists the settings and applies them: hotkey (an error if neither it nor the
+/// fallback can be registered; the old one then stays active), autostart, retention
+/// (prunes now), link fetching (fetches pending links), theme. Emits `settings-changed`.
 #[tauri::command]
-pub fn update_settings(state: State<'_, SettingsState>, settings: Settings) -> Result<Settings, String> {
-    let mut g = state.0.write().map_err(|e| e.to_string())?;
-    settings::save(&state.1, &settings).map_err(|e| e.to_string())?;
-    *g = settings;
-    Ok(g.clone())
+pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || update_settings_blocking(&app, settings))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Records the first-run choices (spec section 6.12); link fetching starts only now.
+pub fn acknowledge(app: &AppHandle, fetch_link_meta: bool, autostart: bool) {
+    let state = app.state::<SettingsState>();
+    let snapshot = {
+        let mut g = state.0.write().unwrap();
+        g.welcome_done = true;
+        g.fetch_link_meta = fetch_link_meta;
+        g.autostart = autostart;
+        if let Err(e) = settings::save(&state.1, &g) {
+            log::warn!("saving settings failed: {e}");
+        }
+        g.clone()
+    };
+    // Always applied: on a first run the Run entry does not exist yet.
+    if let Err(e) = apply_autostart(app, autostart) {
+        log::warn!("{e}");
+    }
+    log::info!("welcome acknowledged: fetch_link_meta={fetch_link_meta} autostart={autostart}");
+    let _ = app.emit("settings-changed", &snapshot);
+    linkmeta::kick(&app.state::<Workers>().link_tx);
+}
+
+#[tauri::command]
+pub async fn acknowledge_welcome(app: AppHandle, fetch_link_meta: bool, autostart: bool) -> Result<(), String> {
+    acknowledge(&app, fetch_link_meta, autostart);
+    if let Some(win) = app.get_webview_window(tray::WELCOME_LABEL) {
+        win.destroy().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Async: creating a window from a sync command can deadlock on Windows.
+#[tauri::command]
+pub async fn open_settings(app: AppHandle) {
+    tray::open_settings(&app);
+}
+
+pub const LICENSES_URL: &str = "https://github.com/ashik-dignizant/hikae/blob/main/THIRD_PARTY_NOTICES.md";
+
+/// Opens the third-party licenses page in the default browser (a fixed URL only).
+#[tauri::command]
+pub fn open_licenses() -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg(LICENSES_URL)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -139,14 +277,16 @@ pub fn clear_history(store: State<'_, Arc<Store>>) -> Result<usize, String> {
     store.clear_history().map_err(|e| e.to_string())
 }
 
+/// `None` = paused until resumed; `Some(0)` = resume; `Some(n)` = pause for n minutes.
+/// Also updates the tray and emits `pause-changed`.
 #[tauri::command]
-pub fn set_pause(pause: State<'_, PauseState>, minutes: Option<u32>) -> Result<(), String> {
-    match minutes {
-        None => pause.pause_for(None, now_ms()),
-        Some(0) => pause.resume(),
-        Some(n) => pause.pause_for(Some(i64::from(n) * 60_000), now_ms()),
-    }
-    Ok(())
+pub fn set_pause(app: AppHandle, minutes: Option<u32>) {
+    tray::apply_pause(&app, minutes);
+}
+
+#[tauri::command]
+pub fn pause_status(app: AppHandle) -> PauseInfo {
+    tray::pause_info(&app)
 }
 
 /// Async and on a blocking thread: the modifier wait and paste delay must not freeze the
@@ -179,10 +319,12 @@ pub struct UiInfo {
     pub hotkey: Option<String>,
     pub hotkey_fell_back: bool,
     pub ocr_available: bool,
+    /// The database was unreadable at startup and a new one was started.
+    pub store_recovered: bool,
 }
 
 #[tauri::command]
-pub fn ui_info(status: State<'_, UiStatus>) -> Result<UiInfo, String> {
+pub fn ui_info(status: State<'_, UiStatus>, recovered: State<'_, RecoveredFlag>) -> Result<UiInfo, String> {
     let hotkey = status.hotkey.lock().map_err(|e| e.to_string())?.clone();
     Ok(UiInfo {
         accent: popup::accent_hex(),
@@ -190,12 +332,14 @@ pub fn ui_info(status: State<'_, UiStatus>) -> Result<UiInfo, String> {
         hotkey: hotkey.active,
         hotkey_fell_back: hotkey.fell_back,
         ocr_available: ocr::ocr_available(),
+        store_recovered: recovered.0,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{UiInfo, img_response};
+    use super::{SettingsEffects, UiInfo, img_response, settings_effects};
+    use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
 
@@ -258,6 +402,7 @@ mod tests {
             hotkey: Some("Super+Alt+V".into()),
             hotkey_fell_back: false,
             ocr_available: true,
+            store_recovered: false,
         };
         assert_eq!(
             serde_json::to_value(info).unwrap(),
@@ -266,8 +411,35 @@ mod tests {
                 "backdrop": "acrylic",
                 "hotkey": "Super+Alt+V",
                 "hotkeyFellBack": false,
-                "ocrAvailable": true
+                "ocrAvailable": true,
+                "storeRecovered": false
             })
         );
+    }
+
+    #[test]
+    fn settings_effects_follow_changes() {
+        let old = Settings::default();
+        assert_eq!(settings_effects(&old, &old), SettingsEffects::default());
+
+        let new = Settings {
+            hotkey: "Control+Alt+K".into(),
+            autostart: false,
+            max_items: None,
+            theme: Theme::Dark,
+            ..old.clone()
+        };
+        assert_eq!(
+            settings_effects(&old, &new),
+            SettingsEffects { hotkey: true, autostart: Some(false), prune: true, kick_links: false, theme: true }
+        );
+
+        let off = Settings { fetch_link_meta: false, ..old.clone() };
+        assert!(!settings_effects(&old, &off).kick_links, "turning fetching off needs no kick");
+        assert!(settings_effects(&off, &old).kick_links, "turning fetching on fetches pending links");
+        let age = Settings { max_age_days: None, ..old.clone() };
+        assert!(settings_effects(&old, &age).prune);
+        let ignore = Settings { ignore_apps: vec![], ..old.clone() };
+        assert_eq!(settings_effects(&old, &ignore), SettingsEffects::default());
     }
 }

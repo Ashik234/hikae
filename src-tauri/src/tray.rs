@@ -1,0 +1,425 @@
+//! Tray icon and menu (spec section 6.11), recording pause, and the lazily created
+//! Settings and Welcome windows (spec sections 6.10, 6.12).
+
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuBuilder, MenuEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::core::w;
+
+use crate::ingest::PauseState;
+use crate::popup::{self, UiStatus};
+use crate::settings::{SettingsState, Theme};
+
+pub const TRAY_ID: &str = "main";
+pub const SETTINGS_LABEL: &str = "settings";
+pub const WELCOME_LABEL: &str = "welcome";
+
+/// Every id the tray menu can carry (the paused and running menus differ in one slot).
+pub const MENU_IDS: [&str; 8] =
+    ["open", "pause_5", "pause_60", "pause_forever", "resume", "settings", "check_updates", "quit"];
+
+const ICON_LIGHT: &[u8] = include_bytes!("../icons/tray/tray-light.png");
+const ICON_DARK: &[u8] = include_bytes!("../icons/tray/tray-dark.png");
+const ICON_PAUSED_LIGHT: &[u8] = include_bytes!("../icons/tray/tray-paused-light.png");
+const ICON_PAUSED_DARK: &[u8] = include_bytes!("../icons/tray/tray-paused-dark.png");
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrayAction {
+    Open,
+    /// `None` = until resumed.
+    Pause(Option<u32>),
+    Resume,
+    Settings,
+    CheckUpdates,
+    Quit,
+}
+
+pub fn action_for(id: &str) -> Option<TrayAction> {
+    Some(match id {
+        "open" => TrayAction::Open,
+        "pause_5" => TrayAction::Pause(Some(5)),
+        "pause_60" => TrayAction::Pause(Some(60)),
+        "pause_forever" => TrayAction::Pause(None),
+        "resume" => TrayAction::Resume,
+        "settings" => TrayAction::Settings,
+        "check_updates" => TrayAction::CheckUpdates,
+        "quit" => TrayAction::Quit,
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Entry {
+    Item(&'static str, &'static str),
+    Separator,
+}
+
+/// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
+fn menu_entries(paused: bool) -> Vec<Entry> {
+    use Entry::{Item, Separator};
+    vec![
+        Item("open", "Open Hikae"),
+        Separator,
+        Item("pause_5", "Pause 5 min"),
+        Item("pause_60", "Pause 1 hour"),
+        if paused { Item("resume", "Resume recording") } else { Item("pause_forever", "Pause until resumed") },
+        Separator,
+        Item("settings", "Settings"),
+        Item("check_updates", "Check for updates"),
+        Separator,
+        Item("quit", "Quit Hikae"),
+    ]
+}
+
+#[cfg(test)]
+fn menu_ids(paused: bool) -> Vec<&'static str> {
+    menu_entries(paused)
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Item(id, _) => Some(id),
+            Entry::Separator => None,
+        })
+        .collect()
+}
+
+/// `Super+Alt+V` → `Win+Alt+V`, `Control` → `Ctrl`.
+pub fn display_hotkey(accel: &str) -> String {
+    accel
+        .split('+')
+        .map(|part| match part {
+            "Super" => "Win",
+            "Control" | "CommandOrControl" => "Ctrl",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+fn tooltip_text(hotkey: Option<&str>, paused: bool) -> String {
+    let mut text = String::from("Hikae");
+    match hotkey {
+        Some(h) => text.push_str(&format!("\nShortcut: {}", display_hotkey(h))),
+        None => text.push_str("\nNo shortcut: choose one in Settings"),
+    }
+    if paused {
+        text.push_str("\nRecording paused");
+    }
+    text
+}
+
+/// Icon for the paused state and taskbar theme (`light` = light taskbar, dark glyph).
+fn icon_bytes(paused: bool, light: bool) -> &'static [u8] {
+    match (paused, light) {
+        (false, true) => ICON_LIGHT,
+        (false, false) => ICON_DARK,
+        (true, true) => ICON_PAUSED_LIGHT,
+        (true, false) => ICON_PAUSED_DARK,
+    }
+}
+
+/// `SystemUsesLightTheme` (the taskbar's theme); a missing value means the dark default.
+fn taskbar_is_light() -> bool {
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    };
+    status == ERROR_SUCCESS && value == 1
+}
+
+/// What the tray currently shows: (paused, light taskbar).
+pub struct TrayShown(Mutex<Option<(bool, bool)>>);
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseInfo {
+    pub paused: bool,
+    /// Unix ms; `None` while paused until resumed (or not paused).
+    pub until: Option<i64>,
+}
+
+pub fn pause_info(app: &AppHandle) -> PauseInfo {
+    let until = *app.state::<PauseState>().0.lock().unwrap();
+    pause_info_at(until, crate::now_ms())
+}
+
+fn pause_info_at(until: Option<i64>, now_ms: i64) -> PauseInfo {
+    match until {
+        Some(t) if now_ms < t => PauseInfo { paused: true, until: (t != i64::MAX).then_some(t) },
+        _ => PauseInfo { paused: false, until: None },
+    }
+}
+
+fn active_hotkey(app: &AppHandle) -> Option<String> {
+    app.try_state::<UiStatus>().and_then(|s| s.hotkey.lock().unwrap().active.clone())
+}
+
+fn build_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    menu_entries(paused)
+        .into_iter()
+        .fold(MenuBuilder::new(app), |b, e| match e {
+            Entry::Item(id, label) => b.text(id, label),
+            Entry::Separator => b.separator(),
+        })
+        .build()
+}
+
+pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let paused = pause_info(app).paused;
+    let light = taskbar_is_light();
+    app.manage(TrayShown(Mutex::new(Some((paused, light)))));
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon(Image::from_bytes(icon_bytes(paused, light))?)
+        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused))
+        .menu(&build_menu(app, paused)?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(on_menu_event)
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                popup::show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+    match action_for(event.id().as_ref()) {
+        Some(TrayAction::Open) => popup::show(app),
+        Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
+        Some(TrayAction::Resume) => apply_pause(app, Some(0)),
+        Some(TrayAction::Settings) => open_settings(app),
+        // Task 23 wires the updater; until then this shows the About section.
+        Some(TrayAction::CheckUpdates) => open_settings_at(app, Some("about")),
+        Some(TrayAction::Quit) => app.exit(0),
+        None => {}
+    }
+}
+
+/// Swaps the icon, menu and tooltip to the paused (or running) state.
+pub fn set_tray_paused(app: &AppHandle, paused: bool) {
+    let light = taskbar_is_light();
+    if let Some(shown) = app.try_state::<TrayShown>() {
+        *shown.0.lock().unwrap() = Some((paused, light));
+    }
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let result = Image::from_bytes(icon_bytes(paused, light))
+        .and_then(|icon| tray.set_icon(Some(icon)))
+        .and_then(|_| build_menu(app, paused))
+        .and_then(|menu| tray.set_menu(Some(menu)))
+        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused))));
+    if let Err(e) = result {
+        log::warn!("updating tray failed: {e}");
+    }
+}
+
+/// Re-reads the hotkey into the tooltip (after a hotkey change).
+pub fn refresh_tooltip(app: &AppHandle) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let paused = pause_info(app).paused;
+        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused))) {
+            log::warn!("updating tray tooltip failed: {e}");
+        }
+    }
+}
+
+/// `None` = pause until resumed; `Some(0)` = resume; `Some(n)` = pause for n minutes.
+pub fn apply_pause(app: &AppHandle, minutes: Option<u32>) {
+    let pause = app.state::<PauseState>();
+    match minutes {
+        None => pause.pause_for(None, crate::now_ms()),
+        Some(0) => pause.resume(),
+        Some(n) => pause.pause_for(Some(i64::from(n) * 60_000), crate::now_ms()),
+    }
+    let info = pause_info(app);
+    log::info!("recording paused={} (minutes={minutes:?})", info.paused);
+    set_tray_paused(app, info.paused);
+    let _ = app.emit("pause-changed", info);
+}
+
+/// Re-checks pause expiry and the taskbar theme (called when the popup is shown and on
+/// each ingest; there is no timer) and resyncs the tray if either changed.
+pub fn sync_pause(app: &AppHandle) {
+    let Some(shown) = app.try_state::<TrayShown>() else {
+        return;
+    };
+    let info = pause_info(app);
+    let current = Some((info.paused, taskbar_is_light()));
+    let previous = *shown.0.lock().unwrap();
+    if previous == current {
+        return;
+    }
+    set_tray_paused(app, info.paused);
+    if previous.map(|(p, _)| p) != Some(info.paused) {
+        let _ = app.emit("pause-changed", info);
+    }
+}
+
+fn window_theme(app: &AppHandle) -> Option<tauri::Theme> {
+    match app.state::<SettingsState>().0.read().unwrap().theme {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+/// Applies the theme override to the title bars of the Settings and Welcome windows.
+pub fn apply_window_theme(app: &AppHandle) {
+    let theme = window_theme(app);
+    for label in [SETTINGS_LABEL, WELCOME_LABEL] {
+        if let Some(win) = app.get_webview_window(label)
+            && let Err(e) = win.set_theme(theme)
+        {
+            log::warn!("setting {label} theme failed: {e}");
+        }
+    }
+}
+
+fn focus(win: &WebviewWindow) {
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+pub fn open_settings(app: &AppHandle) {
+    open_settings_at(app, None);
+}
+
+/// Shows the Settings window (720×520, created on first use), optionally on `section`.
+pub fn open_settings_at(app: &AppHandle, section: Option<&str>) {
+    if let Some(win) = app.get_webview_window(SETTINGS_LABEL) {
+        focus(&win);
+        if let Some(s) = section {
+            let _ = win.emit_to(SETTINGS_LABEL, "settings-section", s);
+        }
+        return;
+    }
+    let url = match section {
+        Some(s) => format!("index.html#{s}"),
+        None => "index.html".to_string(),
+    };
+    let built = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App(url.into()))
+        .title("Hikae Settings")
+        .inner_size(720.0, 520.0)
+        .resizable(false)
+        .maximizable(false)
+        .decorations(true)
+        .theme(window_theme(app))
+        .center()
+        .build();
+    match built {
+        Ok(win) => focus(&win),
+        Err(e) => log::warn!("opening settings failed: {e}"),
+    }
+}
+
+/// Shows the first-run Welcome window (480×420). Closing it acknowledges with the values
+/// it shows (the toggles there save as they change).
+pub fn open_welcome(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(WELCOME_LABEL) {
+        focus(&win);
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, WELCOME_LABEL, WebviewUrl::App("index.html".into()))
+        .title("Welcome to Hikae")
+        .inner_size(480.0, 420.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(true)
+        .theme(window_theme(app))
+        .center()
+        .build();
+    match built {
+        Ok(win) => {
+            let handle = app.clone();
+            win.on_window_event(move |e| {
+                if let WindowEvent::CloseRequested { .. } = e {
+                    let s = handle.state::<SettingsState>().0.read().unwrap().clone();
+                    if !s.welcome_done {
+                        crate::commands::acknowledge(&handle, s.fetch_link_meta, s.autostart);
+                    }
+                }
+            });
+            focus(&win);
+        }
+        Err(e) => log::warn!("opening welcome failed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn tray_menu_ids_are_unique() {
+        let mut seen_all = HashSet::new();
+        for paused in [false, true] {
+            let ids = menu_ids(paused);
+            let unique: HashSet<_> = ids.iter().copied().collect();
+            assert_eq!(unique.len(), ids.len(), "duplicate id (paused={paused}): {ids:?}");
+            seen_all.extend(unique);
+        }
+        let expected: HashSet<_> = MENU_IDS.iter().copied().collect();
+        assert_eq!(expected.len(), MENU_IDS.len(), "MENU_IDS has duplicates");
+        assert_eq!(seen_all, expected);
+        for id in MENU_IDS {
+            assert!(action_for(id).is_some(), "{id} has no action");
+        }
+        assert!(action_for("nope").is_none());
+    }
+
+    #[test]
+    fn tray_menu_swaps_pause_forever_for_resume() {
+        assert!(menu_ids(false).contains(&"pause_forever") && !menu_ids(false).contains(&"resume"));
+        assert!(menu_ids(true).contains(&"resume") && !menu_ids(true).contains(&"pause_forever"));
+    }
+
+    #[test]
+    fn tray_icons_are_distinct_pngs() {
+        let all = [icon_bytes(false, true), icon_bytes(false, false), icon_bytes(true, true), icon_bytes(true, false)];
+        for (i, a) in all.iter().enumerate() {
+            assert_eq!(&a[..4], b"\x89PNG");
+            assert!(Image::from_bytes(a).is_ok_and(|img| img.width() == 32 && img.height() == 32));
+            for b in &all[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn tray_tooltip_names_hotkey_and_pause() {
+        assert_eq!(tooltip_text(Some("Super+Alt+V"), false), "Hikae\nShortcut: Win+Alt+V");
+        assert_eq!(
+            tooltip_text(None, true),
+            "Hikae\nNo shortcut: choose one in Settings\nRecording paused"
+        );
+        assert_eq!(display_hotkey("Control+Alt+V"), "Ctrl+Alt+V");
+    }
+
+    #[test]
+    fn pause_info_reports_expiry() {
+        assert_eq!(pause_info_at(None, 5), PauseInfo { paused: false, until: None });
+        assert_eq!(pause_info_at(Some(10), 5), PauseInfo { paused: true, until: Some(10) });
+        assert_eq!(pause_info_at(Some(10), 10), PauseInfo { paused: false, until: None });
+        assert_eq!(pause_info_at(Some(i64::MAX), 5), PauseInfo { paused: true, until: None });
+    }
+}

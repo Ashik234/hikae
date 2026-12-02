@@ -6,6 +6,7 @@ import type {
   ItemDetail,
   ItemSummary,
   PasteOutcome,
+  PauseInfo,
   Settings,
   UiInfo,
   UpdateInfo,
@@ -37,9 +38,12 @@ export const updateSettings = (settings: Settings) => invoke<Settings>('update_s
 export const clearHistory = () => invoke<number>('clear_history');
 /** null = paused until resumed; 0 = resume; n = pause for n minutes. */
 export const setPause = (minutes: number | null) => invoke<void>('set_pause', { minutes });
+export const pauseStatus = () => invoke<PauseInfo>('pause_status');
 export const acknowledgeWelcome = (fetchLinkMeta: boolean, autostart: boolean) =>
   invoke<void>('acknowledge_welcome', { fetchLinkMeta, autostart });
 export const uiInfo = () => invoke<UiInfo>('ui_info');
+export const openSettings = () => invoke<void>('open_settings');
+export const openLicenses = () => invoke<void>('open_licenses');
 
 export const checkUpdate = () => invoke<UpdateInfo | null>('check_update');
 export const installUpdate = () => invoke<void>('install_update');
@@ -52,3 +56,8 @@ export const onHistoryChanged = (cb: (payload: { id: number; isNew: boolean }) =
 export const onPopupShown = (cb: () => void): Promise<UnlistenFn> => listen('popup-shown', () => cb());
 export const onSettingsChanged = (cb: (settings: Settings) => void): Promise<UnlistenFn> =>
   listen<Settings>('settings-changed', (e) => cb(e.payload));
+export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenFn> =>
+  listen<PauseInfo>('pause-changed', (e) => cb(e.payload));
+/** The tray asks an open Settings window to show a section (e.g. "about"). */
+export const onSettingsSection = (cb: (section: string) => void): Promise<UnlistenFn> =>
+  listen<string>('settings-section', (e) => cb(e.payload));

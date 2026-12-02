@@ -1,0 +1,141 @@
+import { useState, type KeyboardEvent } from 'react';
+import type { Theme } from '../types';
+import { formatHotkey, hotkeyFromEvent } from './hotkey';
+import type { SectionProps } from './Settings';
+
+export const LINK_FETCH_EXPLANATION =
+  'Shows the page title and icon for links you copy. The link is sent to that website; local, private and token-carrying links never are.';
+
+export const RECOVERED_NOTICE =
+  "Hikae couldn't read your old history and started a new one. The old file was kept.";
+
+function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
+  if (!ui) return null;
+  const notices: string[] = [];
+  if (ui.storeRecovered) notices.push(RECOVERED_NOTICE);
+  if (!ui.hotkey) {
+    notices.push('No shortcut could be registered: other apps are using it. Pick a different one below.');
+  } else if (ui.hotkeyFellBack) {
+    notices.push(
+      `${formatHotkey(settings.hotkey)} is in use by another app, so Hikae uses ${formatHotkey(ui.hotkey)} instead.`,
+    );
+  }
+  return (
+    <>
+      {notices.map((n) => (
+        <p key={n} className="settings-notice" role="status">
+          {n}
+        </p>
+      ))}
+    </>
+  );
+}
+
+export default function General({ settings, ui, save, refreshUi }: SectionProps) {
+  const [recording, setRecording] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (patch: Parameters<SectionProps['save']>[0]) => {
+    try {
+      await save(patch);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const onRecordKey = async (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      setRecording(false);
+      return;
+    }
+    const hotkey = hotkeyFromEvent(e);
+    if (!hotkey) return;
+    setRecording(false);
+    await run({ hotkey });
+    await refreshUi();
+  };
+
+  const active = ui?.hotkey ?? null;
+
+  return (
+    <section className="settings-section" aria-labelledby="general-title">
+      <h2 id="general-title">General</h2>
+      <Notices settings={settings} ui={ui} />
+      {error && (
+        <p className="settings-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="settings-label">Shortcut</span>
+          <span className="settings-hint">
+            {active ? (
+              <>
+                Opens Hikae: <kbd>{formatHotkey(active)}</kbd>
+                {ui?.hotkeyFellBack && ' (fallback)'}
+              </>
+            ) : (
+              'No shortcut is active.'
+            )}
+          </span>
+        </div>
+        <button
+          type="button"
+          className={recording ? 'settings-button recording' : 'settings-button'}
+          onClick={() => setRecording((r) => !r)}
+          onKeyDown={(e) => void onRecordKey(e)}
+          onBlur={() => setRecording(false)}
+        >
+          {recording ? 'Press a shortcut… (Esc cancels)' : 'Change shortcut'}
+        </button>
+      </div>
+
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Start Hikae when I sign in</span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          checked={settings.autostart}
+          onChange={(e) => void run({ autostart: e.target.checked })}
+        />
+      </label>
+
+      <div className="settings-row">
+        <label className="settings-label" htmlFor="theme">
+          Theme
+        </label>
+        <select
+          id="theme"
+          className="settings-select"
+          value={settings.theme}
+          onChange={(e) => void run({ theme: e.target.value as Theme })}
+        >
+          <option value="system">Same as Windows</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Fetch link titles and icons</span>
+          <span className="settings-hint">{LINK_FETCH_EXPLANATION}</span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          checked={settings.fetchLinkMeta}
+          onChange={(e) => void run({ fetchLinkMeta: e.target.checked })}
+        />
+      </label>
+    </section>
+  );
+}

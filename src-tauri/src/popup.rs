@@ -184,6 +184,8 @@ pub fn show(app: &AppHandle) {
         log::warn!("focusing popup failed: {e}");
     }
     log::debug!("popup shown: foreground={}", !popup_lost_foreground(own));
+    // A timed pause may have run out since the last check.
+    crate::tray::sync_pause(app);
     if let Err(e) = win.emit_to(LABEL, "popup-shown", ()) {
         log::warn!("emitting popup-shown failed: {e}");
     }

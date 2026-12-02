@@ -56,6 +56,14 @@ export interface UiInfo {
   hotkey: string | null;
   hotkeyFellBack: boolean;
   ocrAvailable: boolean;
+  /** The database was unreadable at startup and a new one was started. */
+  storeRecovered: boolean;
+}
+
+export interface PauseInfo {
+  paused: boolean;
+  /** Unix ms; null while paused until resumed (or not paused). */
+  until: number | null;
 }
 
 /** Result of pasting an item. */

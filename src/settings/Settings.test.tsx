@@ -1,0 +1,148 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import type { Settings as SettingsModel, UiInfo } from '../types';
+import Settings from './Settings';
+
+type Call = { cmd: string; args: Record<string, unknown> };
+let calls: Call[];
+let settings: SettingsModel;
+let updateError: string | null;
+
+const base: SettingsModel = {
+  hotkey: 'Super+Alt+V',
+  autostart: true,
+  theme: 'system',
+  fetchLinkMeta: true,
+  ignoreApps: ['keepass.exe', '1password.exe'],
+  maxItems: 1000,
+  maxAgeDays: 30,
+  welcomeDone: true,
+  lastUpdateCheck: null,
+  lastVacuum: null,
+};
+
+const ui: UiInfo = {
+  accent: '#0078d4',
+  backdrop: 'solid',
+  hotkey: 'Super+Alt+V',
+  hotkeyFellBack: false,
+  ocrAvailable: true,
+  storeRecovered: false,
+};
+
+const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+const lastUpdate = () => {
+  const updates = called('update_settings');
+  return updates[updates.length - 1]?.args.settings as SettingsModel | undefined;
+};
+
+beforeEach(() => {
+  calls = [];
+  settings = { ...base, ignoreApps: [...base.ignoreApps] };
+  updateError = null;
+  mockIPC(
+    (cmd, args) => {
+      if (cmd.startsWith('plugin:event')) return 0;
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      switch (cmd) {
+        case 'get_settings':
+          return settings;
+        case 'ui_info':
+          return ui;
+        case 'update_settings':
+          if (updateError) return Promise.reject(updateError);
+          settings = (args as { settings: SettingsModel }).settings;
+          return settings;
+        case 'pause_status':
+          return { paused: false, until: null };
+        case 'list_boards':
+          return [];
+        case 'clear_history':
+          return 3;
+        case 'plugin:app|version':
+          return '0.1.0';
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: Record<string, unknown> })
+    .__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+});
+
+const openSection = async (name: string) => {
+  await userEvent.click(await screen.findByRole('button', { name }));
+};
+
+test('settings toggling link fetch calls updateSettings', async () => {
+  render(<Settings />);
+  const toggle = await screen.findByRole('checkbox', { name: /Fetch link titles and icons/ });
+  expect(toggle).toBeChecked();
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, fetchLinkMeta: false }));
+  await vi.waitFor(() => expect(toggle).not.toBeChecked());
+});
+
+test('ignore list add/remove', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  const input = await screen.findByRole('textbox', { name: 'App to ignore' });
+  await userEvent.type(input, 'Slack');
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await vi.waitFor(() =>
+    expect(lastUpdate()?.ignoreApps).toEqual(['keepass.exe', '1password.exe', 'slack.exe']),
+  );
+  expect(await screen.findByText('slack.exe')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove keepass.exe' }));
+  await vi.waitFor(() => expect(lastUpdate()?.ignoreApps).toEqual(['1password.exe', 'slack.exe']));
+  await vi.waitFor(() => expect(screen.queryByText('keepass.exe')).not.toBeInTheDocument());
+});
+
+test('clear history requires confirmation', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  await userEvent.click(await screen.findByRole('button', { name: 'Clear history…' }));
+  let dialog = screen.getByRole('alertdialog');
+  expect(called('clear_history')).toHaveLength(0);
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(called('clear_history')).toHaveLength(0);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Clear history…' }));
+  dialog = screen.getByRole('alertdialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
+  await vi.waitFor(() => expect(called('clear_history')).toHaveLength(1));
+  expect(await screen.findByText(/Removed 3 items/)).toBeInTheDocument();
+});
+
+test('hotkey conflict error is shown', async () => {
+  updateError = 'Ctrl+Alt+K and the fallback Ctrl+Alt+V are both in use by other apps.';
+  render(<Settings />);
+  const button = await screen.findByRole('button', { name: /Change shortcut/ });
+  await userEvent.click(button);
+  fireEvent.keyDown(button, { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
+  await vi.waitFor(() => expect(lastUpdate()?.hotkey).toBe('Control+Alt+K'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('both in use by other apps');
+  expect(settings.hotkey).toBe('Super+Alt+V');
+});
+
+test('retention forever sends null', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  await userEvent.selectOptions(await screen.findByLabelText('Keep at most'), 'forever');
+  await vi.waitFor(() => expect(lastUpdate()?.maxItems).toBeNull());
+  expect(lastUpdate()?.maxAgeDays).toBe(30);
+
+  await userEvent.selectOptions(screen.getByLabelText('Keep items for'), 'forever');
+  await vi.waitFor(() => expect(lastUpdate()?.maxAgeDays).toBeNull());
+  expect(lastUpdate()?.maxItems).toBeNull();
+});

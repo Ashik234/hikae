@@ -12,6 +12,7 @@ pub mod popup;
 pub mod privacy;
 pub mod settings;
 pub mod store;
+pub mod tray;
 
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, RwLock};
@@ -71,6 +72,8 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
             let pause = app.state::<PauseState>();
             let now = now_ms();
             let snapshot = settings.0.read().unwrap().clone();
+            // A timed pause may have run out since the last check.
+            tray::sync_pause(&app);
             match ingest(&store, clip, &snapshot, pause.is_paused(now), now) {
                 Ok(IngestOutcome::Stored { id, is_new, kind }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
@@ -163,7 +166,31 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     spawn_ingest_thread(app.handle().clone(), store.clone(), rx);
     spawn_vacuum_thread(app.handle().clone(), store);
     popup::init(app.handle());
+    // The hotkey still opens the popup without a tray, so this is not fatal.
+    if let Err(e) = tray::build_tray(app.handle()) {
+        log::error!("creating the tray icon failed: {e}");
+    }
+    show_startup_windows(app.handle(), recovered);
     Ok(())
+}
+
+/// The first-run Welcome window, and the Settings window when there is something the
+/// user must know: the store was recreated, or no hotkey could be registered. Tauri's
+/// tray has no balloon notifications, so Settings › General shows these notices (and the
+/// tray tooltip names the active hotkey).
+fn show_startup_windows(app: &AppHandle, recovered: bool) {
+    let welcome_done = app.state::<SettingsState>().0.read().unwrap().welcome_done;
+    let hotkey = app.state::<popup::UiStatus>().hotkey.lock().unwrap().clone();
+    if hotkey.fell_back {
+        log::warn!("preferred hotkey unavailable; using the fallback");
+    }
+    if !welcome_done {
+        tray::open_welcome(app);
+    }
+    // The Welcome window shows the hotkey status itself.
+    if recovered || (hotkey.active.is_none() && welcome_done) {
+        tray::open_settings(app);
+    }
 }
 
 /// Crates whose debug logs name the hosts they connect to (reqwest "starting new
@@ -194,6 +221,7 @@ pub fn run() {
         }))
         .plugin(log_builder().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("img", |ctx, request, responder| {
             // The DB read (up to a 25 MB BLOB, behind the shared store mutex) must not run
             // on the UI thread.
@@ -231,6 +259,10 @@ pub fn run() {
             commands::update_settings,
             commands::clear_history,
             commands::set_pause,
+            commands::pause_status,
+            commands::acknowledge_welcome,
+            commands::open_settings,
+            commands::open_licenses,
             commands::paste_item,
             commands::hide_popup,
             commands::ui_info,

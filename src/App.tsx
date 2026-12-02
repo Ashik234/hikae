@@ -13,18 +13,19 @@ function applyTheme(theme: SettingsModel['theme']) {
   else root.setAttribute('data-theme', theme);
 }
 
-async function applyUiInfo() {
+async function applyUiInfo(label: string) {
   const info = await uiInfo();
   const root = document.documentElement;
   root.style.setProperty('--accent', info.accent);
-  root.setAttribute('data-backdrop', info.backdrop);
+  // Only the popup has a Mica/Acrylic backdrop; Settings and Welcome stay opaque.
+  if (label === 'popup') root.setAttribute('data-backdrop', info.backdrop);
 }
 
-function useAppearance() {
+function useAppearance(label: string) {
   useEffect(() => {
     let cancelled = false;
     const unlisteners: Array<() => void> = [];
-    void applyUiInfo().catch(console.error);
+    void applyUiInfo(label).catch(console.error);
     void getSettings().then((s) => applyTheme(s.theme)).catch(console.error);
     void onSettingsChanged((s) => applyTheme(s.theme)).then((un) =>
       cancelled ? un() : unlisteners.push(un),
@@ -33,7 +34,7 @@ function useAppearance() {
       cancelled = true;
       unlisteners.forEach((un) => un());
     };
-  }, []);
+  }, [label]);
 }
 
 function usePopupSync() {
@@ -71,8 +72,9 @@ function PopupWindow() {
 }
 
 export default function App() {
-  useAppearance();
-  switch (getCurrentWebviewWindow().label) {
+  const label = getCurrentWebviewWindow().label;
+  useAppearance(label);
+  switch (label) {
     case 'popup':
       return <PopupWindow />;
     case 'settings':
