@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { acknowledgeWelcome, getSettings, openSettings, uiInfo, updateSettings } from '../api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { acknowledgeWelcome, getSettings, onSettingsChanged, openSettings, uiInfo, updateSettings } from '../api';
 import { LINK_FETCH_EXPLANATION } from '../settings/General';
 import { formatHotkey } from '../settings/hotkey';
 import type { Settings, UiInfo } from '../types';
@@ -7,23 +7,74 @@ import '../styles/settings.css';
 
 /**
  * First-run window (spec section 6.12). Toggles save as they change, so closing the
- * window (which the backend treats as "Got it") keeps what it shows.
+ * window (which the backend treats as "Got it") keeps what it shows. Saves are merged
+ * over the latest settings (the Settings window may change them meanwhile) and run one
+ * at a time, in order.
  */
 export default function Welcome() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [ui, setUi] = useState<UiInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const current = useRef<Settings | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  useEffect(() => {
-    void getSettings().then(setSettings).catch(console.error);
-    void uiInfo().then(setUi).catch(console.error);
+  const accept = useCallback((s: Settings) => {
+    current.current = s;
+    setSettings(s);
   }, []);
 
-  const toggle = (patch: Partial<Settings>) => {
-    if (!settings) return;
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    void updateSettings(next).catch(console.error);
+  const refreshUi = useCallback(() => void uiInfo().then(setUi).catch(console.error), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void getSettings()
+      .then((s) => !cancelled && accept(s))
+      .catch(console.error);
+    refreshUi();
+    void onSettingsChanged((s) => {
+      accept(s);
+      refreshUi();
+    })
+      .then((un) => (cancelled ? un() : (unlisten = un)))
+      .catch(console.error);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [accept, refreshUi]);
+
+  /** Runs `job` after every earlier save has finished. */
+  const enqueue = (job: () => Promise<void>) => {
+    queue.current = queue.current.then(job);
+    return queue.current;
   };
+
+  const toggle = (patch: Partial<Settings>) => {
+    if (!current.current) return;
+    setSettings({ ...current.current, ...patch });
+    void enqueue(async () => {
+      if (!current.current) return;
+      try {
+        accept(await updateSettings({ ...current.current, ...patch }));
+        setError(null);
+      } catch (e) {
+        setError(String(e));
+        if (current.current) setSettings(current.current);
+      }
+    });
+  };
+
+  const acknowledge = () =>
+    void enqueue(async () => {
+      const s = current.current;
+      if (!s) return;
+      try {
+        await acknowledgeWelcome(s.fetchLinkMeta, s.autostart);
+      } catch (e) {
+        setError(String(e));
+      }
+    });
 
   return (
     <main className="welcome">
@@ -43,6 +94,11 @@ export default function Welcome() {
       {ui && !ui.hotkey && (
         <p className="settings-notice" role="status">
           No shortcut could be registered. Pick one in Settings.
+        </p>
+      )}
+      {error && (
+        <p className="settings-error" role="alert">
+          {error}
         </p>
       )}
 
@@ -75,14 +131,7 @@ export default function Welcome() {
       )}
 
       <div className="welcome-actions">
-        <button
-          type="button"
-          className="settings-button primary"
-          disabled={!settings}
-          onClick={() =>
-            settings && void acknowledgeWelcome(settings.fetchLinkMeta, settings.autostart).catch(console.error)
-          }
-        >
+        <button type="button" className="settings-button primary" disabled={!settings} onClick={acknowledge}>
           Got it
         </button>
       </div>

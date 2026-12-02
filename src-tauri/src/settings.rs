@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
 use crate::privacy;
 
@@ -57,6 +58,43 @@ impl Default for Settings {
 }
 
 pub struct SettingsState(pub RwLock<Settings>, pub PathBuf);
+
+/// A global shortcut must parse and use Ctrl, Alt or Win (Shift alone would swallow
+/// ordinary typing in every app); Tab and Escape are never the key.
+pub fn validate_hotkey(hotkey: &str) -> Result<(), String> {
+    let shortcut: Shortcut = hotkey.parse().map_err(|_| format!("“{hotkey}” is not a valid shortcut."))?;
+    if !shortcut.mods.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) {
+        return Err("A shortcut needs Ctrl, Alt or Win.".to_string());
+    }
+    if matches!(shortcut.key, Code::Tab | Code::Escape) {
+        return Err("Tab and Esc can't be used in a shortcut.".to_string());
+    }
+    Ok(())
+}
+
+/// Checks settings coming from a window before they are applied: a changed hotkey must
+/// be valid, limits must not be 0 (that would delete everything), and blank ignore-list
+/// entries are dropped. An unchanged hotkey is not re-checked, so a hand-edited file
+/// can't block other changes.
+pub fn sanitize(old: &Settings, mut new: Settings) -> Result<Settings, String> {
+    if new.hotkey != old.hotkey {
+        validate_hotkey(&new.hotkey)?;
+    }
+    if new.max_items == Some(0) {
+        return Err("Keep at least one item, or choose No limit.".to_string());
+    }
+    if new.max_age_days == Some(0) {
+        return Err("Keep items at least one day, or choose Forever.".to_string());
+    }
+    new.ignore_apps = new
+        .ignore_apps
+        .iter()
+        .map(|a| a.trim())
+        .filter(|a| !a.is_empty())
+        .map(str::to_string)
+        .collect();
+    Ok(new)
+}
 
 /// Loads settings. A missing file yields defaults (nothing is created); an
 /// unparseable file is renamed to `settings.json.invalid` and defaults returned.
@@ -158,6 +196,32 @@ mod tests {
         let path = dir.path().join("settings.json");
         assert_eq!(load(&path), Settings::default());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn hotkey_needs_ctrl_alt_or_win() {
+        for ok in ["Super+Alt+V", "Control+Alt+K", "Alt+Shift+1", "Control+F5"] {
+            assert_eq!(validate_hotkey(ok), Ok(()), "{ok}");
+        }
+        for bad in ["Shift+A", "Shift+Tab", "A", "Control+Tab", "Alt+Escape", "Control+Alt+Nope", ""] {
+            assert!(validate_hotkey(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sanitize_rejects_bad_values_and_trims_ignore_list() {
+        let old = Settings::default();
+        let new = Settings { ignore_apps: vec![" slack.exe ".into(), "".into(), "   ".into()], ..old.clone() };
+        assert_eq!(sanitize(&old, new).unwrap().ignore_apps, vec!["slack.exe".to_string()]);
+
+        assert!(sanitize(&old, Settings { hotkey: "Shift+Tab".into(), ..old.clone() }).is_err());
+        assert!(sanitize(&old, Settings { max_items: Some(0), ..old.clone() }).is_err());
+        assert!(sanitize(&old, Settings { max_age_days: Some(0), ..old.clone() }).is_err());
+        assert!(sanitize(&old, Settings { max_items: None, max_age_days: None, ..old.clone() }).is_ok());
+
+        // An unchanged (e.g. hand-edited) hotkey does not block other changes.
+        let legacy = Settings { hotkey: "Shift+A".into(), ..old.clone() };
+        assert!(sanitize(&legacy, Settings { autostart: false, ..legacy.clone() }).is_ok());
     }
 
     #[test]

@@ -168,6 +168,8 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     new.welcome_done = old.welcome_done;
     new.last_update_check = old.last_update_check;
     new.last_vacuum = old.last_vacuum;
+    // Rejects before any side effect, so nothing changes on error.
+    let new = settings::sanitize(&old, new)?;
     let fx = settings_effects(&old, &new);
 
     if fx.hotkey {

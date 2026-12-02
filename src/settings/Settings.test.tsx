@@ -135,6 +135,25 @@ test('hotkey conflict error is shown', async () => {
   expect(settings.hotkey).toBe('Super+Alt+V');
 });
 
+test('shift-only and Tab presses are never recorded as the shortcut', async () => {
+  render(<Settings />);
+  const button = await screen.findByRole('button', { name: /Change shortcut/ });
+  await userEvent.click(button);
+  fireEvent.keyDown(button, { key: 'A', code: 'KeyA', shiftKey: true });
+  fireEvent.keyDown(button, { key: 'k', code: 'KeyK' });
+  expect(button).toHaveTextContent(/Press a shortcut/);
+
+  // Shift+Tab leaves recording and lets focus move on.
+  const allowed = fireEvent.keyDown(button, { key: 'Tab', code: 'Tab', shiftKey: true });
+  expect(allowed).toBe(true);
+  expect(button).toHaveTextContent('Change shortcut');
+
+  await userEvent.click(button);
+  fireEvent.keyDown(button, { key: 'Escape', code: 'Escape' });
+  expect(button).toHaveTextContent('Change shortcut');
+  expect(called('update_settings')).toHaveLength(0);
+});
+
 test('retention forever sends null', async () => {
   render(<Settings />);
   await openSection('Privacy');

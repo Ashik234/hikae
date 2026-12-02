@@ -46,9 +46,15 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
 
   const onRecordKey = async (e: KeyboardEvent<HTMLButtonElement>) => {
     if (!recording) return;
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (plain && e.key === 'Tab') {
+      // Keyboard users leave the field with (Shift+)Tab: stop recording, let focus move.
+      setRecording(false);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    if (plain && e.key === 'Escape') {
       setRecording(false);
       return;
     }
@@ -92,7 +98,7 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           onKeyDown={(e) => void onRecordKey(e)}
           onBlur={() => setRecording(false)}
         >
-          {recording ? 'Press a shortcut… (Esc cancels)' : 'Change shortcut'}
+          {recording ? 'Press a shortcut with Ctrl, Alt or Win… (Esc cancels)' : 'Change shortcut'}
         </button>
       </div>
 

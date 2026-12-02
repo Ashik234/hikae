@@ -16,19 +16,23 @@ interface KeyLike {
   metaKey: boolean;
 }
 
+/** Keys that move focus or cancel; never the main key of a shortcut. */
+const RESERVED_CODES = new Set(['Tab', 'Escape']);
+
 /**
- * The global-shortcut accelerator for a key press (e.g. `Control+Alt+K`), or null while
- * only modifiers are held or when no modifier is held.
+ * The global-shortcut accelerator for a key press (e.g. `Control+Alt+K`), or null when it
+ * can't be a global shortcut: only modifiers held, no Ctrl/Alt/Win (Shift alone would
+ * swallow ordinary typing in every app), or Tab/Escape as the key.
  */
 export function hotkeyFromEvent(e: KeyLike): string | null {
-  if (!e.code || MODIFIER_CODES.test(e.code)) return null;
+  if (!e.code || MODIFIER_CODES.test(e.code) || RESERVED_CODES.has(e.code)) return null;
+  if (!e.ctrlKey && !e.altKey && !e.metaKey) return null;
   const mods = [
     e.ctrlKey && 'Control',
     e.altKey && 'Alt',
     e.shiftKey && 'Shift',
     e.metaKey && 'Super',
   ].filter(Boolean) as string[];
-  if (mods.length === 0) return null;
   const key = e.code.replace(/^Key([A-Z])$/, '$1').replace(/^Digit(\d)$/, '$1');
   return [...mods, key].join('+');
 }

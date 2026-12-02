@@ -1,11 +1,13 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import type { Settings } from '../types';
 import Welcome from './Welcome';
 
 type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
+let updateError: string | null;
 
 const settings: Settings = {
   hotkey: 'Super+Alt+V',
@@ -22,6 +24,7 @@ const settings: Settings = {
 
 beforeEach(() => {
   calls = [];
+  updateError = null;
   mockIPC(
     (cmd, args) => {
       if (cmd.startsWith('plugin:event')) return 0;
@@ -39,6 +42,7 @@ beforeEach(() => {
             storeRecovered: false,
           };
         case 'update_settings':
+          if (updateError) return Promise.reject(updateError);
           return (args as { settings: Settings }).settings;
         default:
           return null;
@@ -53,6 +57,28 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   clearMocks();
+});
+
+test('welcome toggles merge over settings changed elsewhere', async () => {
+  render(<Welcome />);
+  const autostart = await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ });
+  // Settings window records a new shortcut meanwhile.
+  await act(() => emit('settings-changed', { ...settings, hotkey: 'Control+Alt+K' }));
+  await userEvent.click(autostart);
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.cmd === 'update_settings').map((c) => c.args.settings)).toEqual([
+      { ...settings, hotkey: 'Control+Alt+K', autostart: false },
+    ]),
+  );
+  // The hotkey line is refreshed too.
+  await vi.waitFor(() => expect(calls.filter((c) => c.cmd === 'ui_info')).toHaveLength(2));
+});
+
+test('welcome shows a save error', async () => {
+  updateError = 'disk full';
+  render(<Welcome />);
+  await userEvent.click(await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
 });
 
 test('welcome got it acknowledges with toggles', async () => {
