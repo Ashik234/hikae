@@ -15,6 +15,7 @@ pub mod store;
 pub mod tray;
 pub mod updater;
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -124,9 +125,53 @@ fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
     });
 }
 
-fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let settings_path = app.path().data_dir()?.join("Hikae").join("settings.json");
-    let db_dir = app.path().local_data_dir()?.join("Hikae");
+/// Moves the whole profile into one directory, for testing and measurements without
+/// touching the real one: settings.json, hikae.db and db.key, plus the log file and the
+/// WebView2 data folder. Read once, at start-up. Not redirected: the global hotkey, the
+/// single-instance lock and the autostart entry (`HKCU\...\Run\Hikae`).
+pub const PROFILE_DIR_ENV: &str = "HIKAE_PROFILE_DIR";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfilePaths {
+    pub settings_file: PathBuf,
+    /// Holds hikae.db and db.key.
+    pub db_dir: PathBuf,
+    /// `None` = the log plugin's default folder.
+    pub log_dir: Option<PathBuf>,
+    /// `None` = Tauri's default WebView2 data folder.
+    pub webview_dir: Option<PathBuf>,
+}
+
+/// Settings in `%APPDATA%\Hikae`, database and key in `%LOCALAPPDATA%\Hikae`, unless
+/// `override_dir` (from [`PROFILE_DIR_ENV`]) holds everything.
+pub fn profile_paths(override_dir: Option<&Path>, data_dir: &Path, local_data_dir: &Path) -> ProfilePaths {
+    match override_dir {
+        Some(dir) => ProfilePaths {
+            settings_file: dir.join("settings.json"),
+            db_dir: dir.to_path_buf(),
+            log_dir: Some(dir.join("logs")),
+            webview_dir: Some(dir.join("EBWebView")),
+        },
+        None => ProfilePaths {
+            settings_file: data_dir.join("Hikae").join("settings.json"),
+            db_dir: local_data_dir.join("Hikae"),
+            log_dir: None,
+            webview_dir: None,
+        },
+    }
+}
+
+fn profile_override() -> Option<PathBuf> {
+    std::env::var_os(PROFILE_DIR_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
+    let paths = profile_paths(profile_dir, &app.path().data_dir()?, &app.path().local_data_dir()?);
+    if profile_dir.is_some() {
+        log::info!("using the profile override from {PROFILE_DIR_ENV}");
+    }
+    let settings_path = paths.settings_file;
+    let db_dir = paths.db_dir;
     std::fs::create_dir_all(&db_dir)?;
     if let Some(parent) = settings_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -208,21 +253,40 @@ fn log_levels() -> (log::LevelFilter, Vec<(&'static str, log::LevelFilter)>) {
     (global, HOST_LOGGING_CRATES.iter().map(|c| (*c, log::LevelFilter::Warn)).collect())
 }
 
-fn log_builder() -> tauri_plugin_log::Builder {
+fn log_builder(log_dir: Option<PathBuf>) -> tauri_plugin_log::Builder {
+    use tauri_plugin_log::{Target, TargetKind};
     let (global, per_crate) = log_levels();
+    let builder = match log_dir {
+        Some(path) => tauri_plugin_log::Builder::new()
+            .clear_targets()
+            .targets([Target::new(TargetKind::Stdout), Target::new(TargetKind::Folder { path, file_name: None })]),
+        None => tauri_plugin_log::Builder::new(),
+    };
     per_crate
         .into_iter()
-        .fold(tauri_plugin_log::Builder::new().level(global), |b, (krate, level)| b.level_for(krate, level))
+        .fold(builder.level(global), |b, (krate, level)| b.level_for(krate, level))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let profile_dir = profile_override();
+    // Only the override's folders matter here; the default ones need the app's paths.
+    let override_paths = profile_dir.as_deref().map(|d| profile_paths(Some(d), d, d));
+    if let Some(dir) = override_paths.as_ref().and_then(|p| p.webview_dir.as_ref())
+        && std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none()
+    {
+        // WebView2 reads this variable in preference to the folder Tauri passes, so a test
+        // profile never shares a browser process or cache with the real one.
+        // SAFETY: called first thing at start-up, before any other thread exists.
+        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir) };
+    }
+    let log_dir = override_paths.and_then(|p| p.log_dir);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             log::info!("second instance launched");
             popup::show(app);
         }))
-        .plugin(log_builder().build())
+        .plugin(log_builder(log_dir).build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -246,7 +310,7 @@ pub fn run() {
                 );
             });
         })
-        .setup(setup)
+        .setup(move |app| setup(app, profile_dir.as_deref()))
         .invoke_handler(tauri::generate_handler![
             commands::search_items,
             commands::frequent_items,
@@ -283,10 +347,30 @@ pub fn run() {
 mod tests {
     use log::LevelFilter;
 
-    use super::log_levels;
+    use std::path::{Path, PathBuf};
+
+    use super::{log_levels, profile_paths};
 
     #[test]
     fn crate_builds() {}
+
+    #[test]
+    fn profile_defaults_to_appdata_and_localappdata() {
+        let p = profile_paths(None, Path::new("C:/roam"), Path::new("C:/local"));
+        assert_eq!(p.settings_file, PathBuf::from("C:/roam/Hikae/settings.json"));
+        assert_eq!(p.db_dir, PathBuf::from("C:/local/Hikae"));
+        assert_eq!(p.log_dir, None);
+        assert_eq!(p.webview_dir, None);
+    }
+
+    #[test]
+    fn profile_override_holds_settings_db_and_key() {
+        let p = profile_paths(Some(Path::new("D:/t/prof")), Path::new("C:/roam"), Path::new("C:/local"));
+        assert_eq!(p.settings_file, PathBuf::from("D:/t/prof/settings.json"));
+        assert_eq!(p.db_dir, PathBuf::from("D:/t/prof"));
+        assert_eq!(p.log_dir, Some(PathBuf::from("D:/t/prof/logs")));
+        assert_eq!(p.webview_dir, Some(PathBuf::from("D:/t/prof/EBWebView")));
+    }
 
     #[test]
     fn network_crates_never_log_below_warn() {
