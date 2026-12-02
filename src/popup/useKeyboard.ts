@@ -52,6 +52,8 @@ function onEscape() {
 }
 
 export function handleKeyDown(e: KeyboardEvent) {
+  // IME composition owns Enter/Space/arrows/Esc; leave them alone.
+  if (e.isComposing || e.keyCode === 229) return;
   const s = usePopupStore.getState();
   const current = s.items[s.selected];
   // Typing a query in the search box: Space and Delete belong to the text field.

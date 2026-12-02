@@ -243,6 +243,17 @@ test('preview swatch uses item.color, never preview text', async () => {
   expect(swatch.style.background).toMatch(/#3b82f6|rgb\(59, 130, 246\)/);
 });
 
+test.each(['Enter', ' ', 'Escape', 'ArrowDown'])('ignores %j during IME composition', async (key) => {
+  await renderPopup();
+  const ev = new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true });
+  screen.getByLabelText('Search').dispatchEvent(ev);
+  expect(ev.defaultPrevented).toBe(false);
+  expect(called('paste_item')).toHaveLength(0);
+  expect(called('hide_popup')).toHaveLength(0);
+  expect(usePopupStore.getState().previewOpen).toBe(false);
+  expect(usePopupStore.getState().selected).toBe(0);
+});
+
 test('numberHints with scrollTop > 0 skips scrolled-off rows', () => {
   const row = (index: number): VirtualItem =>
     ({ index, start: 4 + index * 52, size: 52, end: 4 + (index + 1) * 52, key: index, lane: 0 }) as VirtualItem;
