@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { relativeTime } from '../lib/time';
 import type { ItemKind, ItemSummary } from '../types';
 import CodeCard from './cards/CodeCard';
+import { pasteGuarded } from './useKeyboard';
 import ColorCard from './cards/ColorCard';
 import ImageCard from './cards/ImageCard';
 import LinkCard from './cards/LinkCard';
@@ -39,6 +40,7 @@ function ItemRow({ item, index, hint, selected, top, onSelect }: ItemRowProps) {
       aria-selected={selected}
       className={`row kind-${item.kind}`}
       style={{ transform: `translateY(${top}px)` }}
+      onDoubleClick={() => void pasteGuarded(item.id, false)}
       // Keep focus in the search box; selection only.
       onMouseDown={(e) => {
         e.preventDefault();

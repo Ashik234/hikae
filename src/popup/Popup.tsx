@@ -3,7 +3,9 @@ import { onPopupShown } from '../api';
 import { usePopupStore } from '../store';
 import type { ItemSummary } from '../types';
 import ItemList from './ItemList';
+import Preview from './Preview';
 import SearchBar from './SearchBar';
+import { useKeyboard } from './useKeyboard';
 import '../styles/popup.css';
 
 const chipLabel = (item: ItemSummary) =>
@@ -76,6 +78,7 @@ function playOpening(el: HTMLElement | null) {
 export default function Popup() {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  useKeyboard();
   const searching = usePopupStore((s) => s.query !== '');
 
   useEffect(() => {
@@ -106,6 +109,7 @@ export default function Popup() {
       )}
       <ItemList />
       <Footer />
+      <Preview />
     </div>
   );
 }

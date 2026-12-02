@@ -1,0 +1,259 @@
+import type { VirtualItem } from '@tanstack/react-virtual';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { usePopupStore } from '../store';
+import { fakeLayout, makeItem } from '../test-utils';
+import type { ItemDetail, ItemSummary } from '../types';
+import { numberHints } from './ItemList';
+import Popup from './Popup';
+
+type Call = { cmd: string; args: Record<string, unknown> };
+let calls: Call[];
+let items: ItemSummary[];
+let details: Record<number, ItemDetail>;
+let pasteResult: () => Promise<string> | string;
+let restoreLayout: () => void;
+
+const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+beforeEach(() => {
+  restoreLayout = fakeLayout();
+  calls = [];
+  items = Array.from({ length: 12 }, (_, i) => makeItem(i + 1));
+  details = {};
+  pasteResult = () => 'pasted';
+  usePopupStore.getState().reset();
+  usePopupStore.setState({ items: [], frequent: [], boards: [] });
+  mockIPC(
+    (cmd, args) => {
+      if (cmd.startsWith('plugin:event')) return 0;
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      switch (cmd) {
+        case 'search_items':
+          return items;
+        case 'frequent_items':
+          return [];
+        case 'list_boards':
+          return [{ id: 9, name: 'Pinned', position: 0, isSystem: true, itemCount: 0 }];
+        case 'paste_item':
+          return pasteResult();
+        case 'item_detail':
+          return details[(args as { id: number }).id] ?? null;
+        case 'delete_item':
+          items = items.filter((i) => i.id !== (args as { id: number }).id);
+          return null;
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: Record<string, unknown> })
+    .__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+  restoreLayout();
+});
+
+const renderPopup = async () => {
+  render(<Popup />);
+  await usePopupStore.getState().refresh();
+  await screen.findAllByRole('option');
+};
+
+test('enter pastes selected', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  expect(called('paste_item')).toEqual([{ cmd: 'paste_item', args: { id: 2, plain: false } }]);
+});
+
+test('shift+enter pastes plain', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  expect(called('paste_item')[0].args).toEqual({ id: 1, plain: true });
+});
+
+test('ctrl+3 pastes third row', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Control>}3{/Control}');
+  expect(called('paste_item')[0].args).toEqual({ id: 3, plain: false });
+});
+
+test('paste in flight ignores further paste keys', async () => {
+  let release!: (v: string) => void;
+  pasteResult = () => new Promise((r) => (release = r));
+  await renderPopup();
+  await userEvent.keyboard('{Enter}{Enter}{Control>}2{/Control}');
+  expect(called('paste_item')).toHaveLength(1);
+  pasteResult = () => 'pasted';
+  release('pasted');
+  await vi.waitFor(async () => {
+    await userEvent.keyboard('{Enter}');
+    expect(called('paste_item').length).toBeGreaterThan(1);
+  });
+});
+
+test('paste rejection keeps popup open without hiding', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  pasteResult = () => Promise.reject('no window');
+  await renderPopup();
+  await userEvent.keyboard('{Enter}');
+  await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+  expect(called('hide_popup')).toHaveLength(0);
+  warn.mockRestore();
+});
+
+test('esc order: preview then query then hide', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'ab');
+  usePopupStore.setState({ previewOpen: true });
+
+  await userEvent.keyboard('{Escape}');
+  expect(usePopupStore.getState().previewOpen).toBe(false);
+  expect(usePopupStore.getState().query).toBe('ab');
+
+  await userEvent.keyboard('{Escape}');
+  expect(usePopupStore.getState().query).toBe('');
+  expect(called('hide_popup')).toHaveLength(0);
+
+  await userEvent.keyboard('{Escape}');
+  await vi.waitFor(() => expect(called('hide_popup')).toHaveLength(1));
+});
+
+test('esc closes picker and menu before clearing query', async () => {
+  await renderPopup();
+  usePopupStore.setState({ pickerOpen: true, menu: { id: 1, x: 0, y: 0 }, query: 'q' });
+  await userEvent.keyboard('{Escape}');
+  expect(usePopupStore.getState().pickerOpen).toBe(false);
+  expect(usePopupStore.getState().menu).not.toBeNull();
+  await userEvent.keyboard('{Escape}');
+  expect(usePopupStore.getState().menu).toBeNull();
+  expect(usePopupStore.getState().query).toBe('q');
+});
+
+test('space types into non-empty search', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'a b');
+  expect(screen.getByLabelText('Search')).toHaveValue('a b');
+  expect(usePopupStore.getState().previewOpen).toBe(false);
+});
+
+test('space opens preview when query empty', async () => {
+  await renderPopup();
+  screen.getByLabelText('Search').focus();
+  await userEvent.keyboard(' ');
+  expect(usePopupStore.getState().previewOpen).toBe(true);
+  expect(screen.getByRole('dialog', { name: 'Preview' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Search')).toHaveValue('');
+});
+
+test('space toggles preview when list (not search) is focused with a query', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'x');
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard(' ');
+  expect(usePopupStore.getState().previewOpen).toBe(true);
+});
+
+test('delete removes selected and refreshes', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Delete}');
+  expect(called('delete_item')[0].args).toEqual({ id: 1 });
+  await vi.waitFor(() => expect(usePopupStore.getState().items).toHaveLength(11));
+  expect(usePopupStore.getState().items[0].id).toBe(2);
+});
+
+test('delete is left to the search box while a query is typed', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'ab{Delete}');
+  expect(called('delete_item')).toHaveLength(0);
+});
+
+test('ctrl+p adds to pinned', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Control>}p{/Control}');
+  await vi.waitFor(() => expect(called('add_to_board')).toHaveLength(1));
+  expect(called('add_to_board')[0].args).toEqual({ itemId: 1, boardId: 9 });
+});
+
+test('ctrl+b opens picker', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Control>}b{/Control}');
+  expect(usePopupStore.getState().pickerOpen).toBe(true);
+});
+
+test('tab cycles zones', async () => {
+  await renderPopup();
+  await userEvent.keyboard('{Tab}');
+  expect(usePopupStore.getState().zone).toBe('shelf');
+  await userEvent.keyboard('{Tab}{Tab}');
+  expect(usePopupStore.getState().zone).toBe('list');
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(usePopupStore.getState().zone).toBe('boards');
+});
+
+test('double click pastes row', async () => {
+  await renderPopup();
+  await userEvent.dblClick(screen.getAllByRole('option')[4]);
+  expect(called('paste_item')[0].args).toEqual({ id: 5, plain: false });
+});
+
+const openPreview = async () => {
+  await renderPopup();
+  await userEvent.keyboard(' ');
+};
+
+test('preview pretty-prints json', async () => {
+  items = [makeItem(1, { kind: 'json', preview: '{"a":1}' })];
+  details[1] = { summary: items[0], text: '{"a":1,"b":[2]}', ocrText: null, ocrStatus: null };
+  await openPreview();
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  await vi.waitFor(() => expect(dialog.textContent).toContain('"b"'));
+  expect(dialog.textContent).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
+});
+
+test('preview renders script text escaped', async () => {
+  const evil = '<script>alert(1)</script>\nfunction f() { return 1; }';
+  items = [makeItem(1, { kind: 'code', preview: evil })];
+  details[1] = { summary: items[0], text: evil, ocrText: null, ocrStatus: null };
+  await openPreview();
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  await vi.waitFor(() => expect(dialog.textContent).toContain('<script>alert(1)</script>'));
+  expect(dialog.querySelector('script')).toBeNull();
+});
+
+test('preview image shows full image and copies OCR text', async () => {
+  items = [makeItem(1, { kind: 'image' })];
+  details[1] = { summary: items[0], text: null, ocrText: 'hello ocr', ocrStatus: 'done' };
+  await openPreview();
+  const dialog = screen.getByRole('dialog', { name: 'Preview' });
+  expect(dialog.querySelector('img')).toHaveAttribute('src', 'http://img.localhost/full/1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Copy text' }));
+  expect(called('copy_ocr_text')[0].args).toEqual({ id: 1 });
+});
+
+test('preview swatch uses item.color, never preview text', async () => {
+  items = [makeItem(1, { kind: 'color', preview: 'url(http://evil)', color: '#3b82f6' })];
+  await openPreview();
+  const swatch = document.querySelector('.preview-swatch') as HTMLElement;
+  expect(swatch.style.background).toMatch(/#3b82f6|rgb\(59, 130, 246\)/);
+});
+
+test('numberHints with scrollTop > 0 skips scrolled-off rows', () => {
+  const row = (index: number): VirtualItem =>
+    ({ index, start: 4 + index * 52, size: 52, end: 4 + (index + 1) * 52, key: index, lane: 0 }) as VirtualItem;
+  const rows = Array.from({ length: 16 }, (_, i) => row(i));
+  // scrollTop 110: row 2 starts at 108 (>= 109? no) -> first fully-top-visible row is 3 (start 160).
+  const hints = numberHints(rows, 110, 300);
+  expect(hints.get(0)).toBeUndefined();
+  expect(hints.get(2)).toBeUndefined();
+  expect(hints.get(3)).toBe(1);
+  expect(hints.get(4)).toBe(2);
+  // viewport 300: rows whose midpoint (start + 26) <= 410 -> index <= 7
+  expect(hints.get(7)).toBe(5);
+  expect(hints.get(8)).toBeUndefined();
+});

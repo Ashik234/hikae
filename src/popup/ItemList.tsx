@@ -32,6 +32,15 @@ export function numberHints(
   return hints;
 }
 
+/** Hint map of the most recent committed render; Ctrl+N reads this, never recomputes. */
+let renderedHints = new Map<number, number>();
+
+/** Row index showing hint `n` right now, or undefined. */
+export function renderedIndexForHint(n: number): number | undefined {
+  for (const [index, hint] of renderedHints) if (hint === n) return index;
+  return undefined;
+}
+
 export default function ItemList() {
   const items = usePopupStore((s) => s.items);
   const selected = usePopupStore((s) => s.selected);
@@ -39,11 +48,13 @@ export default function ItemList() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [rowH] = useState(readRowHeight);
 
+  const getItemKey = useCallback((i: number) => items[i].id, [items]);
+
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowH,
-    getItemKey: (i) => items[i].id,
+    getItemKey,
     paddingStart: LIST_PAD,
     paddingEnd: LIST_PAD,
     scrollPaddingStart: LIST_PAD,
@@ -54,6 +65,18 @@ export default function ItemList() {
   useEffect(() => {
     if (items.length > 0) virtualizer.scrollToIndex(selected, { align: 'auto' });
   }, [selected, items, virtualizer]);
+
+  const rows = virtualizer.getVirtualItems();
+  const hints =
+    items.length === 0
+      ? new Map<number, number>()
+      : numberHints(rows, virtualizer.scrollOffset ?? 0, virtualizer.scrollRect?.height ?? 0);
+
+  // Publish after commit so Ctrl+N matches what is on screen.
+  useEffect(() => {
+    renderedHints = hints;
+  });
+  useEffect(() => () => void (renderedHints = new Map()), []);
 
   const onSelect = useCallback((index: number) => usePopupStore.setState({ selected: index }), []);
 
@@ -68,9 +91,6 @@ export default function ItemList() {
       </div>
     );
   }
-
-  const rows = virtualizer.getVirtualItems();
-  const hints = numberHints(rows, virtualizer.scrollOffset ?? 0, virtualizer.scrollRect?.height ?? 0);
 
   return (
     <div className="list" ref={scrollRef}>
