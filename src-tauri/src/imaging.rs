@@ -7,14 +7,14 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 
-/// Decoded-size limit: 256 MiB of RGBA. An image must stay below it (an 8K screenshot
-/// is ~133 MB; 8192x8192 is exactly the limit and is rejected).
+/// Decoded-size limit: 256 MiB of RGBA, inclusive. Only an image that would exceed it is
+/// rejected (an 8K screenshot is ~133 MB; 8192x8192 is exactly the limit and is allowed).
 pub const MAX_DECODED_RGBA_BYTES: usize = 256 * 1024 * 1024;
 
 /// Decoder allocation cap: the RGBA output plus room for the decoder's own buffers.
 const MAX_DECODE_ALLOC: u64 = MAX_DECODED_RGBA_BYTES as u64 + 32 * 1024 * 1024;
 
-/// True if a `w`×`h` image stays below [`MAX_DECODED_RGBA_BYTES`] as RGBA. Zero-sized
+/// True if a `w`×`h` image fits in [`MAX_DECODED_RGBA_BYTES`] (inclusive) as RGBA. Zero-sized
 /// images are rejected. Computed from the dimensions alone, so it can run before any
 /// allocation.
 pub fn rgba_size_ok(w: u32, h: u32) -> bool {
@@ -23,7 +23,7 @@ pub fn rgba_size_ok(w: u32, h: u32) -> bool {
         && (w as usize)
             .checked_mul(h as usize)
             .and_then(|n| n.checked_mul(4))
-            .is_some_and(|n| n < MAX_DECODED_RGBA_BYTES)
+            .is_some_and(|n| n <= MAX_DECODED_RGBA_BYTES)
 }
 
 fn limits() -> Limits {
@@ -113,7 +113,8 @@ mod tests {
     fn size_guard_uses_dimensions_only() {
         assert!(rgba_size_ok(7680, 4320), "8K fits");
         assert!(rgba_size_ok(3840, 2160), "4K fits");
-        assert!(!rgba_size_ok(8192, 8192), "256 MiB of RGBA is rejected");
+        assert!(rgba_size_ok(8192, 8192), "exactly 256 MiB of RGBA is allowed");
+        assert!(!rgba_size_ok(8193, 8192), "one column over 256 MiB is rejected");
         assert!(!rgba_size_ok(20_000, 20_000));
         assert!(!rgba_size_ok(u32::MAX, u32::MAX), "no overflow");
         assert!(!rgba_size_ok(0, 10));
