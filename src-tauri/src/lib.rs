@@ -137,7 +137,7 @@ fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
         let s = app.state::<SettingsState>();
         let mut g = s.0.write().unwrap();
         g.last_vacuum = Some(now_ms());
-        if let Err(e) = settings::save(&s.1, &g) {
+        if let Err(e) = s.persist(&g) {
             log::warn!("saving settings failed: {e}");
         }
     });
@@ -183,6 +183,15 @@ fn profile_override() -> Option<PathBuf> {
     std::env::var_os(PROFILE_DIR_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+/// Native error dialog for failures before any window exists.
+fn show_fatal_message(text: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows::core::HSTRING;
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Hikae"), MB_OK | MB_ICONERROR);
+    }
+}
+
 fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
     let paths = profile_paths(profile_dir, &app.path().data_dir()?, &app.path().local_data_dir()?);
     if profile_dir.is_some() {
@@ -194,8 +203,16 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     if let Some(parent) = settings_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let loaded = settings::load(&settings_path);
-    let (store, recovered) = open_or_recover(&db_dir, now_ms())?;
+    let settings::LoadedSettings { settings: loaded, can_save } = settings::load(&settings_path);
+    let (store, recovered) = match open_or_recover(&db_dir, now_ms()) {
+        Ok(v) => v,
+        Err(store::StoreError::NewerSchema { found, supported }) => {
+            log::error!("database schema v{found} is newer than the supported v{supported}");
+            show_fatal_message("This history was created by a newer version of Hikae. Update Hikae to open it.");
+            std::process::exit(1);
+        }
+        Err(e) => return Err(e.into()),
+    };
     if recovered {
         log::warn!("database was unreadable and has been recreated");
     }
@@ -209,7 +226,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
         link_rx: Mutex::new(Some(link_rx)),
     });
     app.manage(RecoveredFlag(recovered));
-    app.manage(SettingsState(RwLock::new(loaded), settings_path));
+    app.manage(SettingsState(RwLock::new(loaded), settings_path, can_save));
     app.manage(PauseState(Mutex::new(None)));
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());

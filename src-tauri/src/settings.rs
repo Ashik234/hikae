@@ -57,7 +57,19 @@ impl Default for Settings {
     }
 }
 
-pub struct SettingsState(pub RwLock<Settings>, pub PathBuf);
+/// Current settings, the settings file path, and whether saving is allowed
+/// (false when the existing file could not be read; see [`load`]).
+pub struct SettingsState(pub RwLock<Settings>, pub PathBuf, pub bool);
+
+impl SettingsState {
+    /// Saves unless the existing file was unreadable at start-up.
+    pub fn persist(&self, s: &Settings) -> std::io::Result<()> {
+        if !self.2 {
+            return Ok(());
+        }
+        save(&self.1, s)
+    }
+}
 
 /// A global shortcut must parse and use Ctrl, Alt or Win (Shift alone would swallow
 /// ordinary typing in every app); Tab and Escape are never the key.
@@ -96,18 +108,37 @@ pub fn sanitize(old: &Settings, mut new: Settings) -> Result<Settings, String> {
     Ok(new)
 }
 
-/// Loads settings. A missing file yields defaults (nothing is created); an
-/// unparseable file is renamed to `settings.json.invalid` and defaults returned.
-pub fn load(path: &Path) -> Settings {
-    let Ok(bytes) = fs::read(path) else {
-        return Settings::default();
+pub struct LoadedSettings {
+    pub settings: Settings,
+    /// False when the file exists but could not be read: it must not be overwritten.
+    pub can_save: bool,
+}
+
+/// Loads settings. A missing file yields defaults (nothing is created). An unparseable
+/// file is renamed to `settings.json.bad` and defaults returned. Any other read error
+/// (e.g. a transient lock) yields defaults with `can_save = false`, leaving the file alone.
+pub fn load(path: &Path) -> LoadedSettings {
+    let defaults = |can_save| LoadedSettings { settings: Settings::default(), can_save };
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return defaults(true),
+        Err(e) => {
+            log::warn!("reading settings failed ({e}); using defaults and not saving");
+            return defaults(false);
+        }
     };
-    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-        let invalid = sibling_with_suffix(path, ".invalid");
-        let _ = fs::remove_file(&invalid);
-        let _ = fs::rename(path, &invalid);
-        Settings::default()
-    })
+    match serde_json::from_slice(&bytes) {
+        Ok(settings) => LoadedSettings { settings, can_save: true },
+        Err(_) => {
+            let bad = sibling_with_suffix(path, ".bad");
+            let _ = fs::remove_file(&bad);
+            if let Err(e) = fs::rename(path, &bad) {
+                log::warn!("setting aside the invalid settings file failed: {e}");
+                return defaults(false);
+            }
+            defaults(true)
+        }
+    }
 }
 
 /// Atomically writes settings: temp file, flush + fsync, rename over target.
@@ -168,7 +199,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s).unwrap();
-        assert_eq!(load(&path), s);
+        assert_eq!(load(&path).settings, s);
         assert!(!dir.path().join("sub").join("settings.json.tmp").exists());
         let raw = fs::read_to_string(&path).unwrap();
         assert!(raw.contains("\"maxItems\"") && raw.contains("\"dark\""));
@@ -179,7 +210,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         fs::write(&path, r#"{"hotkey":"Alt+V"}"#).unwrap();
-        let s = load(&path);
+        let s = load(&path).settings;
         assert_eq!(s.hotkey, "Alt+V");
         assert_eq!(
             s,
@@ -194,7 +225,7 @@ mod tests {
     fn missing_file_returns_defaults_without_creating() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        assert_eq!(load(&path), Settings::default());
+        assert_eq!(load(&path).settings, Settings::default());
         assert!(!path.exists());
     }
 
@@ -225,14 +256,48 @@ mod tests {
     }
 
     #[test]
-    fn invalid_json_falls_back_and_renames() {
+    fn missing_file_gives_defaults_and_can_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = load(&dir.path().join("settings.json"));
+        assert_eq!(l.settings, Settings::default());
+        assert!(l.can_save);
+    }
+
+    #[test]
+    fn unreadable_file_keeps_file_and_cannot_save() {
+        use std::os::windows::fs::OpenOptionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let invalid = dir.path().join("settings.json.invalid");
-        fs::write(&invalid, "older").unwrap();
+        fs::write(&path, r#"{"hotkey":"Alt+V"}"#).unwrap();
+        let lock = fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
+        let l = load(&path);
+        assert!(!l.can_save);
+        assert_eq!(l.settings, Settings::default());
+        drop(lock);
+        assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"hotkey":"Alt+V"}"#);
+        assert!(!dir.path().join("settings.json.bad").exists());
+    }
+
+    #[test]
+    fn corrupt_json_is_renamed_to_bad_and_defaults_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let bad = dir.path().join("settings.json.bad");
+        fs::write(&bad, "older").unwrap();
         fs::write(&path, "{not json").unwrap();
-        assert_eq!(load(&path), Settings::default());
+        let l = load(&path);
+        assert_eq!(l.settings, Settings::default());
+        assert!(l.can_save);
         assert!(!path.exists());
-        assert_eq!(fs::read_to_string(&invalid).unwrap(), "{not json");
+        assert_eq!(fs::read_to_string(&bad).unwrap(), "{not json");
+    }
+
+    #[test]
+    fn persist_is_skipped_when_saving_is_disallowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let st = SettingsState(RwLock::new(Settings::default()), path.clone(), false);
+        st.persist(&Settings::default()).unwrap();
+        assert!(!path.exists());
     }
 }

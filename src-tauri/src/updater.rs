@@ -7,7 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::settings::{self, SettingsState};
+use crate::settings::SettingsState;
 use crate::tray;
 
 /// Placeholder in `tauri.conf.json` until the owner generates the signing key (see
@@ -132,7 +132,7 @@ fn stamp_check(app: &AppHandle) {
     let s = app.state::<SettingsState>();
     let mut g = s.0.write().unwrap();
     g.last_update_check = Some(crate::now_ms());
-    if let Err(e) = settings::save(&s.1, &g) {
+    if let Err(e) = s.persist(&g) {
         log::warn!("saving settings failed: {e}");
     }
 }

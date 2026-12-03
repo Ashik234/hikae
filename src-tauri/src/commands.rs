@@ -190,7 +190,7 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     }
     {
         let mut g = state.0.write().map_err(|e| e.to_string())?;
-        settings::save(&state.1, &new).map_err(|e| e.to_string())?;
+        state.persist(&new).map_err(|e| e.to_string())?;
         *g = new.clone();
     }
     if fx.prune {
@@ -233,7 +233,7 @@ pub fn acknowledge(app: &AppHandle, fetch_link_meta: bool, autostart: bool) {
         g.welcome_done = true;
         g.fetch_link_meta = fetch_link_meta;
         g.autostart = autostart;
-        if let Err(e) = settings::save(&state.1, &g) {
+        if let Err(e) = state.persist(&g) {
             log::warn!("saving settings failed: {e}");
         }
         g.clone()
