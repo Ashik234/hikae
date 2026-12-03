@@ -1,0 +1,82 @@
+# Builds the signed NSIS installer and publishes the GitHub Release (with latest.json for
+# the in-app updater) when a version tag is pushed. See docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    env:
+      # Vendored OpenSSL (SQLCipher) must be configured with Strawberry Perl, never Git's
+      # msys perl.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signing key and versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw
+          if ($conf.Contains('REPLACE_WITH_OWNER_PUBKEY')) {
+            Write-Error 'src-tauri/tauri.conf.json still has the placeholder updater pubkey (REPLACE_WITH_OWNER_PUBKEY). Paste the public signing key first (docs/RELEASING.md).'
+            exit 1
+          }
+          $tag = $env:GITHUB_REF_NAME
+          $want = $tag -replace '^v', ''
+          $cargo = Get-Content src-tauri/Cargo.toml -Raw
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            Write-Error 'No version found in src-tauri/Cargo.toml.'
+            exit 1
+          }
+          $versions = [ordered]@{
+            'package.json'              = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            'src-tauri/tauri.conf.json' = ($conf | ConvertFrom-Json).version
+            'src-tauri/Cargo.toml'      = $Matches[1]
+          }
+          $bad = $false
+          foreach ($file in $versions.Keys) {
+            if ($versions[$file] -ne $want) {
+              Write-Host "::error::Tag $tag does not match $file (version $($versions[$file]))."
+              $bad = $true
+            }
+          }
+          if ($bad) {
+            Write-Error "Bump all three files to $want before tagging (docs/RELEASING.md)."
+            exit 1
+          }
+          Write-Host "Releasing $want."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # rustup on the runner picks up rust-toolchain.toml.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # aws-lc-sys needs NASM.
+      - uses: ilammy/setup-nasm@v1
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: Hikae ${{ github.ref_name }}
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
