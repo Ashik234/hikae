@@ -134,7 +134,13 @@ npm test                                           # frontend tests (Vitest)
 cargo test --manifest-path src-tauri/Cargo.toml    # Rust tests
 # Windows integration tests (they overwrite your clipboard):
 cargo test --manifest-path src-tauri/Cargo.toml -- --ignored --test-threads=1
+# Search performance tests at 10k items (release only; a debug run prints "skipped"):
+cargo test --manifest-path src-tauri/Cargo.toml --release --test store_search -- --ignored --test-threads=1
 ```
+
+The `--ignored` run above also includes the search performance tests. In a debug build they
+only print "release-only perf test; skipped in debug" and pass, so the timings they assert
+come from the `--release` command alone.
 
 Publishing a release (version bump, update signing, `latest.json`) is described in
 [docs/RELEASING.md](docs/RELEASING.md). The update-signing key is created and kept by the

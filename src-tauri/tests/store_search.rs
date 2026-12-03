@@ -200,6 +200,24 @@ fn scope_is_applied_before_candidate_cap() {
     assert_eq!(capped.len(), 7);
 }
 
+#[test]
+fn recopied_old_item_beats_candidate_cap() {
+    let t = temp_store();
+    let s = &t.store;
+    // Same length and shape as the newer matches, so bm25 ties and recency decides the order.
+    let old = s.insert_or_bump(text("needle 0000"), 1).unwrap().id;
+    for n in 1..=1100i64 {
+        s.insert_or_bump(text(&format!("needle {n:04}")), 1 + n).unwrap();
+    }
+    // Copying it again moves it to the top of history; its rowid stays the oldest.
+    assert_eq!(s.insert_or_bump(text("needle 0000"), 5000).unwrap().id, old);
+    for query in ["needle", "ne"] {
+        let r = s.search(&q(query), 6000).unwrap();
+        assert_eq!(r[0].id, old, "query {query:?}");
+        assert_eq!(r.len(), 50, "query {query:?}");
+    }
+}
+
 fn paste_n(s: &Store, id: i64, n: i64, at: i64) {
     for k in 0..n {
         s.record_paste(id, at + k).unwrap();
@@ -251,6 +269,10 @@ fn set_link_meta_and_ocr_replace_search_text() {
 #[test]
 #[ignore]
 fn search_10k_under_50ms() {
+    if cfg!(debug_assertions) {
+        eprintln!("release-only perf test; skipped in debug");
+        return;
+    }
     let t = temp_store();
     let s = &t.store;
     // Varied pseudo-text: ~3000 distinct words from syllables, 12 words per item.
@@ -280,4 +302,93 @@ fn search_10k_under_50ms() {
     let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
     eprintln!("search p95 = {p95:.1} ms (all: {times:?})");
     assert!(p95 < 50.0, "p95 {p95} ms");
+}
+
+/// Deterministic pseudo-random generator for the perf corpora.
+fn lcg(mut seed: u64) -> impl FnMut(usize) -> usize {
+    move |m: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as usize) % m
+    }
+}
+
+/// 10k items shaped like the `seed` profile: "invoice" is in 20% of the items, "co" in about
+/// 14%, and "zephyrine" in three. 100 items sit on a board and 200 were pasted (the boosted
+/// set), and 1000 are links with a title (searched by the LIKE path's join).
+fn skewed_10k() -> TempStore {
+    let t = temp_store();
+    let s = &t.store;
+    let syl = ["ka", "to", "mi", "re", "su", "no", "la", "vi", "pe", "dar", "mon", "sel", "tin", "gor", "ax"];
+    let mut next = lcg(424242);
+    let work = s.create_board("Work").unwrap();
+    for n in 0..10_000usize {
+        let mut words: Vec<String> =
+            (0..12).map(|_| (0..2 + next(2)).map(|_| syl[next(syl.len())]).collect()).collect();
+        if n % 5 == 0 {
+            let at = next(words.len());
+            words.insert(at, "invoice".into());
+        }
+        if n % 7 == 3 {
+            words.push("commit config".into());
+        }
+        if n % 3333 == 1 {
+            words.push("zephyrine".into());
+        }
+        let kind = if n % 10 == 9 { ItemKind::Link } else { ItemKind::Text };
+        let id = s.insert_or_bump(item(kind, &format!("{} #{n}", words.join(" "))), n as i64).unwrap().id;
+        if kind == ItemKind::Link {
+            let title = LinkMetaRow { title: Some(format!("Page {n} invoice")), favicon_png: None, status: "ok".into() };
+            s.set_link_meta(id, title, n as i64).unwrap();
+        }
+        if n % 100 == 0 {
+            s.add_to_board(id, work.id).unwrap();
+        }
+        if n % 50 == 25 {
+            s.record_paste(id, n as i64).unwrap();
+        }
+    }
+    t
+}
+
+fn percentile(sorted: &[f64], p: usize) -> f64 {
+    sorted[(sorted.len() * p / 100).min(sorted.len() - 1)]
+}
+
+/// Times each query `rounds` times (interleaved), returning (query, p50, p95) in ms.
+fn time_queries(s: &Store, queries: &[&str], rounds: usize) -> Vec<(String, f64, f64)> {
+    let mut times: Vec<Vec<f64>> = vec![Vec::new(); queries.len()];
+    for _ in 0..rounds {
+        for (k, text_q) in queries.iter().enumerate() {
+            let query = SearchQuery { limit: 200, ..q(text_q) };
+            let start = std::time::Instant::now();
+            let r = s.search(&query, 20_000).unwrap();
+            times[k].push(start.elapsed().as_secs_f64() * 1000.0);
+            assert!(!r.is_empty(), "query {text_q:?} found nothing");
+        }
+    }
+    queries
+        .iter()
+        .zip(times)
+        .map(|(text_q, mut v)| {
+            v.sort_by(|a, b| a.total_cmp(b));
+            (text_q.to_string(), percentile(&v, 50), percentile(&v, 95))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore]
+fn search_10k_skewed_under_50ms() {
+    if cfg!(debug_assertions) {
+        eprintln!("release-only perf test; skipped in debug");
+        return;
+    }
+    let t = skewed_10k();
+    let results = time_queries(&t.store, &["invoice", "a", "co", "zephyrine"], 40);
+    for (text_q, p50, p95) in &results {
+        eprintln!("{text_q:>10}: p50 {p50:.1} ms, p95 {p95:.1} ms");
+    }
+    for (text_q, _, p95) in &results {
+        assert!(*p95 <= 50.0, "query {text_q:?}: p95 {p95:.1} ms");
+    }
 }

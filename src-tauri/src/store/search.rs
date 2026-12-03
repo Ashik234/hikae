@@ -8,10 +8,13 @@ use super::{Store, StoreError};
 use crate::frecency;
 use crate::model::{Filter, ItemSummary};
 
-/// Most recent items scanned by the LIKE fallback (short queries).
-const LIKE_SCAN_LIMIT: u32 = 5000;
-/// Upper bound on FTS candidates pulled before Rust-side re-ranking.
-const CANDIDATE_LIMIT: u32 = 5000;
+/// FTS candidates per bounded set before Rust-side re-ranking: the newest matches by rowid
+/// (FTS5 walks rowid order lazily, so only these rows are read and scored) and the matches
+/// among this many most recently copied items (a re-copied old item has an old rowid).
+/// Boosted matches are added on top, unbounded.
+const CANDIDATE_LIMIT: u32 = 1000;
+/// Upper bound on the newest LIKE matches pulled for short queries (normally `limit` is lower).
+const LIKE_SCAN_LIMIT: u32 = 1000;
 const BOARD_BOOST: f64 = 1.0;
 const FRECENCY_CAP: f64 = 5.0;
 const FRECENCY_WEIGHT: f64 = 0.2;
@@ -32,6 +35,10 @@ struct Cand {
     frecency_at: Option<i64>,
     in_board: bool,
 }
+
+/// Items that can outrank newer matches: those on any board, and pasted ones (frecency > 0;
+/// copies never raise it). Matches among them are fetched outside the candidate caps.
+const BOOSTED_IDS: &str = "SELECT item_id FROM board_items UNION SELECT id FROM items WHERE frecency > 0";
 
 /// Candidate columns; membership of any board is what earns the rank boost.
 const COLS: &str = "i.id, 0.0, i.last_copied_at, i.frecency, i.frecency_updated_at,
@@ -129,24 +136,33 @@ impl Store {
             // Joining items_fts to items inside the MATCH query is ~4x slower than fetching
             // (rowid, bm25) alone and attaching item columns in a second pass. The scope
             // (filter / board) is applied inside the capped query so the cap never hides
-            // in-scope matches.
+            // in-scope matches. bm25 does not depend on which rows a query returns, so scoring
+            // the candidate sets separately ranks them as one.
+            // `+rowid` keeps the id filters away from FTS5: handed `rowid IN (...)` as an index
+            // constraint, it re-runs the MATCH once per id (0.5-1.9 s at 10k items). As plain
+            // filters, the matches stream once and bm25 is computed only for rows that pass.
             let scoped = if scope.is_empty() {
                 String::new()
             } else {
-                format!(" AND rowid IN (SELECT i.id FROM items i WHERE 1 = 1{scope})")
+                format!(" AND +rowid IN (SELECT i.id FROM items i WHERE 1 = 1{scope})")
             };
-            let mut stmt = conn.prepare(&format!(
-                "SELECT rowid, bm25(items_fts) FROM items_fts WHERE items_fts MATCH ?1{scoped}
-                 ORDER BY bm25(items_fts) LIMIT {CANDIDATE_LIMIT}"
-            ))?;
-            let hits = stmt
-                .query_map([query], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            let bm: HashMap<i64, f64> = hits.iter().copied().collect();
-            let sql = format!(
-                "SELECT {COLS} FROM items i WHERE i.id IN ({})",
-                id_list(hits.iter().map(|h| h.0))
+            let fts = "SELECT rowid, bm25(items_fts) FROM items_fts WHERE items_fts MATCH ?1";
+            let recent = format!(
+                "SELECT i.id FROM items i WHERE 1 = 1{scope}
+                 ORDER BY i.last_copied_at DESC, i.id DESC LIMIT {CANDIDATE_LIMIT}"
             );
+            let mut bm: HashMap<i64, f64> = HashMap::new();
+            for sql in [
+                format!("{fts}{scoped} ORDER BY rowid DESC LIMIT {CANDIDATE_LIMIT}"),
+                format!("{fts}{scoped} AND (+rowid IN ({BOOSTED_IDS}) OR +rowid IN ({recent}))"),
+            ] {
+                let mut stmt = conn.prepare(&sql)?;
+                for hit in stmt.query_map([&query], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))? {
+                    let (id, score) = hit?;
+                    bm.insert(id, score);
+                }
+            }
+            let sql = format!("SELECT {COLS} FROM items i WHERE i.id IN ({})", id_list(bm.keys().copied()));
             let mut found = HashMap::new();
             collect(&conn, &sql, Vec::new(), &mut found)?;
             for (id, mut c) in found {
@@ -157,21 +173,24 @@ impl Store {
             let mut params = Vec::new();
             let mut conds = String::new();
             for t in &terms {
-                let n = params.len();
-                conds.push_str(&format!(
-                    " AND (f.body LIKE ?{a} ESCAPE '\\' OR f.title LIKE ?{a} ESCAPE '\\' OR f.ocr LIKE ?{a} ESCAPE '\\')",
-                    a = n + 1
-                ));
                 params.push(Value::Text(like_pattern(t)));
+                conds.push_str(&format!(
+                    " AND (i.text LIKE ?{a} ESCAPE '\\' OR lm.title LIKE ?{a} ESCAPE '\\' OR o.text LIKE ?{a} ESCAPE '\\')",
+                    a = params.len()
+                ));
             }
-            // The window is the most recent items *within scope*.
-            let sql = format!(
-                "SELECT {COLS} FROM
-                   (SELECT i.id, i.last_copied_at, i.frecency, i.frecency_updated_at FROM items i
-                    WHERE 1 = 1{scope} ORDER BY i.last_copied_at DESC, i.id DESC LIMIT {LIKE_SCAN_LIMIT}) i
-                 JOIN items_fts f ON f.rowid = i.id WHERE 1 = 1{conds}"
+            let matching = format!(
+                "SELECT {COLS} FROM items i
+                 LEFT JOIN link_meta lm ON lm.item_id = i.id LEFT JOIN ocr o ON o.item_id = i.id
+                 WHERE 1 = 1{conds}{scope}"
             );
-            collect(&conn, &sql, params, &mut cands)?;
+            // Unboosted LIKE matches all score alike (no bm25, boost or frecency), so ranking
+            // orders them by recency: the newest `limit` in scope are exactly the ones that can
+            // make the cut. Boosted matches can rank higher at any age, so they come separately.
+            let newest = q.limit.min(LIKE_SCAN_LIMIT);
+            let sql = format!("{matching} ORDER BY i.last_copied_at DESC, i.id DESC LIMIT {newest}");
+            collect(&conn, &sql, params.clone(), &mut cands)?;
+            collect(&conn, &format!("{matching} AND i.id IN ({BOOSTED_IDS})"), params, &mut cands)?;
         }
 
         // Items on boards whose name contains any term.

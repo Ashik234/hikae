@@ -38,7 +38,7 @@ items). The author was using the PC (browser, video) during the runs, so expect 
 | Budget (spec §9) | Result | Verdict |
 |---|---|---|
 | Popup visible ≤ 100 ms after hotkey (warm) | median **50 ms** to the first painted frame, 45–61 ms in 7 of 8 summons; 134 ms on the first summon after launch | met (warm) |
-| Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median. 10k items: **p95 < 50 ms** on a varied corpus; **60–120 ms** for terms found in ~20% of all items | met at 1k; partly at 10k |
+| Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median (app, before the B2 fix). 10k items (store, after the B2 fix): **p95 5.7–27.5 ms** for every query class, worst a word in 20% of items; varied corpus p95 9.1 ms | met (store-level at 10k; app round trip at 10k not re-measured) |
 | Idle CPU ≈ 0% | **0.07% of one core** over 10 min (0.42 s CPU, all in the WebView2 browser process; `hikae.exe` itself 0.000 s) | met |
 | Idle memory ≤ 150 MB private working set | **17–21 MB** idle after the popup was used; 42 MB before first use; 53 MB while shown | met |
 | Text capture → stored ≤ 50 ms | not measured separately | — |
@@ -65,15 +65,36 @@ multi-word queries):
   query after launch, cold cache).
 - Keystroke → list re-rendered and painted, measured in the page: 19–68 ms, including the
   popup's intentional 30 ms debounce.
-- 10,000 items, varied text (`search_10k_under_50ms` in `src-tauri/tests/store_search.rs`,
-  run with `--release -- --ignored`): passes, p95 < 50 ms. (In a debug build it reports
-  p95 ≈ 88 ms; it is a release-mode test.)
-- 10,000 items from the `seed` example, whose vocabulary is only 16 words, so a word like
-  "invoice" is in about a fifth of all items: 3+ letter queries for such words take
-  **113–120 ms** median (FTS ranks every match, capped at 5000); 1–2 letter queries (the
-  `LIKE` scan over the 5000 newest items) **60–68 ms**; rare terms 3–12 ms. Keystroke →
-  painted up to 178 ms. Over budget for very common terms at 10k items; the default
-  retention keeps 1000 items, where every query stays under 12 ms.
+- 10,000 items from the `seed` example (measured 2026-12-02, before the B2 fix), whose
+  vocabulary is only 16 words, so a word like "invoice" is in about a fifth of all items:
+  3+ letter queries for such words took **113–120 ms** median (FTS ranked every match, capped
+  at 5000); 1–2 letter queries (the `LIKE` scan over the 5000 newest items) **60–68 ms**; rare
+  terms 3–12 ms. Keystroke → painted up to 178 ms.
+
+**Search at 10k items after the B2 fix** (2026-12-03, same machine, `Store::search` timed
+inside the test process, no IPC or rendering; limit 200 as in the app; 40 interleaved runs per
+query). Build: `cargo test --release` with `CARGO_PROFILE_RELEASE_LTO=false` and
+`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; the shipped profile (LTO, one codegen unit) was not
+measured. FTS now scores only the 1000 newest matches, the matches among the
+1000 most recently copied items, and matching board or pasted items; short queries take the
+newest `LIKE` matches by last copy, plus matching board or pasted items.
+
+| Query (10k items) | Before p50 / p95 | After p50 / p95 |
+|---|---|---|
+| `invoice` (in 20% of items, plus 1000 link titles) | 47.5 / **127.2 ms** | 12.0 / **27.5 ms** |
+| `a` (1 char, `LIKE`) | 38.6 / **116.9 ms** | 3.2 / **7.5 ms** |
+| `co` (2 chars, in ~14% of items) | 22.9 / **81.8 ms** | 3.6 / **7.1 ms** |
+| `zephyrine` (rare, 3 items) | 2.9 / 35.5 ms | 3.0 / 5.7 ms |
+| varied corpus, 12 mixed queries (`search_10k_under_50ms`) | — | p95 **9.1 ms** |
+
+The first four rows are `search_10k_skewed_under_50ms` (100 board items, 200 pasted items,
+1000 titled links); both tests assert p95 ≤ 50 ms and run with
+`cargo test --manifest-path src-tauri/Cargo.toml --release --test store_search -- --ignored --test-threads=1`.
+In a debug build they print "skipped" and pass. The before column is the same test on the
+old code; its p95 is noisy (the per-phase run of the same code measured `invoice` at
+26.3 / 87.5 ms). A 2-letter query with no match at all (`qz`, a full `LIKE` scan) took
+6.6 / 7.7 ms after, 8.2 / 34.0 ms before. Not re-measured after the fix: the app's IPC round
+trip and keystroke → painted at 10k items.
 
 **Idle CPU.** `TotalProcessorTime` of `hikae.exe` plus every descendant `msedgewebview2.exe`
 (found through `Win32_Process.ParentProcessId`), sampled at the start and end of a 10-minute
