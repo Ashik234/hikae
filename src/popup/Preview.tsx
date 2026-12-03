@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail } from '../api';
 import { swatchColor } from '../lib/color';
-import { highlightCode } from '../lib/highlight';
+import { highlightCode, withinHighlightLimits } from '../lib/highlight';
 import { usePopupStore } from '../store';
-import type { ItemDetail, ItemSummary } from '../types';
+import type { ItemDetail, ItemKind, ItemSummary } from '../types';
 import '../styles/preview.css';
 
 function prettyJson(text: string): string {
@@ -14,11 +14,16 @@ function prettyJson(text: string): string {
   }
 }
 
-function CodeBlock({ item, text }: { item: ItemSummary; text: string }) {
-  const source = item.kind === 'json' ? prettyJson(text) : text;
-  // highlightCode returns HTML-escaped text with hljs-* spans only, so injecting it is safe.
-  // Never pass anything else to dangerouslySetInnerHTML.
-  const { html } = highlightCode(source);
+function CodeBlock({ kind, text }: { kind: ItemKind; text: string }) {
+  // Only code/json are highlighted, only under the size caps, and only re-run when kind or text change.
+  const html = useMemo(() => {
+    if ((kind !== 'code' && kind !== 'json') || !withinHighlightLimits(text)) return null;
+    const source = kind === 'json' ? prettyJson(text) : text;
+    // highlightCode returns HTML-escaped text with hljs-* spans only, so injecting it is safe.
+    // Never pass anything else to dangerouslySetInnerHTML.
+    return highlightCode(source).html;
+  }, [kind, text]);
+  if (html === null) return <pre className="preview-code">{text}</pre>;
   return <pre className="preview-code" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -55,7 +60,7 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
         </div>
       );
     default:
-      return <CodeBlock item={item} text={text} />;
+      return <CodeBlock kind={item.kind} text={text} />;
   }
 }
 
