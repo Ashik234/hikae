@@ -28,3 +28,4 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Paste target: the desktop windows `Progman` / `WorkerW` are still accepted (`paste.rs`).
 - [ ] Popup: no tests for Enter / Ctrl+N with empty fresh results or N > rows; typing after Enter during the settle uses the Enter-time query; `fresh = true` default parameter in `useKeyboard`; no timeout on `settle()`; a blank list (no message) after a failed refresh; Ctrl+1-9 waits `setTimeout(0)` for row hints (assumes passive effects have flushed).
 - [ ] Preview: the `large_code_renders_plain` inputs assertion is weak; no test for over-cap or malformed JSON.
+- [ ] Search tests: no test asserts a board-scoped *text* search excludes non-board items (the scope test was reworked to unboosted links; only the empty-query board case remains at `store_search.rs:126`).
