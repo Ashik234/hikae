@@ -35,20 +35,44 @@ fn frecency_of(t: &common::TempStore, id: i64) -> (f64, Option<i64>) {
     .unwrap()
 }
 
+// Spec 6.7: only pastes from Hikae count towards frecency; copies never change it.
+
 #[test]
-fn copies_do_not_count_towards_frecency() {
-    // Spec 6.7: only pastes from Hikae count; copies from other apps do not.
+fn new_item_frecency_is_zero() {
+    let t = temp_store();
+    let id = t.store.insert_or_bump(text("fresh"), 1).unwrap().id;
+    assert_eq!(frecency_of(&t, id), (0.0, None));
+    assert_eq!(t.store.item_detail(id).unwrap().unwrap().summary.use_count, 0);
+}
+
+#[test]
+fn dedup_copy_does_not_change_frecency() {
     let t = temp_store();
     let s = &t.store;
     let id = s.insert_or_bump(text("copied twice"), 1).unwrap().id;
-    assert_eq!(frecency_of(&t, id), (0.0, None), "a new item starts at zero");
-    s.insert_or_bump(text("copied twice"), 2).unwrap();
-    assert_eq!(frecency_of(&t, id), (0.0, None), "copying it again changes nothing");
-    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.last_copied_at, 2);
+    let again = s.insert_or_bump(text("copied twice"), 2).unwrap();
+    assert_eq!((again.id, again.is_new), (id, false));
+    assert_eq!(frecency_of(&t, id), (0.0, None), "frecency stays 0");
+    let summary = s.item_detail(id).unwrap().unwrap().summary;
+    assert_eq!(summary.last_copied_at, 2, "last_copied_at moves");
+    assert_eq!(summary.use_count, 0, "use_count unchanged");
+
+    // A copy after a paste keeps the paste's score and count.
     s.record_paste(id, 3).unwrap();
-    assert_eq!(frecency_of(&t, id), (1.0, Some(3)), "a paste counts");
     s.insert_or_bump(text("copied twice"), 4).unwrap();
-    assert_eq!(frecency_of(&t, id), (1.0, Some(3)), "a later copy keeps the paste score");
+    assert_eq!(frecency_of(&t, id), (1.0, Some(3)));
+    let summary = s.item_detail(id).unwrap().unwrap().summary;
+    assert_eq!((summary.last_copied_at, summary.use_count), (4, 1));
+}
+
+#[test]
+fn paste_still_bumps_frecency() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("pasted"), 1).unwrap().id;
+    s.record_paste(id, 5).unwrap();
+    assert_eq!(frecency_of(&t, id), (1.0, Some(5)));
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.use_count, 1);
 }
 
 #[test]

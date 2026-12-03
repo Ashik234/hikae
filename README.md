@@ -23,7 +23,8 @@ encrypted.
   *Pinned* board.
 - **Smart cards.** Items are shown by what they are: links with the page title and site icon,
   colors with a swatch, code with syntax highlighting, JSON pretty-printed, screenshots as
-  thumbnails.
+  thumbnails. Screenshots of any common size are captured, 4K and 8K included; an image is
+  skipped only if it is over 25 MB as a PNG or would take more than 256 MiB once decoded.
 - **Search everything.** Type to search item text, link titles, the text inside screenshots
   and board names. Substring search works for URLs, code and Japanese/Chinese text.
 - **Offline OCR.** Copied images are read with the OCR engine built into Windows (Windows 10

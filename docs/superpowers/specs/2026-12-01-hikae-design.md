@@ -123,7 +123,7 @@ A wins because "instant" is a core promise and B/C both break it. If measured id
 - Captured kinds: plain text (CF_UNICODETEXT), images (CF_DIB/CF_DIBV5 or PNG format), and links (text that is a single URL). When an app puts both an image and text on the clipboard, prefer the image if text is absent or is just a filename; otherwise store text. Builder may refine.
 - Not captured in v1: files (CF_HDROP), HTML/RTF (only their plain-text form is kept).
 - **Dedup:** content hash (SHA-256 of normalized payload). Copying something already in history moves the existing item to the top (updates `last_copied_at`), it does not create a duplicate.
-- **Limits:** text items over 1 MB are truncated for storage with a marker; images over 25 MB are skipped. Builder may tune.
+- **Limits:** text items over 1 MB are truncated for storage with a marker; images over 25 MB as encoded PNG are skipped; images whose decoded size would exceed 256 MiB are rejected from their header. Builder may tune.
 - Source app: record the source process name (via `GetClipboardOwner` → process, falling back to the foreground window's process) for the ignore list and display.
 
 ### 6.2 Detection (smart cards)

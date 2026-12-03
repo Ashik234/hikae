@@ -1,26 +1,29 @@
-//! Image size limits and bounded decoding (spec section 6.1). Clipboard images are
-//! untrusted: every decode goes through [`decode_limited`], and the clipboard reader
+//! Image size limits and bounded decoding (spec section 6.1). Images are untrusted:
+//! every decode in the crate goes through this module ([`decode_limited`] for clipboard
+//! and stored images, [`decode_small_guessed`] for favicons), and the clipboard reader
 //! checks [`rgba_size_ok`] on the header's dimensions before copying any pixel data.
 
 use std::io::Cursor;
 
-use image::{ImageFormat, ImageReader, Limits, RgbaImage};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
 
-/// Largest decoded image accepted: 256 MiB of RGBA (an 8K screenshot is ~133 MB).
+/// Decoded-size limit: 256 MiB of RGBA. An image must stay below it (an 8K screenshot
+/// is ~133 MB; 8192x8192 is exactly the limit and is rejected).
 pub const MAX_DECODED_RGBA_BYTES: usize = 256 * 1024 * 1024;
 
 /// Decoder allocation cap: the RGBA output plus room for the decoder's own buffers.
 const MAX_DECODE_ALLOC: u64 = MAX_DECODED_RGBA_BYTES as u64 + 32 * 1024 * 1024;
 
-/// True if a `w`×`h` image fits in [`MAX_DECODED_RGBA_BYTES`] as RGBA. Zero-sized images
-/// are rejected. Computed from the dimensions alone, so it can run before any allocation.
+/// True if a `w`×`h` image stays below [`MAX_DECODED_RGBA_BYTES`] as RGBA. Zero-sized
+/// images are rejected. Computed from the dimensions alone, so it can run before any
+/// allocation.
 pub fn rgba_size_ok(w: u32, h: u32) -> bool {
     w > 0
         && h > 0
         && (w as usize)
             .checked_mul(h as usize)
             .and_then(|n| n.checked_mul(4))
-            .is_some_and(|n| n <= MAX_DECODED_RGBA_BYTES)
+            .is_some_and(|n| n < MAX_DECODED_RGBA_BYTES)
 }
 
 fn limits() -> Limits {
@@ -39,6 +42,19 @@ pub fn decode_limited(bytes: &[u8], format: ImageFormat) -> Option<RgbaImage> {
         return None;
     }
     Some(img.into_rgba8())
+}
+
+/// Decodes a small image of any format the `image` build supports, sniffed from its bytes
+/// (favicons: PNG, ICO, BMP). Sides over `max_side` px or decoder allocations over
+/// `max_alloc` bytes are refused before decoding; `None` then or if the data is malformed.
+pub fn decode_small_guessed(bytes: &[u8], max_side: u32, max_alloc: u64) -> Option<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut l = Limits::default();
+    l.max_image_width = Some(max_side);
+    l.max_image_height = Some(max_side);
+    l.max_alloc = Some(max_alloc);
+    reader.limits(l);
+    reader.decode().ok()
 }
 
 /// [`decode_limited`] for PNG.
@@ -96,8 +112,9 @@ mod tests {
     #[test]
     fn size_guard_uses_dimensions_only() {
         assert!(rgba_size_ok(7680, 4320), "8K fits");
-        assert!(rgba_size_ok(8192, 8192), "exactly 256 MiB fits");
-        assert!(!rgba_size_ok(8192, 8193));
+        assert!(rgba_size_ok(3840, 2160), "4K fits");
+        assert!(!rgba_size_ok(8192, 8192), "256 MiB of RGBA is rejected");
+        assert!(!rgba_size_ok(20_000, 20_000));
         assert!(!rgba_size_ok(u32::MAX, u32::MAX), "no overflow");
         assert!(!rgba_size_ok(0, 10));
         assert!(!rgba_size_ok(10, 0));
@@ -140,5 +157,13 @@ mod tests {
     #[test]
     fn decodes_normal_png() {
         assert_eq!(decode_png(&png(3, 2)).unwrap().dimensions(), (3, 2));
+    }
+
+    #[test]
+    fn small_guessed_decode_sniffs_the_format_and_caps_the_sides() {
+        let img = decode_small_guessed(&png(16, 8), 64, 1 << 20).unwrap();
+        assert_eq!((img.width(), img.height()), (16, 8));
+        assert!(decode_small_guessed(&png(65, 1), 64, 1 << 20).is_none(), "side over the cap");
+        assert!(decode_small_guessed(b"not an image", 64, 1 << 20).is_none());
     }
 }

@@ -9,7 +9,10 @@ use hikae_lib::clipboard::{
     ClipError, LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard, read_clipboard_gated, spawn_watcher, write_payload,
     write_text,
 };
+use hikae_lib::ingest::{Gate, gate};
 use hikae_lib::model::Payload;
+use hikae_lib::privacy::SkipReason;
+use hikae_lib::settings::Settings;
 use windows::Win32::Foundation::{GlobalFree, HANDLE};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
@@ -180,20 +183,24 @@ fn read_retries_then_gives_up_when_clipboard_is_held() {
 
 #[test]
 #[ignore]
-fn gated_read_declines_private_content_before_copying() {
+fn skipped_clip_is_not_copied() {
     raw_set(&[
         (CF_UNICODETEXT, utf16z("secret")),
         (register("ExcludeClipboardContentFromMonitorProcessing"), Vec::new()),
     ]);
-    let mut seen = None;
+    let ignore = Settings::default().ignore_apps;
+    let mut asked = false;
     let r = read_clipboard_gated(|h| {
-        seen = Some((h.sequence, h.flags.exclude_monitor));
-        if h.flags.exclude_monitor { Err("private") } else { Ok(()) }
+        asked = true;
+        gate(h, 0, &ignore, false)
     })
     .unwrap();
-    assert!(matches!(r, ReadOutcome::Declined("private")));
-    let (seq, excluded) = seen.expect("gate was asked");
-    assert!(seq != 0 && excluded);
+    assert!(asked, "the gate is asked while the clipboard is open");
+    // `Declined` carries no clip: the text was never copied out of the clipboard.
+    match r {
+        ReadOutcome::Declined(g) => assert_eq!(g, Gate::Skip(SkipReason::ExcludeMonitor)),
+        ReadOutcome::Read(_) => panic!("private content was read"),
+    }
 }
 
 #[test]
@@ -226,6 +233,25 @@ fn image_header_over_the_size_guard_is_not_copied() {
     // Claims 20000x20000 (1.6 GB of RGBA) but holds only a header: rejected from the
     // header alone; the text is kept.
     raw_set(&[(CF_UNICODETEXT, utf16z("caption")), (CF_DIB, dib_header(20_000, 20_000))]);
+    let clip = read_clipboard().unwrap();
+    assert!(clip.image.is_none());
+    assert_eq!(clip.text.as_deref(), Some("caption"));
+}
+
+/// A real 1x1 PNG whose IHDR is patched to claim `w`x`h` (CRC not fixed: it must never
+/// reach the decoder).
+fn png_claiming(w: u32, h: u32) -> Vec<u8> {
+    let mut b = red_png(1, 1);
+    b[16..20].copy_from_slice(&w.to_be_bytes());
+    b[20..24].copy_from_slice(&h.to_be_bytes());
+    b
+}
+
+#[test]
+#[ignore]
+fn huge_png_header_rejected_before_copy() {
+    // 20000x20000 is 1.6 GB of RGBA: rejected from the IHDR alone; the text is kept.
+    raw_set(&[(CF_UNICODETEXT, utf16z("caption")), (register("PNG"), png_claiming(20_000, 20_000))]);
     let clip = read_clipboard().unwrap();
     assert!(clip.image.is_none());
     assert_eq!(clip.text.as_deref(), Some("caption"));

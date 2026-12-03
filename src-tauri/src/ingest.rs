@@ -153,7 +153,6 @@ fn ingest_capped(
     Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,7 +252,7 @@ mod tests {
         c.image = Some(img(3840, 2160));
         let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
         let IngestOutcome::Stored { id, kind: ItemKind::Image, .. } = out else { panic!("{out:?}") };
-        let thumb = image::load_from_memory(&s.thumb_png(id).unwrap().unwrap()).unwrap();
+        let thumb = imaging::decode_png(&s.thumb_png(id).unwrap().unwrap()).unwrap();
         assert_eq!((thumb.width(), thumb.height()), (320, 180));
     }
 
@@ -296,17 +295,26 @@ mod tests {
         let plain = PrivacyFlags::default();
         let private = PrivacyFlags { exclude_monitor: true, ..PrivacyFlags::default() };
         let ignore = Settings::default().ignore_apps;
+        let keepass = Some("keepassxc.exe");
+        // An external copy is read.
         assert_eq!(gate(&header(7, &plain, Some("notepad.exe")), 6, &ignore, false), Ok(()));
+        // Own write first: it wins even over private, ignored-app and paused content.
         assert_eq!(gate(&header(7, &plain, Some("notepad.exe")), 7, &ignore, false), Err(Gate::SelfWrite));
-        assert_eq!(gate(&header(7, &plain, None), 6, &ignore, true), Err(Gate::Skip(SkipReason::Paused)));
+        assert_eq!(gate(&header(7, &private, keepass), 7, &ignore, true), Err(Gate::SelfWrite));
+        // Then the privacy flags,
         assert_eq!(
             gate(&header(7, &private, None), 6, &ignore, false),
             Err(Gate::Skip(SkipReason::ExcludeMonitor))
         );
+        let no_history = PrivacyFlags { can_include_history: Some(0), ..PrivacyFlags::default() };
         assert_eq!(
-            gate(&header(7, &plain, Some("keepassxc.exe")), 6, &ignore, false),
-            Err(Gate::Skip(SkipReason::IgnoredApp))
+            gate(&header(7, &no_history, None), 6, &ignore, false),
+            Err(Gate::Skip(SkipReason::HistoryDisallowed))
         );
+        // the ignored apps,
+        assert_eq!(gate(&header(7, &plain, keepass), 6, &ignore, false), Err(Gate::Skip(SkipReason::IgnoredApp)));
+        // and the pause.
+        assert_eq!(gate(&header(7, &plain, None), 6, &ignore, true), Err(Gate::Skip(SkipReason::Paused)));
     }
 
     #[test]

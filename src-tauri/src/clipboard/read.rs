@@ -223,7 +223,6 @@ pub(super) fn decode_dib(dib: &[u8]) -> Option<image::RgbaImage> {
     Some(img)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,7 +290,19 @@ mod tests {
     fn hostile_dib_headers_are_rejected_without_panicking() {
         let cases: Vec<(&str, Vec<u8>)> = vec![
             ("huge dims", header(i32::MAX, i32::MAX, 32, 0, 0, 64)),
+            ("min width", header(i32::MIN, 1, 32, 0, 0, 64)),
             ("min height", header(1, i32::MIN, 32, 0, 0, 64)),
+            ("min width and height", header(i32::MIN, i32::MIN, 32, 0, 0, 64)),
+            ("100 000 square", header(100_000, 100_000, 32, 0, 0, 64)),
+            ("100 000 wide, 1 row", header(100_000, 1, 32, 0, 0, 64)),
+            ("100 000 high, 1 column", header(1, 100_000, 32, 0, 0, 64)),
+            ("100 000 high, top-down", header(1, -100_000, 32, 0, 0, 64)),
+            ("zero width and height", header(0, 0, 32, 0, 0, 16)),
+            // 4x4 at 24 bpp is 48 bytes (stride 12); the header claims 32 bpp (64 bytes).
+            ("bit count 32, 24-bit buffer", header(4, 4, 32, 0, 0, 48)),
+            ("clr_used overflow, 8 bpp", header(2, 2, 8, 0, u32::MAX, 16)),
+            ("clr_used overflow, 32 bpp", header(2, 2, 32, 0, 0x4000_0000, 16)),
+            ("clr_used overflow, bitfields", header(2, 2, 32, 3, u32::MAX, 28)),
             ("huge width, 1 row", header(i32::MAX, 1, 32, 0, 0, 64)),
             ("negative width", header(-2, 2, 32, 0, 0, 16)),
             ("zero width", header(0, 2, 32, 0, 0, 16)),
@@ -322,6 +333,31 @@ mod tests {
         let img = decode_dib(&header(2, 2, 24, 0, 0, 16)).unwrap();
         assert_eq!(img.dimensions(), (2, 2));
         assert_eq!(img.get_pixel(0, 0).0, [0, 0, 0, 255]);
+    }
+
+    /// The first 24 bytes of a PNG (signature + IHDR start) claiming `w`x`h`.
+    fn png_header(w: u32, h: u32) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b
+    }
+
+    #[test]
+    fn oversized_image_header_is_judged_before_copying() {
+        let huge_png = png_header(20_000, 20_000);
+        let huge_dib = header(20_000, 20_000, 32, 0, 0, 0);
+        for (b, dims) in [
+            (&huge_png, imaging::png_dimensions(&huge_png)),
+            (&huge_dib, imaging::dib_dimensions(&huge_dib)),
+        ] {
+            assert!(matches!(check_block(b, dims), ImageBlock::TooLarge));
+        }
+        // 8K passes the header check (the block is copied for decoding).
+        let png_8k = png_header(7680, 4320);
+        let dims = imaging::png_dimensions(&png_8k);
+        assert!(matches!(check_block(&png_8k, dims), ImageBlock::Copied(b) if b == png_8k));
+        assert!(matches!(check_block(b"junk", None), ImageBlock::Unreadable));
     }
 
     #[test]

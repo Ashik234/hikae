@@ -139,6 +139,10 @@ Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = nee
 - [ ] Copy text, a link, a color (`#3b82f6`), JSON and a code snippet: each shows the right
       card (link title + icon, swatch, pretty JSON, highlighted code).
 - [ ] **Win+Shift+S** screenshot is captured as an image (log: `stored id=N kind=Image`).
+- [ ] **4K and 8K screenshots** (3840×2160 and 7680×4320) are captured as images with a
+      thumbnail. Limits: an image whose encoded PNG is over 25 MB is skipped, and an image
+      whose decoded RGBA would exceed 256 MiB is rejected from its header before it is
+      copied; in both cases text on the clipboard alongside it is stored instead.
 - [ ] The source app shown for items is right for real apps (Chrome, VS Code, Snipping Tool).
 - [ ] **KeePass / KeePassXC** entry copy is not captured (log: `skipped reason=IgnoredApp`
       or a privacy-flag reason); same for **Bitwarden**.
@@ -157,13 +161,12 @@ Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = nee
 
 - [ ] Copy a screenshot with text: the log shows `ocr id=N status=ok` and the text is
       searchable in the popup within a few seconds; Space preview shows it with "Copy text".
-- [ ] **8K screenshot** (7680×4320): expected to be captured and OCR'd (downscaled
-      to the engine maximum). *Author run:* a 2560×1440 screenshot was stored and OCR'd in
-      about 1 s ("Invoice 4242 total 1337 EUR"). **Finding:** capture skips images whose
-      decoded RGBA size is over 25 MB (`MAX_IMAGE_RGBA_BYTES` in `ingest.rs`), so 3840×2160
-      (33 MB) and 7680×4320 (133 MB) screenshots are not captured at all; owner to decide
-      whether the limit should apply to the encoded PNG instead. The 4K/8K copies could not be
-      run by script (another program held the clipboard open for minutes at a time).
+- [ ] **8K screenshot** (7680×4320): captured and OCR'd (downscaled to the engine maximum).
+      *Author run:* a 2560×1440 screenshot was stored and OCR'd in about 1 s ("Invoice 4242
+      total 1337 EUR"). Earlier builds skipped 4K and 8K screenshots because the 25 MB limit
+      was applied to the decoded RGBA; it now applies to the encoded PNG (B1), with a separate
+      256 MiB decoded-size limit read from the image header. The 4K/8K copies still need a run
+      by hand (another program held the clipboard open during the scripted run).
 - [ ] On a PC without an OCR language, Settings › About says OCR is not available and how
       to add a language.
 
