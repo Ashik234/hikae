@@ -179,6 +179,25 @@ pub fn profile_paths(override_dir: Option<&Path>, data_dir: &Path, local_data_di
     }
 }
 
+/// Content-free panic description: location and thread name only. The payload (which may
+/// hold clipboard text) is never read.
+pub(crate) fn format_panic(file: Option<&str>, line: Option<u32>, thread: Option<&str>) -> String {
+    let place = match (file, line) {
+        (Some(f), Some(l)) => format!("{f}:{l}"),
+        (Some(f), None) => f.to_string(),
+        _ => "<unknown>".to_string(),
+    };
+    format!("panic at {place} on thread {}", thread.unwrap_or("<unnamed>"))
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let loc = info.location();
+        let thread = std::thread::current();
+        log::error!("{}", format_panic(loc.map(|l| l.file()), loc.map(|l| l.line()), thread.name()));
+    }));
+}
+
 fn profile_override() -> Option<PathBuf> {
     std::env::var_os(PROFILE_DIR_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
@@ -308,6 +327,7 @@ fn log_builder(log_dir: Option<PathBuf>) -> tauri_plugin_log::Builder {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_hook();
     let profile_dir = profile_override();
     // Only the override's folders matter here; the default ones need the app's paths.
     let override_paths = profile_dir.as_deref().map(|d| profile_paths(Some(d), d, d));
@@ -388,7 +408,14 @@ mod tests {
 
     use std::path::{Path, PathBuf};
 
-    use super::{log_levels, profile_paths};
+    use super::{format_panic, log_levels, profile_paths};
+
+    #[test]
+    fn panic_message_has_no_payload() {
+        let msg = format_panic(Some("src/x.rs"), Some(1), Some("ingest"));
+        assert_eq!(msg, "panic at src/x.rs:1 on thread ingest");
+        assert_eq!(format_panic(None, None, None), "panic at <unknown> on thread <unnamed>");
+    }
 
     #[test]
     fn crate_builds() {}

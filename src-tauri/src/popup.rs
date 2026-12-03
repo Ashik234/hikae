@@ -14,12 +14,12 @@ use window_vibrancy::{apply_acrylic, apply_mica};
 use windows_core_wv2::Interface;
 use windows::UI::Color;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
-use windows::Win32::Foundation::{ERROR_SUCCESS, POINT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+    GUITHREADINFO, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
 };
 use windows::core::w;
 
@@ -60,6 +60,15 @@ pub struct HotkeyStatus {
     pub active: Option<String>,
     pub fell_back: bool,
 }
+
+/// Whether `hwnd` (of a window of class `class_name` owned by process `window_pid`) may
+/// be remembered as the paste target: a real window of another process that is not the
+/// taskbar.
+pub fn is_foreign_target(hwnd: isize, own_pid: u32, class_name: &str, window_pid: u32) -> bool {
+    hwnd != 0 && window_pid != own_pid && !SHELL_CLASSES.contains(&class_name)
+}
+
+const SHELL_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
 /// The window the popup was summoned over; paste returns focus to it.
 pub struct PasteTarget(pub Mutex<Option<isize /*HWND*/>>);
@@ -177,11 +186,10 @@ pub fn show(app: &AppHandle) {
         return;
     };
     let own = win.hwnd().ok().map(|h| h.0 as isize);
-    let foreground = unsafe { GetForegroundWindow() }.0 as isize;
-    if foreground != 0 && Some(foreground) != own
-        && let Some(target) = app.try_state::<PasteTarget>()
-    {
-        *target.0.lock().unwrap() = Some(foreground);
+    let foreground = unsafe { GetForegroundWindow() };
+    if let Some(target) = app.try_state::<PasteTarget>() {
+        // Never keep an earlier summon's target: a stale one could paste into the wrong app.
+        *target.0.lock().unwrap_or_else(|e| e.into_inner()) = foreign_target(foreground).filter(|&h| Some(h) != own);
     }
     position(&win);
     set_memory_target(&win, true);
@@ -232,6 +240,21 @@ pub fn set_memory_target(win: &WebviewWindow, visible: bool) {
     if let Err(e) = result {
         log::warn!("reaching the webview failed: {e}");
     }
+}
+
+/// `hwnd` as a handle value if it passes [`is_foreign_target`].
+fn foreign_target(hwnd: HWND) -> Option<isize> {
+    let mut buf = [0u16; 256];
+    // SAFETY: plain Win32 queries; both tolerate any handle value.
+    let (len, pid) = unsafe {
+        let len = GetClassNameW(hwnd, &mut buf).max(0) as usize;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        (len, pid)
+    };
+    let class = String::from_utf16_lossy(&buf[..len]);
+    let value = hwnd.0 as isize;
+    is_foreign_target(value, std::process::id(), &class, pid).then_some(value)
 }
 
 /// Caret bottom-left in screen pixels plus the caret height, if the foreground thread
@@ -365,6 +388,15 @@ pub fn apply_backdrop(win: &WebviewWindow) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_shell_and_own_windows() {
+        assert!(!is_foreign_target(0, 1, "Notepad", 2), "no window");
+        assert!(!is_foreign_target(5, 1, "Shell_TrayWnd", 2), "taskbar");
+        assert!(!is_foreign_target(5, 1, "Shell_SecondaryTrayWnd", 2), "secondary taskbar");
+        assert!(!is_foreign_target(5, 1, "Notepad", 1), "own window");
+        assert!(is_foreign_target(5, 1, "Notepad", 2), "another app's window");
+    }
 
     const W: Rect = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
 

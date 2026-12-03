@@ -13,7 +13,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
-use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
 
 use crate::clipboard;
 use crate::model::Payload;
@@ -91,7 +91,8 @@ pub fn send_paste(target: Option<isize>) -> PasteOutcome {
             log::info!("paste: target window is gone");
             return PasteOutcome::ClipboardOnly;
         }
-        if !SetForegroundWindow(hwnd).as_bool() {
+        // SetForegroundWindow may refuse although the target already has the foreground.
+        if !SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() != hwnd {
             log::warn!("paste: target window could not be brought to the foreground");
             return PasteOutcome::ClipboardOnly;
         }
