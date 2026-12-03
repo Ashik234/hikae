@@ -68,7 +68,8 @@ impl UpdateResult {
 pub struct UpdateState {
     pub found: Mutex<Option<(UpdateInfo, Update)>>,
     pub result: Mutex<UpdateResult>,
-    /// Set while an install runs, so the scheduler and a manual install never overlap.
+    /// Set while an update downloads or installs, so the scheduler and a manual install never
+    /// overlap. Held through [`InstallGuard`].
     installing: AtomicBool,
 }
 
@@ -80,28 +81,59 @@ impl UpdateState {
     pub fn last_result(&self) -> UpdateResult {
         self.result.lock().unwrap().clone()
     }
+
+    /// Claims the install slot; `None` while another download or install holds it. The slot
+    /// is released when the guard drops, also on an early return or a panic.
+    pub fn begin_install(&self) -> Option<InstallGuard<'_>> {
+        (!self.installing.swap(true, Ordering::SeqCst)).then_some(InstallGuard(&self.installing))
+    }
+
+    pub fn is_installing(&self) -> bool {
+        self.installing.load(Ordering::SeqCst)
+    }
 }
 
-/// What the scheduler does after a check.
+/// Holds [`UpdateState`]'s install slot until dropped.
+pub struct InstallGuard<'a>(&'a AtomicBool);
+
+impl Drop for InstallGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// What the scheduler does with a found update.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Action {
     /// No signing public key in this build: never check or install.
     NotConfigured,
     /// No update found.
     Nothing,
-    /// An update is ready but the popup is open: try again in 10 minutes.
+    /// An update is ready but a Hikae window is open: try again in 10 minutes.
     Defer,
-    /// Download and install the update now (the app relaunches).
+    /// Install the update now (the app exits and the installer relaunches it).
     Install,
 }
 
-pub fn next_action(configured: bool, popup_visible: bool, found: bool) -> Action {
-    match (configured, found, popup_visible) {
+/// `busy`: a Hikae window is visible (see [`is_busy`]). Asked once more right before the
+/// installer starts, after the download.
+pub fn next_action(configured: bool, busy: bool, found: bool) -> Action {
+    match (configured, found, busy) {
         (false, _, _) => Action::NotConfigured,
         (true, false, _) => Action::Nothing,
         (true, true, true) => Action::Defer,
         (true, true, false) => Action::Install,
     }
+}
+
+/// Busy while any Hikae window (popup, Settings, Welcome) is visible: a relaunch would drop
+/// what the user is doing there.
+pub fn is_busy(window_visible: impl IntoIterator<Item = bool>) -> bool {
+    window_visible.into_iter().any(|v| v)
+}
+
+fn app_busy(app: &AppHandle) -> bool {
+    is_busy(app.webview_windows().values().map(|w| w.is_visible().unwrap_or(false)))
 }
 
 /// True when never checked, the last check was at least 6 hours ago, or its stamp lies in
@@ -144,13 +176,35 @@ fn publish(app: &AppHandle, r: UpdateResult) {
     let _ = app.emit("update-checked", r);
 }
 
+fn installing(app: &AppHandle) -> bool {
+    app.try_state::<UpdateState>().is_some_and(|s| s.is_installing())
+}
+
 /// Looks for a newer release; remembers the outcome, refreshes the tray tooltip and tells
-/// open windows (`update-checked`).
+/// open windows (`update-checked`), except while an install runs, whose status it keeps.
+/// A failed check forgets any update found earlier, so nothing stale gets installed.
 pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
-    publish(app, UpdateResult::Checking);
+    if !installing(app) {
+        publish(app, UpdateResult::Checking);
+    }
     let outcome = check_inner(app).await;
-    publish(app, UpdateResult::from_check(&outcome));
+    if outcome.is_err() {
+        set_found(app, None);
+    }
+    if !installing(app) {
+        publish(app, UpdateResult::from_check(&outcome));
+    }
     outcome
+}
+
+/// Stores the found update, refreshes the tray tooltip and emits `update-available`.
+fn set_found(app: &AppHandle, found: Option<(UpdateInfo, Update)>) {
+    let version = found.as_ref().map(|(i, _)| i.version.clone());
+    if let Some(state) = app.try_state::<UpdateState>() {
+        *state.found.lock().unwrap() = found;
+    }
+    tray::refresh_tooltip(app);
+    let _ = app.emit("update-available", version);
 }
 
 async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
@@ -170,11 +224,7 @@ async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
         version: u.version.clone(),
         notes: u.body.clone().unwrap_or_default(),
     });
-    if let Some(state) = app.try_state::<UpdateState>() {
-        *state.found.lock().unwrap() = info.clone().zip(result);
-    }
-    tray::refresh_tooltip(app);
-    let _ = app.emit("update-available", info.as_ref().map(|i| i.version.clone()));
+    set_found(app, info.clone().zip(result));
     Ok(info)
 }
 
@@ -197,22 +247,53 @@ fn sleep_ms(ms: i64) {
     std::thread::sleep(Duration::from_millis(ms.max(0) as u64));
 }
 
-/// Installs the pending update unless the popup is open, in which case it waits 10 minutes
-/// and asks again. Returns when there is nothing to install or the install failed (retried
-/// at the next cycle). A successful install does not return on Windows: the app exits and
-/// the installer relaunches it.
+/// The pending update, if a check found one.
+fn pending(app: &AppHandle) -> Option<(String, Update)> {
+    let state = app.try_state::<UpdateState>()?;
+    let found = state.found.lock().unwrap();
+    found.as_ref().map(|(i, u)| (i.version.clone(), u.clone()))
+}
+
+/// Silent install: downloads the found update in the background, then installs it once no
+/// Hikae window is visible. That is asked right before the installer starts (the install
+/// exits the app), so a window opened during the download is never closed under the user;
+/// while one is open it waits 10 minutes and asks again. Returns when there is nothing to
+/// install, another install holds the slot, the update was superseded or forgotten by a
+/// later check, or the download or install failed (retried at the next cycle). A
+/// successful install does not return on Windows: the installer relaunches the app.
 fn install_when_idle(app: &AppHandle) {
+    let state = app.state::<UpdateState>();
+    let Some((version, update)) = pending(app) else {
+        return;
+    };
+    let bytes = {
+        let Some(_slot) = state.begin_install() else {
+            return;
+        };
+        match tauri::async_runtime::block_on(update.download(|_, _| {}, || {})) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::warn!("downloading update failed: {e}; retrying at the next cycle");
+                return;
+            }
+        }
+    };
     loop {
-        let found = pending_version(app).is_some();
-        match next_action(is_configured(app), crate::popup::is_visible(app), found) {
+        let still_pending = pending_version(app).as_deref() == Some(version.as_str());
+        match next_action(is_configured(app), app_busy(app), still_pending) {
             Action::NotConfigured | Action::Nothing => return,
             Action::Defer => {
-                log::info!("update ready but the popup is open; trying again in 10 minutes");
+                log::info!("update downloaded but a Hikae window is open; trying again in 10 minutes");
                 sleep_ms(DEFER_MS);
             }
             Action::Install => {
-                if tauri::async_runtime::block_on(install(app)).is_err() {
-                    log::warn!("silent update failed; retrying at the next cycle");
+                let Some(_slot) = state.begin_install() else {
+                    return;
+                };
+                publish(app, UpdateResult::Installing { version: version.clone() });
+                if let Err(e) = update.install(&bytes) {
+                    log::warn!("installing update failed: {e}; retrying at the next cycle");
+                    publish(app, UpdateResult::Available { version });
                 }
                 return;
             }
@@ -232,11 +313,13 @@ pub fn spawn_scheduler(app: AppHandle) {
             if should_check(last_check(&app), crate::now_ms()) {
                 stamp_check(&app);
                 match tauri::async_runtime::block_on(check(&app)) {
-                    Ok(Some(info)) => log::info!("update {} is available", info.version),
+                    Ok(Some(info)) => {
+                        log::info!("update {} is available", info.version);
+                        install_when_idle(&app);
+                    }
                     Ok(None) => log::info!("no update available"),
                     Err(_) => log::warn!("update check failed; retrying at the next cycle"),
                 }
-                install_when_idle(&app);
             }
             sleep_ms(wake_after_ms(last_check(&app), crate::now_ms()));
         }
@@ -262,25 +345,20 @@ pub fn check_from_tray(app: &AppHandle) {
     });
 }
 
-/// Downloads and installs the pending update, then relaunches. On Windows the plugin starts
-/// the installer and exits the process itself (the installer relaunches the app), so this
-/// only returns on failure there. Does nothing while another install is running.
+/// Manual install (About, tray): downloads and installs the pending update right away,
+/// then relaunches. The user asked for it, so open windows do not hold it back. On Windows
+/// the plugin starts the installer and exits the process itself (the installer relaunches
+/// the app), so this only returns on failure there.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<UpdateState>();
-    let pending = {
-        let found = state.found.lock().unwrap();
-        found.as_ref().map(|(i, u)| (i.version.clone(), u.clone()))
-    };
-    let Some((version, update)) = pending else {
+    let Some((version, update)) = pending(app) else {
         return Err("No update is available.".to_string());
     };
-    if state.installing.swap(true, Ordering::SeqCst) {
-        log::info!("an update install is already running");
-        return Ok(());
-    }
+    let Some(_slot) = state.begin_install() else {
+        return Err("The update is already being downloaded. Try again in a minute.".to_string());
+    };
     publish(app, UpdateResult::Installing { version: version.clone() });
     let installed = update.download_and_install(|_, _| {}, || {}).await;
-    state.installing.store(false, Ordering::SeqCst);
     if let Err(e) = installed {
         log::warn!("installing update failed: {e}");
         publish(app, UpdateResult::Available { version });
@@ -292,7 +370,8 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Action, NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, next_action, should_check, wake_after_ms,
+        Action, NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
+        wake_after_ms,
     };
 
     const MINUTE: i64 = 60 * 1000;
@@ -321,7 +400,7 @@ mod tests {
 
     #[test]
     fn next_action_covers_every_case() {
-        // (configured, popup visible, found) -> action
+        // (configured, busy, found) -> action
         let table = [
             (false, false, false, Action::NotConfigured),
             (false, true, true, Action::NotConfigured),
@@ -330,9 +409,29 @@ mod tests {
             (true, true, true, Action::Defer),
             (true, false, true, Action::Install),
         ];
-        for (configured, popup_visible, found, want) in table {
-            assert_eq!(next_action(configured, popup_visible, found), want, "{configured} {popup_visible} {found}");
+        for (configured, busy, found, want) in table {
+            assert_eq!(next_action(configured, busy, found), want, "{configured} {busy} {found}");
         }
+    }
+
+    #[test]
+    fn busy_while_any_hikae_window_is_visible() {
+        // Popup, Settings and Welcome all count: a relaunch would drop their state.
+        assert!(!is_busy([]));
+        assert!(!is_busy([false, false, false]));
+        assert!(is_busy([false, true, false]));
+        assert!(is_busy([true]));
+    }
+
+    #[test]
+    fn one_install_at_a_time_and_the_flag_clears_on_drop() {
+        let state = UpdateState::default();
+        let guard = state.begin_install().expect("first install starts");
+        assert!(state.is_installing());
+        assert!(state.begin_install().is_none(), "a second install must not start");
+        drop(guard);
+        assert!(!state.is_installing());
+        assert!(state.begin_install().is_some());
     }
 
     #[test]

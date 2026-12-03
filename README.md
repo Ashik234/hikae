@@ -56,8 +56,9 @@ that Hikae lives in the tray.
 - **Starts with Windows.** On by default in the welcome window; turn it off or on again in
   **Settings › General**.
 - **Updates itself silently.** Hikae checks GitHub Releases at startup and every 6 hours,
-  installs a new version without asking and restarts (a few seconds). If the popup is open
-  at that moment it waits 10 minutes. Tray › Check for updates installs one straight away.
+  installs a new version without asking and restarts (a few seconds). While the popup,
+  Settings or the welcome window is open it waits, trying again every 10 minutes.
+  Tray › Check for updates installs one straight away.
 
 ## Using it
 

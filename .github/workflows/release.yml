@@ -1,5 +1,6 @@
 # Builds the signed NSIS installer and publishes the GitHub Release (with latest.json for
 # the in-app updater) when a version tag is pushed. See docs/RELEASING.md.
+# Actions are pinned to full commit SHAs (version in the trailing comment).
 name: Release
 
 on:
@@ -17,7 +18,7 @@ jobs:
       # msys perl.
       OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the signing key and versions
         shell: pwsh
@@ -53,22 +54,22 @@ jobs:
           }
           Write-Host "Releasing $want."
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
 
       # rustup on the runner picks up rust-toolchain.toml.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
       # aws-lc-sys needs NASM.
-      - uses: ilammy/setup-nasm@v1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

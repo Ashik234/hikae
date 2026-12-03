@@ -287,7 +287,7 @@ Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = nee
       its tag), then Tray › Check for updates (and Settings › About) finds it, installs it
       with no prompt or installer window and restarts into the new version. Leaving the app
       running (or restarting it) more than 6 hours after its last check updates it on its
-      own; with the popup open at that moment the install waits 10 minutes.
+      own; while the popup, Settings or Welcome is open at install time it waits 10 minutes.
 - [ ] **Migration backup**: on a throwaway profile (`HIKAE_PROFILE_DIR`), start a build with a
       newer schema over an older database: a backup copy is written before migrating and the
       history is intact.
