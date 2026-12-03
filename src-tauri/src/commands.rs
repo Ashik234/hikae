@@ -55,7 +55,7 @@ pub fn img_response(store: &Store, path: &str) -> (u16, Vec<u8>) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_items(
     store: State<'_, Arc<Store>>,
     query: String,
@@ -66,57 +66,57 @@ pub fn search_items(
     store.search(&q, now_ms()).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn frequent_items(store: State<'_, Arc<Store>>) -> Result<Vec<ItemSummary>, String> {
     store.frequent(FREQUENT_LIMIT, now_ms()).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn item_detail(store: State<'_, Arc<Store>>, id: i64) -> Result<Option<ItemDetail>, String> {
     store.item_detail(id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_boards(store: State<'_, Arc<Store>>) -> Result<Vec<Board>, String> {
     store.list_boards().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_board(store: State<'_, Arc<Store>>, name: String) -> Result<Board, String> {
     store.create_board(&name).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_board(store: State<'_, Arc<Store>>, id: i64, name: String) -> Result<(), String> {
     store.rename_board(id, &name).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_board(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
     store.delete_board(id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reorder_boards(store: State<'_, Arc<Store>>, ids: Vec<i64>) -> Result<(), String> {
     store.reorder_boards(&ids).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_to_board(store: State<'_, Arc<Store>>, item_id: i64, board_id: i64) -> Result<(), String> {
     store.add_to_board(item_id, board_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_from_board(store: State<'_, Arc<Store>>, item_id: i64, board_id: i64) -> Result<(), String> {
     store.remove_from_board(item_id, board_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_item(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
     store.delete_item(id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn copy_ocr_text(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
     let detail = store.item_detail(id).map_err(|e| e.to_string())?;
     match detail.and_then(|d| d.ocr_text).filter(|t| !t.is_empty()) {
@@ -274,7 +274,7 @@ pub fn open_licenses() -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_history(store: State<'_, Arc<Store>>) -> Result<usize, String> {
     store.clear_history().map_err(|e| e.to_string())
 }

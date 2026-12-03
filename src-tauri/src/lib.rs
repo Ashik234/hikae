@@ -231,7 +231,11 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
 
-    prune_now(&store, &app.state::<SettingsState>());
+    // Off the main thread: the prune can wait on the store lock or run long.
+    {
+        let (store, handle) = (store.clone(), app.handle().clone());
+        std::thread::spawn(move || prune_now(&store, &handle.state::<SettingsState>()));
+    }
 
     if let Some(ocr_rx) = app.state::<WorkerReceivers>().ocr_rx.lock().unwrap().take() {
         // Also processes images left pending by earlier runs.
