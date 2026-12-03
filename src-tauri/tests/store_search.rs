@@ -170,34 +170,48 @@ fn scope_is_applied_before_candidate_cap() {
     let t = temp_store();
     let s = &t.store;
     let pad = "padding words to lower the bm25 rank ".repeat(20);
-    // Oldest, lowest-ranked matches: links on a board.
-    let work = s.create_board("Work").unwrap();
+    // Oldest, lowest-ranked matches: plain links, on no board and never pasted, so only the
+    // filter inside the capped queries can surface them.
     let mut links = Vec::new();
     for n in 0..3 {
-        let id = s
-            .insert_or_bump(item(ItemKind::Link, &format!("https://example.com/needle/{n} {pad}")), n)
-            .unwrap()
-            .id;
-        s.add_to_board(id, work.id).unwrap();
-        links.push(id);
+        links.push(
+            s.insert_or_bump(item(ItemKind::Link, &format!("https://example.com/needle/{n} {pad}")), n)
+                .unwrap()
+                .id,
+        );
     }
     // More short, better-ranked matches than the candidate cap.
     for n in 0..5100i64 {
         s.insert_or_bump(text(&format!("needle {n}")), 100 + n).unwrap();
     }
-    let ids = |r: Vec<ItemSummary>| {
-        let mut v: Vec<i64> = r.iter().map(|i| i.id).collect();
-        v.sort();
-        v
-    };
     for query in ["needle", "ne"] {
         let by_filter = s.search(&SearchQuery { filter: Filter::Links, ..q(query) }, 20_000).unwrap();
-        assert_eq!(ids(by_filter), links, "filter, query {query:?}");
-        let by_board = s.search(&SearchQuery { board_id: Some(work.id), ..q(query) }, 20_000).unwrap();
-        assert_eq!(ids(by_board), links, "board, query {query:?}");
+        let mut ids: Vec<i64> = by_filter.iter().map(|i| i.id).collect();
+        ids.sort();
+        assert_eq!(ids, links, "filter, query {query:?}");
     }
     let capped = s.search(&SearchQuery { limit: 7, ..q("needle") }, 20_000).unwrap();
     assert_eq!(capped.len(), 7);
+}
+
+#[test]
+fn boosted_old_items_are_found_beyond_the_match_cap() {
+    let t = temp_store();
+    let s = &t.store;
+    let on_board = s.insert_or_bump(text("needle on a board"), 1).unwrap().id;
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    s.add_to_board(on_board, pinned).unwrap();
+    let pasted = s.insert_or_bump(text("needle that was pasted"), 2).unwrap().id;
+    s.record_paste(pasted, 3).unwrap();
+    // More newer, never re-copied matches than either bounded candidate set holds.
+    for n in 0..1100i64 {
+        s.insert_or_bump(text(&format!("needle plain {n:04}")), 100 + n).unwrap();
+    }
+    for query in ["needle", "ne"] {
+        let ids: Vec<i64> = s.search(&q(query), 5000).unwrap().iter().map(|i| i.id).collect();
+        assert!(ids.contains(&on_board), "board item, query {query:?}");
+        assert!(ids.contains(&pasted), "pasted item, query {query:?}");
+    }
 }
 
 #[test]
