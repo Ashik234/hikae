@@ -125,3 +125,62 @@ pub fn open_or_recover(dir: &Path, now_ms: i64) -> Result<(Store, bool), StoreEr
         other => other,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Filter;
+
+    /// Spec testing section: create → migrate → verify against a temp encrypted DB file.
+    #[test]
+    fn v1_encrypted_file_migrates_on_open_and_keeps_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DB_FILE);
+        let key = [7u8; 32];
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", crypto::key_hex(&key))).unwrap();
+            conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+            migrations::migrate_to(&conn, 0, 1).unwrap();
+            conn.execute_batch(
+                "INSERT INTO items(id, kind, text, image, thumb, hash, byte_size, created_at, last_copied_at, use_count, frecency, frecency_updated_at)
+                 VALUES (11, 'image', NULL, x'89504e470d0a1a0a', x'0102', x'a1', 8, 10, 20, 0, 1.0, 20),
+                        (12, 'text', 'plain note', NULL, NULL, x'a2', 10, 11, 21, 0, 1.0, 21),
+                        (13, 'link', 'https://example.org/page', NULL, NULL, x'a3', 24, 12, 22, 2, 1.5, 22);
+                 INSERT INTO items_fts(rowid, body, title, ocr) VALUES
+                        (11, '', '', 'invoice 42'), (12, 'plain note', '', ''), (13, 'https://example.org/page', 'Quarterly Gizmo', '');
+                 INSERT INTO link_meta(item_id, title, favicon, status) VALUES (13, 'Quarterly Gizmo', x'ff00', 'ok');
+                 INSERT INTO ocr(item_id, text, lang, status) VALUES (11, 'invoice 42', 'en', 'ok');
+                 INSERT INTO boards(id, name, position) VALUES (5, 'Work', 1);
+                 INSERT INTO board_items(board_id, item_id, position) VALUES (5, 12, 0);
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path, &key).unwrap();
+
+        assert_eq!(store.schema_version().unwrap(), 2);
+        assert!(with_suffix(&path, ".bak-v1").exists());
+        let conn = store.conn.lock().unwrap();
+        let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(one("SELECT count(*) FROM items"), 3);
+        assert_eq!(one("SELECT count(*) FROM items WHERE id IN (11, 12, 13)"), 3);
+        assert_eq!(one("SELECT count(*) FROM items WHERE id = 11 AND image = x'89504e470d0a1a0a' AND thumb = x'0102'"), 1);
+        assert_eq!(one("SELECT count(*) FROM items WHERE id = 12 AND text = 'plain note'"), 1);
+        assert_eq!(one("SELECT count(*) FROM link_meta WHERE item_id = 13 AND title = 'Quarterly Gizmo' AND favicon = x'ff00'"), 1);
+        assert_eq!(one("SELECT count(*) FROM ocr WHERE item_id = 11 AND text = 'invoice 42'"), 1);
+        assert_eq!(one("SELECT count(*) FROM board_items WHERE board_id = 5 AND item_id = 12"), 1);
+        // F3: never-pasted items lose the stale frecency, the pasted one keeps it.
+        assert_eq!(one("SELECT count(*) FROM items WHERE frecency = 0 AND frecency_updated_at IS NULL AND id IN (11, 12)"), 2);
+        assert_eq!(one("SELECT count(*) FROM items WHERE id = 13 AND frecency = 1.5"), 1);
+        drop(conn);
+
+        let search = |text: &str| {
+            let q = SearchQuery { text: text.into(), filter: Filter::All, board_id: None, limit: 50 };
+            store.search(&q, 100).unwrap().iter().map(|i| i.id).collect::<Vec<_>>()
+        };
+        assert_eq!(search("invoice"), vec![11]);
+        assert_eq!(search("gizmo"), vec![13]);
+    }
+}

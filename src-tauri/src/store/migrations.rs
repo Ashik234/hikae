@@ -87,6 +87,10 @@ DROP TABLE items;
 ALTER TABLE items_v2 RENAME TO items;
 CREATE INDEX idx_items_last_copied_at ON items(last_copied_at);
 CREATE INDEX idx_items_frecency ON items(frecency);
+-- Builds before this one inserted every item at frecency 1.0 and bumped it on each copy, so
+-- every old item would count as boosted (outside the search candidate bound, ranked up).
+-- Only pastes raise frecency now; reset the items that were never pasted.
+UPDATE items SET frecency = 0, frecency_updated_at = NULL WHERE use_count = 0;
 ";
 
 pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
@@ -97,7 +101,7 @@ pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
 /// a table rebuild drops the old `items`, and with them on that would cascade-delete every
 /// board entry, link title and OCR text. Each migration checks them before it commits, and
 /// they are back on afterwards.
-fn migrate_to(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<()> {
+pub(super) fn migrate_to(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = OFF")?;
     let result = (from..to).try_for_each(|v| {
         let tx = conn.unchecked_transaction()?;
@@ -138,7 +142,8 @@ mod tests {
             "INSERT INTO items(id, kind, text, image, thumb, hash, byte_size, source_app, created_at,
                                last_copied_at, last_used_at, use_count, frecency, frecency_updated_at, meta_json)
              VALUES (5, 'image', NULL, x'0102', x'03', x'aa', 2, 'app.exe', 10, 20, 30, 4, 1.5, 40, '{}'),
-                    (9, 'link', 'https://x.y', NULL, NULL, x'bb', 11, NULL, 11, 21, NULL, 0, 0, NULL, NULL);
+                    (9, 'link', 'https://x.y', NULL, NULL, x'bb', 11, NULL, 11, 21, NULL, 0, 0, NULL, NULL),
+                    (10, 'text', 'stale', NULL, NULL, x'cc', 5, NULL, 12, 22, NULL, 0, 1.0, 22, NULL);
              INSERT INTO items_fts(rowid, body, title, ocr) VALUES (5, '', '', 'invoice'), (9, 'https://x.y', 'Title', '');
              INSERT INTO link_meta(item_id, title, status) VALUES (9, 'Title', 'ok');
              INSERT INTO ocr(item_id, text, status) VALUES (5, 'invoice', 'ok');
@@ -146,7 +151,7 @@ mod tests {
         )
         .unwrap();
         let before: Vec<String> = {
-            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items ORDER BY id").unwrap();
+            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items WHERE id != 10 ORDER BY id").unwrap();
             st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
         };
 
@@ -156,10 +161,15 @@ mod tests {
         let cols = columns(&conn);
         assert_eq!(cols[cols.len() - 3..], ["text", "thumb", "image"]);
         let after: Vec<String> = {
-            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items ORDER BY id").unwrap();
+            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items WHERE id != 10 ORDER BY id").unwrap();
             st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
         };
         assert_eq!(after, before);
+        // Stale frecency of never-pasted items is reset; pasted items keep theirs.
+        let stale: (f64, Option<i64>) =
+            conn.query_row("SELECT frecency, frecency_updated_at FROM items WHERE id = 10", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(stale, (0.0, None));
+        assert_eq!(count(&conn, "SELECT count(*) FROM items WHERE frecency > 0"), 1);
         // Children survived the rebuild, the indexes are back, and foreign keys are on again.
         assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 2);
         assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 1);
