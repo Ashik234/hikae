@@ -41,7 +41,7 @@ items). The author was using the PC (browser, video) during the runs, so expect 
 | Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median (app, before the B2 fix). 10k items (store, after the B2 fix): **p95 5.7–27.5 ms** for every query class, worst a word in 20% of items; varied corpus p95 9.1 ms | met (store-level at 10k; app round trip at 10k not re-measured) |
 | Idle CPU ≈ 0% | **0.07% of one core** over 10 min (0.42 s CPU, all in the WebView2 browser process; `hikae.exe` itself 0.000 s) | met |
 | Idle memory ≤ 150 MB private working set | **17–21 MB** idle after the popup was used; 42 MB before first use; 53 MB while shown | met |
-| Text capture → stored ≤ 50 ms | not measured separately | — |
+| Text capture → stored ≤ 50 ms | not measured yet (needs a run with clipboard access; method below) | — |
 
 ### How each number was taken
 
@@ -95,6 +95,13 @@ old code; its p95 is noisy (the per-phase run of the same code measured `invoice
 26.3 / 87.5 ms). A 2-letter query with no match at all (`qz`, a full `LIKE` scan) took
 6.6 / 7.7 ms after, 8.2 / 34.0 ms before. Not re-measured after the fix: the app's IPC round
 trip and keystroke → painted at 10k items.
+
+**Capture → stored** (not yet measured). With the release build on a seeded profile, a script
+sets a short test text on the clipboard 10 times, 2 s apart, noting the system time right after
+each `SetText` returns; a listener for the `history-changed` event injected into the popup
+page (WebView2 `--remote-debugging-port`) notes `Date.now()` when each event arrives. Capture
+→ stored is the difference, an upper bound since it includes the event's trip to the page.
+Report the median and the maximum; budget 50 ms (spec §9).
 
 **Idle CPU.** `TotalProcessorTime` of `hikae.exe` plus every descendant `msedgewebview2.exe`
 (found through `Win32_Process.ParentProcessId`), sampled at the start and end of a 10-minute
