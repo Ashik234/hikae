@@ -75,7 +75,7 @@ Rust tests were green at `03cc23f`. Task 1 finishes and proves this work; it doe
 
 - [ ] **Step 1: Read the WIP diff (`git show 03cc23f`).** List each backlog acceptance point for B1, B4, B5, B6 and B7 as covered or missing in your report.
 - [ ] **Step 2: Fill the test gaps.** Each of these tests must exist and pass (add the missing ones):
-  - `imaging::size_guard_uses_dimensions_only`: `rgba_size_ok(8192, 8192)` is false; `rgba_size_ok(7680, 4320)` is true.
+  - `imaging::size_guard_uses_dimensions_only`: `rgba_size_ok(8193, 8192)` is false; `rgba_size_ok(8192, 8192)` (exactly 256 MiB) and `rgba_size_ok(7680, 4320)` are true.
   - `ingest::stores_4k_screenshot`: 3840×2160 → `Stored { kind: Image }`.
   - `ingest::skips_image_whose_png_is_over_the_cap`: with a small cap passed to `ingest_capped`, noise → not stored.
   - `ingest::gate_skips_own_writes_then_applies_privacy_rules`: sequence == last self-write → `Gate::SelfWrite`; then the privacy flags, ignored app and pause apply, in that order.
