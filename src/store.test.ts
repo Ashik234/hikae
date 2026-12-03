@@ -78,3 +78,41 @@ test('setQuery, setFilter and setBoard reset selection to the top', async () => 
   }
   await vi.waitFor(() => expect(searchArgs.length).toBeGreaterThanOrEqual(3));
 });
+
+describe('overlapping refreshes and settle', () => {
+  let resolvers: Array<(v: ItemSummary[]) => void>;
+  beforeEach(() => {
+    resolvers = [];
+    clearMocks();
+    mockIPC((cmd) => {
+      if (cmd === 'search_items') return new Promise<ItemSummary[]>((r) => resolvers.push(r));
+      return [];
+    });
+  });
+
+  test('stale_refresh_is_ignored', async () => {
+    const older = usePopupStore.getState().refresh();
+    const newer = usePopupStore.getState().refresh();
+    await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+    resolvers[1]([item(2)]);
+    await newer;
+    resolvers[0]([item(1)]);
+    await older;
+    expect(usePopupStore.getState().items.map((i) => i.id)).toEqual([2]);
+    expect(usePopupStore.getState().pending).toBe(false);
+  });
+
+  test('settle flushes the debounce and waits for the refresh', async () => {
+    usePopupStore.getState().setQuery('abc');
+    expect(usePopupStore.getState().pending).toBe(true);
+    expect(resolvers).toHaveLength(0);
+    let done = false;
+    const settled = usePopupStore.getState().settle().then(() => (done = true));
+    await vi.waitFor(() => expect(resolvers).toHaveLength(1));
+    expect(done).toBe(false);
+    resolvers[0]([item(5)]);
+    await settled;
+    expect(usePopupStore.getState().items.map((i) => i.id)).toEqual([5]);
+    expect(usePopupStore.getState().pending).toBe(false);
+  });
+});

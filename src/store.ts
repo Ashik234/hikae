@@ -21,19 +21,24 @@ export interface PopupState {
   shelfIndex: number;
   boardsIndex: number;
   menu: { id: number; x: number; y: number } | null;
+  /** True from a query/filter/summon change until the matching refresh has landed. */
+  pending: boolean;
   setQuery(q: string): void;
   setFilter(f: Filter): void;
   setBoard(id: number | null): void;
   /** Re-runs search + frequent + boards; keeps selection clamped. */
   refresh(): Promise<void>;
   move(delta: number): void;
-  /** On popup-shown: clears query/filter/board, selected=0, zone='list', closes overlays. */
+  /** Flushes the debounce timer and awaits the latest refresh, so `items` is fresh. */
+  settle(): Promise<void>;
+  /** On popup-shown: clears items/query/filter/board, selected=0, zone='list', closes overlays; pending until refreshed. */
   reset(): void;
 }
 
 const QUERY_DEBOUNCE_MS = 30;
 let requestCounter = 0;
 let queryTimer: ReturnType<typeof setTimeout> | undefined;
+let latestRefresh: Promise<void> | undefined;
 
 const initial = {
   query: '',
@@ -54,11 +59,15 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   items: [],
   frequent: [],
   boards: [],
+  pending: false,
 
   setQuery(q) {
-    set({ query: q, selected: 0 });
+    set({ query: q, selected: 0, pending: true });
     clearTimeout(queryTimer);
-    queryTimer = setTimeout(() => void get().refresh(), QUERY_DEBOUNCE_MS);
+    queryTimer = setTimeout(() => {
+      queryTimer = undefined;
+      void get().refresh();
+    }, QUERY_DEBOUNCE_MS);
   },
   setFilter(f) {
     set({ filter: f, selected: 0 });
@@ -69,21 +78,51 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     void get().refresh();
   },
 
-  async refresh() {
+  refresh() {
     const req = ++requestCounter;
+    set({ pending: true });
     const { query, filter, boardId } = get();
-    const [items, frequent, boards] = await Promise.all([
-      searchItems(query, filter, boardId),
-      frequentItems(),
-      listBoards(),
-    ]);
-    if (req !== requestCounter) return; // stale response
-    set((s) => ({
-      items,
-      frequent,
-      boards,
-      selected: Math.max(0, Math.min(s.selected, items.length - 1)),
-    }));
+    const run = (async () => {
+      try {
+        const [items, frequent, boards] = await Promise.all([
+          searchItems(query, filter, boardId),
+          frequentItems(),
+          listBoards(),
+        ]);
+        if (req !== requestCounter) return; // stale response
+        set((s) => ({
+          items,
+          frequent,
+          boards,
+          pending: false,
+          selected: Math.max(0, Math.min(s.selected, items.length - 1)),
+        }));
+      } catch (err) {
+        if (req === requestCounter) set({ pending: false });
+        throw err;
+      }
+    })();
+    latestRefresh = run;
+    return run;
+  },
+
+  async settle() {
+    if (queryTimer !== undefined) {
+      clearTimeout(queryTimer);
+      queryTimer = undefined;
+      void get().refresh().catch(() => {});
+    } else if (get().pending && !latestRefresh) {
+      void get().refresh().catch(() => {});
+    }
+    // A newer refresh may start while we wait; loop until the latest one is the one we awaited.
+    for (let seen: Promise<void> | undefined; latestRefresh && latestRefresh !== seen; ) {
+      seen = latestRefresh;
+      try {
+        await seen;
+      } catch {
+        // a failed refresh leaves the previous items; the caller proceeds with them
+      }
+    }
   },
 
   move(delta) {
@@ -94,6 +133,8 @@ export const usePopupStore = create<PopupState>((set, get) => ({
 
   reset() {
     clearTimeout(queryTimer);
-    set({ ...initial });
+    queryTimer = undefined;
+    latestRefresh = undefined;
+    set({ ...initial, items: [], pending: true });
   },
 }));

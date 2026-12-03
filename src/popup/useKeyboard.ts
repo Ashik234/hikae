@@ -10,10 +10,26 @@ const ZONES: Zone[] = ['list', 'shelf', 'boards'];
 let pasting = false;
 
 /** Pastes an item; ignored while another paste is in flight (the backend has no guard). */
-export async function pasteGuarded(id: number, plain: boolean): Promise<void> {
+export function pasteGuarded(id: number, plain: boolean): Promise<void> {
+  return pasteResolved(() => id, plain, false);
+}
+
+/**
+ * Pastes the item `resolve` returns. With `fresh`, first waits for pending search results and
+ * resolves afterwards, so a key pressed right after typing or summoning never pastes a stale row.
+ * The in-flight lock is taken before the wait, so repeated keys during it are ignored.
+ */
+async function pasteResolved(
+  resolve: () => number | undefined | Promise<number | undefined>,
+  plain: boolean,
+  fresh = true,
+): Promise<void> {
   if (pasting) return;
   pasting = true;
   try {
+    if (fresh) await usePopupStore.getState().settle();
+    const id = await resolve();
+    if (id === undefined) return;
     // 'clipboardOnly' means the backend already hid the popup; nothing more to do either way.
     await pasteItem(id, plain);
   } catch (err) {
@@ -79,15 +95,28 @@ export function handleKeyDown(e: KeyboardEvent) {
   const chip = chips[Math.min(s.shelfIndex, chips.length - 1)];
   const current = s.items[s.selected];
   const target = zone === 'shelf' ? chip : current;
+  // Re-resolved after settle(): the list may have changed while results were pending.
+  const freshTarget = () => {
+    const f = usePopupStore.getState();
+    if (zone === 'shelf') {
+      const c = f.frequent.slice(0, SHELF_MAX);
+      return c[Math.min(f.shelfIndex, c.length - 1)]?.id;
+    }
+    return f.items[f.selected]?.id;
+  };
   // Typing a query in the search box: Space and Delete belong to the text field.
   const typing = e.target instanceof HTMLInputElement && s.query !== '';
   const plainCtrl = e.ctrlKey && !e.altKey && !e.shiftKey;
 
   if (plainCtrl && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
-    const index = renderedIndexForHint(Number(e.key));
-    const item = index === undefined ? undefined : s.items[index];
-    if (item) void pasteGuarded(item.id, false);
+    const hint = Number(e.key);
+    void pasteResolved(async () => {
+      // Hints are published from a post-commit effect; let the fresh render land first.
+      await new Promise((r) => setTimeout(r, 0));
+      const index = renderedIndexForHint(hint);
+      return index === undefined ? undefined : usePopupStore.getState().items[index]?.id;
+    }, false);
     return;
   }
   if (plainCtrl && e.key.toLowerCase() === 'b') {
@@ -126,7 +155,7 @@ export function handleKeyDown(e: KeyboardEvent) {
           toggleBoard(board.id);
           usePopupStore.setState({ zone: 'list', selected: 0 });
         }
-      } else if (target) void pasteGuarded(target.id, e.shiftKey);
+      } else void pasteResolved(freshTarget, e.shiftKey);
       break;
     case ' ':
       if (typing) break;

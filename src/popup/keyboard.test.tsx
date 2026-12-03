@@ -1,5 +1,5 @@
 import type { VirtualItem } from '@tanstack/react-virtual';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
@@ -12,6 +12,7 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let items: ItemSummary[];
 let details: Record<number, ItemDetail>;
+let searchImpl: (args: Record<string, unknown>) => ItemSummary[] | Promise<ItemSummary[]>;
 let pasteResult: () => Promise<string> | string;
 let restoreLayout: () => void;
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   items = Array.from({ length: 12 }, (_, i) => makeItem(i + 1));
   details = {};
   pasteResult = () => 'pasted';
+  searchImpl = () => items;
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [] });
   mockIPC(
@@ -31,7 +33,7 @@ beforeEach(() => {
       calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
       switch (cmd) {
         case 'search_items':
-          return items;
+          return searchImpl((args ?? {}) as Record<string, unknown>);
         case 'frequent_items':
           return [];
         case 'list_boards':
@@ -268,4 +270,71 @@ test('numberHints with scrollTop > 0 skips scrolled-off rows', () => {
   // viewport 300: rows whose midpoint (start + 26) <= 410 -> index <= 7
   expect(hints.get(7)).toBe(5);
   expect(hints.get(8)).toBeUndefined();
+});
+
+describe('keyboard actions wait for fresh results', () => {
+  const deferredSearch = () => {
+    let resolve!: (v: ItemSummary[]) => void;
+    const promise = new Promise<ItemSummary[]>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const press = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+
+  test('enter_after_fast_typing_pastes_fresh_top', async () => {
+    items = [makeItem(1), makeItem(2)];
+    await renderPopup();
+    const d = deferredSearch();
+    searchImpl = (a) => (a.query === 'inv' ? d.promise : items);
+    act(() => usePopupStore.getState().setQuery('inv'));
+    press({ key: 'Enter' });
+    await vi.waitFor(() => expect(called('search_items').some((c) => c.args.query === 'inv')).toBe(true));
+    expect(called('paste_item')).toHaveLength(0);
+    d.resolve([makeItem(99)]);
+    await vi.waitFor(() => expect(called('paste_item')).toHaveLength(1));
+    expect(called('paste_item')[0].args).toEqual({ id: 99, plain: false });
+  });
+
+  test('ctrl_digit_waits_for_refresh', async () => {
+    items = [makeItem(1), makeItem(2)];
+    await renderPopup();
+    const d = deferredSearch();
+    searchImpl = (a) => (a.query === 'inv' ? d.promise : items);
+    act(() => usePopupStore.getState().setQuery('inv'));
+    press({ key: '1', ctrlKey: true });
+    await vi.waitFor(() => expect(called('search_items').some((c) => c.args.query === 'inv')).toBe(true));
+    expect(called('paste_item')).toHaveLength(0);
+    d.resolve([makeItem(99)]);
+    await vi.waitFor(() => expect(called('paste_item')).toHaveLength(1));
+    expect(called('paste_item')[0].args).toEqual({ id: 99, plain: false });
+  });
+
+  test('summon_does_not_paste_previous_session_result', async () => {
+    items = [makeItem(1), makeItem(2)];
+    await renderPopup();
+    const d = deferredSearch();
+    searchImpl = () => d.promise;
+    act(() => usePopupStore.getState().reset());
+    expect(usePopupStore.getState().items).toEqual([]);
+    expect(usePopupStore.getState().pending).toBe(true);
+    press({ key: 'Enter' });
+    void usePopupStore.getState().refresh();
+    await Promise.resolve();
+    expect(called('paste_item')).toHaveLength(0);
+    d.resolve([makeItem(50)]);
+    await vi.waitFor(() => expect(called('paste_item')).toHaveLength(1));
+    expect(called('paste_item')[0].args).toEqual({ id: 50, plain: false });
+  });
+
+  test('repeated enter during the wait pastes once', async () => {
+    await renderPopup();
+    const d = deferredSearch();
+    searchImpl = () => d.promise;
+    act(() => usePopupStore.getState().setQuery('x'));
+    press({ key: 'Enter' });
+    press({ key: 'Enter' });
+    d.resolve([makeItem(7)]);
+    await vi.waitFor(() => expect(called('paste_item')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(called('paste_item')).toHaveLength(1);
+  });
 });
