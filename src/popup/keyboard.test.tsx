@@ -338,3 +338,34 @@ describe('keyboard actions wait for fresh results', () => {
     expect(called('paste_item')).toHaveLength(1);
   });
 });
+
+describe('empty state while results load', () => {
+  const EMPTY = /Nothing here yet/;
+  const pendingSummon = async () => {
+    await renderPopup();
+    let resolve!: (v: ItemSummary[]) => void;
+    searchImpl = () => new Promise<ItemSummary[]>((r) => (resolve = r));
+    act(() => usePopupStore.getState().reset());
+    void usePopupStore.getState().refresh();
+    return () => resolve;
+  };
+
+  test('hidden while the post-summon search is pending', async () => {
+    await pendingSummon();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+  });
+
+  test('shown once the search resolves empty', async () => {
+    const resolveOf = await pendingSummon();
+    await act(async () => resolveOf()([]));
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+  });
+
+  test('rows render once the search resolves with items', async () => {
+    const resolveOf = await pendingSummon();
+    await act(async () => resolveOf()([makeItem(1), makeItem(2)]));
+    expect(await screen.findAllByRole('option')).not.toHaveLength(0);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+  });
+});

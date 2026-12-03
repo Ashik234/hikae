@@ -45,6 +45,7 @@ export default function ItemList() {
   const items = usePopupStore((s) => s.items);
   const selected = usePopupStore((s) => s.selected);
   const query = usePopupStore((s) => s.query);
+  const pending = usePopupStore((s) => s.pending);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [rowH] = useState(readRowHeight);
 
@@ -83,7 +84,8 @@ export default function ItemList() {
   if (items.length === 0) {
     return (
       <div className="list-empty" id={LIST_ID} role="listbox" aria-label="Clipboard history">
-        {query ? (
+        {/* While results load the area stays blank, so a summon never flashes the empty message. */}
+        {pending ? null : query ? (
           <p>No matches for “{query}”</p>
         ) : (
           <p>Nothing here yet. Copy text, a link or an image and it shows up here.</p>
