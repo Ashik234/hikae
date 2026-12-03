@@ -31,7 +31,7 @@ pub(crate) fn shape_allowed(url: &Url) -> bool {
         let k = k.to_ascii_lowercase();
         SECRET_QUERY_KEYS.iter().any(|s| k.contains(s))
     });
-    if secret_key {
+    if secret_key || url.query_pairs().any(|(_, v)| is_opaque_segment(&v)) {
         return false;
     }
     !url.path_segments().is_some_and(|mut segs| segs.any(is_opaque_segment))
@@ -49,7 +49,7 @@ fn host_allowed(url: &Url) -> bool {
 
 fn is_opaque_segment(seg: &str) -> bool {
     seg.len() >= OPAQUE_SEGMENT_LEN
-        && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
         && seg.bytes().any(|b| b.is_ascii_alphabetic())
         && seg.bytes().any(|b| b.is_ascii_digit())
 }
@@ -145,6 +145,24 @@ mod tests {
         assert!(ip_is_public("2606:4700::1111".parse().unwrap()));
         for s in ["::ffff:127.0.0.1", "64:ff9b::a00:1", "fe80::1", "2001:db8::1", "ff02::1", "192.0.2.1", "240.0.0.1", "255.255.255.255"] {
             assert!(!ip_is_public(s.parse().unwrap()), "{s}");
+        }
+    }
+
+    #[test]
+    fn rejects_dotted_tokens_and_opaque_query_values() {
+        for s in [
+            "https://example.com/verify/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+            "https://example.com/login?t=Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg",
+        ] {
+            assert!(!url_allowed(&u(s)), "{s}");
+        }
+        for s in [
+            "https://github.com/tauri-apps/tauri",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://en.wikipedia.org/wiki/Clipboard_(computing)",
+            "https://example.com/blog/2026/12/my-post-title.html",
+        ] {
+            assert!(url_allowed(&u(s)), "{s}");
         }
     }
 
