@@ -289,3 +289,28 @@ Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = nee
 - [ ] **Migration backup**: on a throwaway profile (`HIKAE_PROFILE_DIR`), start a build with a
       newer schema over an older database: a backup copy is written before migrating and the
       history is intact.
+
+### Bug-fix branch owner checks
+
+Left for the owner after `fix/v1-bugfixes`; none could be run by script.
+
+- [x] **Win32 merge gate**: with the clipboard free, run
+      `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored --test-threads=1`
+      (`clipboard_win` including `skipped_clip_is_not_copied`, `gated_read_recognises_own_write`,
+      `image_header_over_the_size_guard_is_not_copied`, `huge_png_header_rejected_before_copy`,
+      `reads_a_4k_dib`; `write::partial_write_still_records_the_sequence`; `paste_win`).
+      *Author run (debug, 2026-12-03):* all passed: 11 clipboard_win, 1 write, 1 paste_win,
+      3 search perf; the clipboard text was saved first and restored.
+- [ ] **Newer schema**: launch with a temp `HIKAE_PROFILE_DIR` whose database has
+      `user_version` above `LATEST_VERSION`: the "newer version" dialog appears, the app exits
+      and the database is untouched.
+- [ ] **Paste target**: summon over a normal window and paste: it lands there; summon from the
+      tray or taskbar: nothing is pasted into the taskbar.
+- [ ] **Heavy items**: copy a 4K screenshot, then search in the popup at once: it stays
+      responsive. OCR "Copy text" works. Capture → stored timing (method above). A real
+      favicon fetch renders under the CSP.
+- [ ] **v1 database upgrade**: first open of an existing v1 database does a one-time rebuild,
+      writes `hikae.db.bak-v1` and leaves the history intact; an older build refuses the v2
+      database.
+- [ ] **Search at 10k items**: app-level round trip (keystroke → painted) feels instant.
+- [ ] **Shipped build**: smoke-test the LTO release build (the smoke runs so far used LTO off, R12).
