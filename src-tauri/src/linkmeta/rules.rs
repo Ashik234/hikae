@@ -13,6 +13,9 @@ const SECRET_QUERY_KEYS: &[&str] = &[
 /// Path segments at least this long, opaque and alphanumeric, look like secrets.
 const OPAQUE_SEGMENT_LEN: usize = 32;
 
+/// ...and must contain a separator-free run at least this long.
+const MIN_OPAQUE_RUN: usize = 16;
+
 /// Static rules: http(s) only, no local or IP-literal hosts, nothing that looks secret.
 pub fn url_allowed(url: &Url) -> bool {
     host_allowed(url) && shape_allowed(url)
@@ -47,11 +50,20 @@ fn host_allowed(url: &Url) -> bool {
     }
 }
 
+/// Opaque token heuristic (Ruling R9): at least 32 chars of `[A-Za-z0-9_.-]` (optionally
+/// followed by 1-2 `=` padding chars) mixing letters and digits, whose longest run between
+/// separators is at least 16 chars and itself mixes letters and digits.
 fn is_opaque_segment(seg: &str) -> bool {
-    seg.len() >= OPAQUE_SEGMENT_LEN
-        && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
-        && seg.bytes().any(|b| b.is_ascii_alphabetic())
-        && seg.bytes().any(|b| b.is_ascii_digit())
+    let body = seg.strip_suffix("==").or_else(|| seg.strip_suffix('=')).unwrap_or(seg);
+    let has_letter_digit = |s: &str| {
+        s.bytes().any(|b| b.is_ascii_alphabetic()) && s.bytes().any(|b| b.is_ascii_digit())
+    };
+    body.len() >= OPAQUE_SEGMENT_LEN
+        && body.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+        && has_letter_digit(body)
+        && body
+            .split(['-', '_', '.'])
+            .any(|run| run.len() >= MIN_OPAQUE_RUN && has_letter_digit(run))
 }
 
 /// True only for globally routable unicast addresses.
@@ -149,21 +161,70 @@ mod tests {
     }
 
     #[test]
-    fn rejects_dotted_tokens_and_opaque_query_values() {
-        for s in [
-            "https://example.com/verify/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
-            "https://example.com/login?t=Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg",
-        ] {
-            assert!(!url_allowed(&u(s)), "{s}");
-        }
-        for s in [
-            "https://github.com/tauri-apps/tauri",
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            "https://en.wikipedia.org/wiki/Clipboard_(computing)",
-            "https://example.com/blog/2026/12/my-post-title.html",
-        ] {
-            assert!(url_allowed(&u(s)), "{s}");
-        }
+    fn blocks_jwt_path() {
+        assert!(!url_allowed(&u("https://example.com/verify/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U")));
+    }
+
+    #[test]
+    fn blocks_opaque_query_token() {
+        assert!(!url_allowed(&u("https://example.com/login?t=Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg")));
+    }
+
+    #[test]
+    fn blocks_opaque_query_token_with_padding() {
+        assert!(!url_allowed(&u("https://example.com/login?t=Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4cXV1eHF1dXg%3D")));
+    }
+
+    #[test]
+    fn allows_github_repo() {
+        assert!(url_allowed(&u("https://github.com/tauri-apps/tauri")));
+    }
+
+    #[test]
+    fn allows_youtube_watch() {
+        assert!(url_allowed(&u("https://www.youtube.com/watch?v=dQw4w9WgXcQ")));
+    }
+
+    #[test]
+    fn allows_wikipedia_parens() {
+        assert!(url_allowed(&u("https://en.wikipedia.org/wiki/Clipboard_(computing)")));
+    }
+
+    #[test]
+    fn allows_blog_html() {
+        assert!(url_allowed(&u("https://example.com/blog/2026/12/my-post-title.html")));
+    }
+
+    #[test]
+    fn allows_long_dotted_slug() {
+        assert!(url_allowed(&u("https://example.com/posts/my-very-long-article-title-2026.html")));
+    }
+
+    #[test]
+    fn allows_release_installer() {
+        assert!(url_allowed(&u("https://example.com/releases/app-v1.2.3-windows-x64-installer-setup.exe")));
+    }
+
+    #[test]
+    fn allows_utm_campaign() {
+        assert!(url_allowed(&u("https://example.com/?utm_campaign=spring-sale-2026-newsletter-promo")));
+    }
+
+    #[test]
+    fn allows_file_param() {
+        assert!(url_allowed(&u("https://example.com/dl?file=annual-report-2026-final-version.pdf")));
+    }
+
+    #[test]
+    fn allows_ref_slug() {
+        assert!(url_allowed(&u("https://example.com/a?ref=my-long-article-slug-2026-edition")));
+    }
+
+    #[test]
+    fn pinned_overblock_youtube_playlist_id() {
+        // Accepted over-block (Ruling R9): a 34-char single-run id with letters and digits
+        // is indistinguishable from an opaque token.
+        assert!(!url_allowed(&u("https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf")));
     }
 
     #[test]
