@@ -3,15 +3,21 @@
 Hikae updates itself from GitHub Releases using `tauri-plugin-updater`. Every update is
 signed; installed copies only accept updates signed with your key.
 
-> **Never commit the private key.** It must not be in the repo, in a `.env` file or in CI
-> logs. **If you lose it, installed copies can never be updated again** (users would have
-> to reinstall by hand), so keep a backup.
+Releases are automated: pushing a tag `vX.Y.Z` makes GitHub Actions
+(`.github/workflows/release.yml`) build the signed NSIS installer and publish the GitHub
+Release with `latest.json`. Installed copies check at startup and every 6 hours, then
+download and install the update silently and restart.
 
-## One-time setup: the signing key (owner only)
+> **Never commit the private key.** It must not be in the repo, in a `.env` file or in CI
+> logs; the workflow reads it only from the repository secrets. **If you lose it, installed
+> copies can never be updated again** (users would have to reinstall by hand), so keep a
+> backup.
+
+## One-time setup (owner only)
 
 Nobody else (including tooling or assistants) should generate, see or handle this key.
 
-1. Generate it (you will be asked for a password):
+1. Generate the signing key (you will be asked for a password):
 
    ```powershell
    npx tauri signer generate -w $env:USERPROFILE\.tauri\hikae.key
@@ -24,15 +30,48 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
 3. Paste the **public** key (the contents of `hikae.key.pub`) into
    `src-tauri/tauri.conf.json`, replacing `REPLACE_WITH_OWNER_PUBKEY` under
    `plugins.updater.pubkey`, and commit that change. Until you do this, the app starts
-   normally but Settings > About reports "Updates are not configured in this build."
-4. Releases that ship with the placeholder can never be updated, so do step 3 before the
+   normally but Settings > About reports "Updates are not configured in this build", and
+   the release workflow refuses to run.
+4. Add two repository secrets on GitHub, at **Settings → Secrets and variables → Actions →
+   New repository secret**:
+   - `TAURI_SIGNING_PRIVATE_KEY`: the full contents of the private key file `hikae.key`.
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
+5. Releases that ship with the placeholder can never be updated, so do step 3 before the
    first public release.
 
 ## Making a release
 
 1. Bump the version in all three places, to the same value:
    `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`
-   (and run a build once so `Cargo.lock` follows).
+   (and run a build or `cargo check` once so `Cargo.lock` follows).
+2. Commit, tag and push:
+
+   ```powershell
+   git commit -am "chore: release vX.Y.Z"
+   git tag vX.Y.Z
+   git push origin main --tags
+   ```
+
+3. Watch the run under the repository's **Actions** tab ("Release"). It fails early with a
+   clear message if the public key is still the placeholder or if the tag does not match
+   the three version files. A release build takes a while (the Rust build dominates).
+4. When it finishes, the release `vX.Y.Z` is published (not a draft, not a prerelease) with
+   `Hikae_X.Y.Z_x64-setup.exe`, its `.sig` and `latest.json`. The app reads
+   `https://github.com/Ashik234/hikae/releases/latest/download/latest.json`, so the
+   release must be the latest non-prerelease one.
+5. Installed copies update themselves within about 6 hours, or at their next start if the
+   last check was longer ago. To see it straight away: Tray > Check for updates (or
+   Settings > About > Check for updates) installs it and restarts on `X.Y.Z`.
+
+If a run fails after the tag was pushed, fix the problem, then move the tag
+(`git tag -f vX.Y.Z`, `git push -f origin vX.Y.Z`) and delete any half-made release on
+GitHub, or release the fix as the next version.
+
+## Manual fallback
+
+Only if the workflow cannot be used.
+
+1. Bump the version as above.
 2. Set the signing variables in the shell you build from (the key path or its contents,
    plus the password):
 
@@ -41,17 +80,15 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<password from your password manager>"
    ```
 
-3. Build with the release config, which turns on updater artifacts (the normal
-   `npm run tauri build` works without a key and produces no `.sig`). The release config
-   builds only the NSIS installer, the one the updater uses (no MSI):
+3. Build with the release config, which turns on updater artifacts and builds only the
+   NSIS installer:
 
    ```powershell
    npm run tauri build -- --config src-tauri/tauri.release.conf.json
    ```
 
-4. In `src-tauri/target/release/bundle/nsis/` you get:
-   - `Hikae_X.Y.Z_x64-setup.exe` (the per-user installer, no admin rights needed)
-   - `Hikae_X.Y.Z_x64-setup.exe.sig` (its signature)
+4. In `src-tauri/target/release/bundle/nsis/` you get `Hikae_X.Y.Z_x64-setup.exe` and
+   `Hikae_X.Y.Z_x64-setup.exe.sig`.
 5. Write `latest.json` (the `signature` value is the whole text of the `.sig` file):
 
    ```json
@@ -68,13 +105,8 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
    }
    ```
 
-6. Create the GitHub Release `vX.Y.Z` and attach the installer, the `.sig` and
-   `latest.json`. The app reads
-   `https://github.com/Ashik234/hikae/releases/latest/download/latest.json`, so
-   the release must be the latest non-prerelease one.
-7. Smoke-test: install the previous version, run it, then Tray > Check for updates (or
-   Settings > About > Check for updates). It should offer the new version; Install and
-   restart should relaunch on `X.Y.Z`.
+6. Create the GitHub Release `vX.Y.Z` (not a draft, not a prerelease) and attach the
+   installer, the `.sig` and `latest.json`.
 
 ## Schema migrations
 

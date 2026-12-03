@@ -43,7 +43,7 @@ encrypted.
 
 ## Install
 
-1. Download `Hikae_x.y.z_x64-setup.exe` from the
+1. Download `Hikae_X.Y.Z_x64-setup.exe` from the
    [latest release](https://github.com/Ashik234/hikae/releases/latest).
 2. Run it. It installs for your user only; no administrator rights are needed.
 3. **The v1 installer is not code-signed**, so Windows SmartScreen will warn you
@@ -52,6 +52,12 @@ encrypted.
 
 On first start a small welcome window shows the shortcut and the link-title setting. After
 that Hikae lives in the tray.
+
+- **Starts with Windows.** On by default in the welcome window; turn it off or on again in
+  **Settings › General**.
+- **Updates itself silently.** Hikae checks GitHub Releases at startup and every 6 hours,
+  installs a new version without asking and restarts (a few seconds). If the popup is open
+  at that moment it waits 10 minutes. Tray › Check for updates installs one straight away.
 
 ## Using it
 
