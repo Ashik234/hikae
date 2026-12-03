@@ -62,7 +62,7 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
      "platforms": {
        "windows-x86_64": {
          "signature": "<contents of Hikae_X.Y.Z_x64-setup.exe.sig>",
-         "url": "https://github.com/ashik-dignizant/hikae/releases/download/vX.Y.Z/Hikae_X.Y.Z_x64-setup.exe"
+         "url": "https://github.com/Ashik234/hikae/releases/download/vX.Y.Z/Hikae_X.Y.Z_x64-setup.exe"
        }
      }
    }
@@ -70,7 +70,7 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
 
 6. Create the GitHub Release `vX.Y.Z` and attach the installer, the `.sig` and
    `latest.json`. The app reads
-   `https://github.com/ashik-dignizant/hikae/releases/latest/download/latest.json`, so
+   `https://github.com/Ashik234/hikae/releases/latest/download/latest.json`, so
    the release must be the latest non-prerelease one.
 7. Smoke-test: install the previous version, run it, then Tray > Check for updates (or
    Settings > About > Check for updates). It should offer the new version; Install and

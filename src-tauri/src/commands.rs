@@ -262,7 +262,7 @@ pub async fn open_settings(app: AppHandle) {
     tray::open_settings(&app);
 }
 
-pub const LICENSES_URL: &str = "https://github.com/ashik-dignizant/hikae/blob/main/THIRD_PARTY_NOTICES.md";
+pub const LICENSES_URL: &str = "https://github.com/Ashik234/hikae/blob/main/THIRD_PARTY_NOTICES.md";
 
 /// Opens the third-party licenses page in the default browser (a fixed URL only).
 #[tauri::command]

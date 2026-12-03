@@ -44,7 +44,7 @@ encrypted.
 ## Install
 
 1. Download `Hikae_x.y.z_x64-setup.exe` from the
-   [latest release](https://github.com/ashik-dignizant/hikae/releases/latest).
+   [latest release](https://github.com/Ashik234/hikae/releases/latest).
 2. Run it. It installs for your user only; no administrator rights are needed.
 3. **The v1 installer is not code-signed**, so Windows SmartScreen will warn you
    ("Windows protected your PC"). Click **More info → Run anyway**. Signed builds and winget

@@ -261,7 +261,7 @@ schema_version via PRAGMA user_version; forward-only migrations.
 
 ## 8. Updates and releases
 
-- `tauri-plugin-updater` with its own update-signing keypair (free; separate from Windows code signing). Endpoint: `https://github.com/ashik-dignizant/hikae/releases/latest/download/latest.json`. Check at startup (at most once a day) and from the tray; install on user confirmation.
+- `tauri-plugin-updater` with its own update-signing keypair (free; separate from Windows code signing). Endpoint: `https://github.com/Ashik234/hikae/releases/latest/download/latest.json`. Check at startup (at most once a day) and from the tray; install on user confirmation.
 - Installer: NSIS (per-user install, no admin needed). Unsigned for v1.
 - DB migrations run on startup before the UI opens; a backup copy of the DB is written before any migration.
 - Release build via a GitHub Actions workflow is desirable but the owner pushes manually; builder's call whether to include CI in v1.
@@ -294,7 +294,7 @@ Measured on the author's Windows 10 machine with 1000 items, release build:
 - Default hotkey **Win+Alt+V**, fallback Ctrl+Alt+V (owner agreed).
 - Builder drafts the 控 seal logo from Noto Serif JP (owner agreed).
 - First-run welcome window; link fetching held until acknowledged.
-- Repo: `github.com/ashik-dignizant/hikae` (owner confirmed).
+- Repo: `github.com/Ashik234/hikae` (owner confirmed).
 - Link title fetching **on by default** with the skip rules in §6.6.
 - Activating popup + focus restore for v1; non-activating popup deferred.
 - Boards replace tags/groups; Pinned is a built-in board.

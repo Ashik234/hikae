@@ -49,7 +49,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/ashik-dignizant/hikae/releases/latest/download/latest.json"
+        "https://github.com/Ashik234/hikae/releases/latest/download/latest.json"
       ],
       "pubkey": "REPLACE_WITH_OWNER_PUBKEY"
     }
