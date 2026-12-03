@@ -208,7 +208,7 @@ fn boosted_old_items_are_found_beyond_the_match_cap() {
         s.insert_or_bump(text(&format!("needle plain {n:04}")), 100 + n).unwrap();
     }
     for query in ["needle", "ne"] {
-        let ids: Vec<i64> = s.search(&q(query), 5000).unwrap().iter().map(|i| i.id).collect();
+        let ids: Vec<i64> = s.search(&SearchQuery { limit: 5000, ..q(query) }, 5000).unwrap().iter().map(|i| i.id).collect();
         assert!(ids.contains(&on_board), "board item, query {query:?}");
         assert!(ids.contains(&pasted), "pasted item, query {query:?}");
     }
