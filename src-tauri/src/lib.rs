@@ -281,7 +281,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
         log::error!("creating the tray icon failed: {e}");
     }
     show_startup_windows(app.handle(), recovered);
-    updater::spawn_startup_check(app.handle().clone());
+    updater::spawn_scheduler(app.handle().clone());
     Ok(())
 }
 

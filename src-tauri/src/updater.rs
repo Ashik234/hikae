@@ -1,7 +1,11 @@
-//! Auto-update against GitHub Releases (spec section 8): a daily background check, the
-//! `check_update` / `install_update` commands, and the "update available" notice.
+//! Auto-update against GitHub Releases (spec section 8). A background thread checks at
+//! startup and every 6 hours, and installs a found update silently (the NSIS installer runs
+//! with `/S`, see `plugins.updater.windows.installMode` in `tauri.conf.json`, and relaunches
+//! the app). Also the `check_update` / `install_update` commands and the tray's check.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -15,7 +19,16 @@ use crate::tray;
 pub const PUBKEY_PLACEHOLDER: &str = "REPLACE_WITH_OWNER_PUBKEY";
 pub const NOT_CONFIGURED: &str = "Updates are not configured in this build.";
 
-const CHECK_INTERVAL_MS: i64 = 24 * 3600 * 1000;
+const MINUTE_MS: i64 = 60 * 1000;
+const HOUR_MS: i64 = 60 * MINUTE_MS;
+const CHECK_INTERVAL_MS: i64 = 6 * HOUR_MS;
+/// The scheduler never sleeps longer than this in one go: Windows wait timeouts may not
+/// count time the PC spends asleep, so it re-reads the wall clock hourly.
+const MAX_WAKE_MS: i64 = HOUR_MS;
+/// Nor shorter than this (spec section 9: no timer more often than once a minute).
+const MIN_WAKE_MS: i64 = MINUTE_MS;
+/// How long a silent install waits while the popup is open before trying again.
+const DEFER_MS: i64 = 10 * MINUTE_MS;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct UpdateInfo {
@@ -33,6 +46,8 @@ pub enum UpdateResult {
     Checking,
     UpToDate,
     Available { version: String },
+    /// Downloading and installing; the app exits and the installer relaunches it.
+    Installing { version: String },
     NotConfigured { message: String },
     Error { message: String },
 }
@@ -53,6 +68,8 @@ impl UpdateResult {
 pub struct UpdateState {
     pub found: Mutex<Option<(UpdateInfo, Update)>>,
     pub result: Mutex<UpdateResult>,
+    /// Set while an install runs, so the scheduler and a manual install never overlap.
+    installing: AtomicBool,
 }
 
 impl UpdateState {
@@ -65,9 +82,42 @@ impl UpdateState {
     }
 }
 
-/// True when never checked, or the last check was at least 24 hours ago.
+/// What the scheduler does after a check.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Action {
+    /// No signing public key in this build: never check or install.
+    NotConfigured,
+    /// No update found.
+    Nothing,
+    /// An update is ready but the popup is open: try again in 10 minutes.
+    Defer,
+    /// Download and install the update now (the app relaunches).
+    Install,
+}
+
+pub fn next_action(configured: bool, popup_visible: bool, found: bool) -> Action {
+    match (configured, found, popup_visible) {
+        (false, _, _) => Action::NotConfigured,
+        (true, false, _) => Action::Nothing,
+        (true, true, true) => Action::Defer,
+        (true, true, false) => Action::Install,
+    }
+}
+
+/// True when never checked, the last check was at least 6 hours ago, or its stamp lies in
+/// the future (the clock was set back).
 pub fn should_check(last: Option<i64>, now_ms: i64) -> bool {
-    last.is_none_or(|t| now_ms - t >= CHECK_INTERVAL_MS)
+    last.is_none_or(|t| t > now_ms || now_ms - t >= CHECK_INTERVAL_MS)
+}
+
+/// How long the scheduler sleeps before looking again: until the next check is due, at
+/// most an hour and at least a minute.
+pub fn wake_after_ms(last: Option<i64>, now_ms: i64) -> i64 {
+    let remaining = match last {
+        Some(t) if !should_check(last, now_ms) => t + CHECK_INTERVAL_MS - now_ms,
+        _ => 0,
+    };
+    remaining.clamp(MIN_WAKE_MS, MAX_WAKE_MS)
 }
 
 pub fn pending_version(app: &AppHandle) -> Option<String> {
@@ -86,18 +136,20 @@ fn is_configured(app: &AppHandle) -> bool {
         .is_some_and(|k| !k.is_empty() && k != PUBKEY_PLACEHOLDER)
 }
 
+/// Stores `r` and tells open windows (`update-checked`).
+fn publish(app: &AppHandle, r: UpdateResult) {
+    if let Some(state) = app.try_state::<UpdateState>() {
+        state.set_result(r.clone());
+    }
+    let _ = app.emit("update-checked", r);
+}
+
 /// Looks for a newer release; remembers the outcome, refreshes the tray tooltip and tells
 /// open windows (`update-checked`).
 pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
-    if let Some(state) = app.try_state::<UpdateState>() {
-        state.set_result(UpdateResult::Checking);
-    }
+    publish(app, UpdateResult::Checking);
     let outcome = check_inner(app).await;
-    let result = UpdateResult::from_check(&outcome);
-    if let Some(state) = app.try_state::<UpdateState>() {
-        state.set_result(result.clone());
-    }
-    let _ = app.emit("update-checked", result);
+    publish(app, UpdateResult::from_check(&outcome));
     outcome
 }
 
@@ -126,8 +178,8 @@ async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     Ok(info)
 }
 
-/// Records the check time (kept even when the check failed, so a broken network does not
-/// retry on every start).
+/// Records the check time (kept even when the check failed, so a broken network waits for
+/// the next cycle instead of retrying on every start).
 fn stamp_check(app: &AppHandle) {
     let s = app.state::<SettingsState>();
     let mut g = s.0.write().unwrap();
@@ -137,58 +189,114 @@ fn stamp_check(app: &AppHandle) {
     }
 }
 
-/// Background startup check, at most once per 24 hours.
-pub fn spawn_startup_check(app: AppHandle) {
-    let due = {
-        let s = app.state::<SettingsState>();
-        should_check(s.0.read().unwrap().last_update_check, crate::now_ms())
-    };
-    if !due || !is_configured(&app) {
-        return;
-    }
-    tauri::async_runtime::spawn(async move {
-        stamp_check(&app);
-        match check(&app).await {
-            Ok(Some(info)) => log::info!("update {} is available", info.version),
-            Ok(None) => log::info!("no update available"),
-            Err(e) => log::info!("startup update check: {e}"),
-        }
-    });
+fn last_check(app: &AppHandle) -> Option<i64> {
+    app.state::<SettingsState>().0.read().unwrap().last_update_check
 }
 
-/// Tray "Check for updates": opens Settings > About and runs a check; About shows the
-/// stored result (on load, and live through `update-checked`).
+fn sleep_ms(ms: i64) {
+    std::thread::sleep(Duration::from_millis(ms.max(0) as u64));
+}
+
+/// Installs the pending update unless the popup is open, in which case it waits 10 minutes
+/// and asks again. Returns when there is nothing to install or the install failed (retried
+/// at the next cycle). A successful install does not return on Windows: the app exits and
+/// the installer relaunches it.
+fn install_when_idle(app: &AppHandle) {
+    loop {
+        let found = pending_version(app).is_some();
+        match next_action(is_configured(app), crate::popup::is_visible(app), found) {
+            Action::NotConfigured | Action::Nothing => return,
+            Action::Defer => {
+                log::info!("update ready but the popup is open; trying again in 10 minutes");
+                sleep_ms(DEFER_MS);
+            }
+            Action::Install => {
+                if tauri::async_runtime::block_on(install(app)).is_err() {
+                    log::warn!("silent update failed; retrying at the next cycle");
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// Background updates: checks at startup when due (the persisted `last_update_check` gate
+/// spans restarts), then every 6 hours, and installs what it finds. Sleeps between looks
+/// (at most an hour, at least a minute). Does nothing in a build without a signing key.
+pub fn spawn_scheduler(app: AppHandle) {
+    if !is_configured(&app) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("updater".into()).spawn(move || {
+        loop {
+            if should_check(last_check(&app), crate::now_ms()) {
+                stamp_check(&app);
+                match tauri::async_runtime::block_on(check(&app)) {
+                    Ok(Some(info)) => log::info!("update {} is available", info.version),
+                    Ok(None) => log::info!("no update available"),
+                    Err(_) => log::warn!("update check failed; retrying at the next cycle"),
+                }
+                install_when_idle(&app);
+            }
+            sleep_ms(wake_after_ms(last_check(&app), crate::now_ms()));
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("starting the update scheduler failed: {e}");
+    }
+}
+
+/// Tray "Check for updates": opens Settings > About, runs a check and installs a found
+/// update right away. About shows the stored result (on load, and live through
+/// `update-checked`).
 pub fn check_from_tray(app: &AppHandle) {
     tray::open_settings_at(app, Some("about"));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         stamp_check(&app);
-        let _ = check(&app).await;
+        if let Ok(Some(_)) = check(&app).await
+            && install(&app).await.is_err()
+        {
+            log::warn!("update from the tray failed");
+        }
     });
 }
 
-/// Downloads and installs the pending update, then restarts.
+/// Downloads and installs the pending update, then relaunches. On Windows the plugin starts
+/// the installer and exits the process itself (the installer relaunches the app), so this
+/// only returns on failure there. Does nothing while another install is running.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
-    let update = {
-        let state = app.state::<UpdateState>();
+    let state = app.state::<UpdateState>();
+    let pending = {
         let found = state.found.lock().unwrap();
-        found.as_ref().map(|(_, u)| u.clone())
+        found.as_ref().map(|(i, u)| (i.version.clone(), u.clone()))
     };
-    let Some(update) = update else {
+    let Some((version, update)) = pending else {
         return Err("No update is available.".to_string());
     };
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| {
+    if state.installing.swap(true, Ordering::SeqCst) {
+        log::info!("an update install is already running");
+        return Ok(());
+    }
+    publish(app, UpdateResult::Installing { version: version.clone() });
+    let installed = update.download_and_install(|_, _| {}, || {}).await;
+    state.installing.store(false, Ordering::SeqCst);
+    if let Err(e) = installed {
         log::warn!("installing update failed: {e}");
-        "The update could not be installed. Try again later.".to_string()
-    })?;
+        publish(app, UpdateResult::Available { version });
+        return Err("The update could not be installed. Try again later.".to_string());
+    }
     app.restart()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, should_check};
+    use super::{
+        Action, NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, next_action, should_check, wake_after_ms,
+    };
 
-    const DAY: i64 = 24 * 3600 * 1000;
+    const MINUTE: i64 = 60 * 1000;
+    const HOUR: i64 = 3600 * 1000;
 
     #[test]
     fn should_check_when_never_checked() {
@@ -196,13 +304,47 @@ mod tests {
     }
 
     #[test]
-    fn should_not_check_within_24h() {
-        assert!(!should_check(Some(1_000), 1_000 + DAY - 1));
+    fn should_not_check_within_6h() {
+        assert!(!should_check(Some(1_000), 1_000 + 6 * HOUR - 1));
     }
 
     #[test]
-    fn should_check_after_24h() {
-        assert!(should_check(Some(1_000), 1_000 + DAY));
+    fn should_check_after_6h() {
+        assert!(should_check(Some(1_000), 1_000 + 6 * HOUR));
+    }
+
+    #[test]
+    fn should_check_when_the_clock_went_back() {
+        // A stamp in the future (clock set back since) must not block checks for days.
+        assert!(should_check(Some(10 * HOUR), HOUR));
+    }
+
+    #[test]
+    fn next_action_covers_every_case() {
+        // (configured, popup visible, found) -> action
+        let table = [
+            (false, false, false, Action::NotConfigured),
+            (false, true, true, Action::NotConfigured),
+            (true, false, false, Action::Nothing),
+            (true, true, false, Action::Nothing),
+            (true, true, true, Action::Defer),
+            (true, false, true, Action::Install),
+        ];
+        for (configured, popup_visible, found, want) in table {
+            assert_eq!(next_action(configured, popup_visible, found), want, "{configured} {popup_visible} {found}");
+        }
+    }
+
+    #[test]
+    fn scheduler_sleeps_until_due_but_at_most_an_hour_and_at_least_a_minute() {
+        // Just checked: 6 h to go, capped at an hour.
+        assert_eq!(wake_after_ms(Some(0), 0), HOUR);
+        // 30 minutes to go.
+        assert_eq!(wake_after_ms(Some(0), 6 * HOUR - 30 * MINUTE), 30 * MINUTE);
+        // Due now (or never checked): never spin, wait a minute.
+        assert_eq!(wake_after_ms(Some(0), 6 * HOUR - 1), MINUTE);
+        assert_eq!(wake_after_ms(Some(0), 7 * HOUR), MINUTE);
+        assert_eq!(wake_after_ms(None, 0), MINUTE);
     }
 
     #[test]
@@ -238,5 +380,9 @@ mod tests {
             serde_json::json!({ "kind": "available", "version": "0.2.0" })
         );
         assert_eq!(serde_json::to_value(UpdateResult::UpToDate).unwrap(), serde_json::json!({ "kind": "upToDate" }));
+        assert_eq!(
+            serde_json::to_value(UpdateResult::Installing { version: "0.2.0".into() }).unwrap(),
+            serde_json::json!({ "kind": "installing", "version": "0.2.0" })
+        );
     }
 }

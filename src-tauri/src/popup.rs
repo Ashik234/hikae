@@ -170,13 +170,16 @@ pub fn register_hotkey(app: &AppHandle, preferred: &str) -> HotkeyStatus {
     HotkeyStatus::default()
 }
 
+/// True while the popup window is shown.
+pub fn is_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
 /// Shows the popup if hidden, hides it if visible.
 pub fn toggle(app: &AppHandle) {
-    let visible = app
-        .get_webview_window(LABEL)
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    if visible { hide(app) } else { show(app) }
+    if is_visible(app) { hide(app) } else { show(app) }
 }
 
 /// Records the foreground window as the paste target, places the popup near the caret

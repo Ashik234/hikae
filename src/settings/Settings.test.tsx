@@ -179,21 +179,45 @@ test('retention forever sends null', async () => {
   expect(lastUpdate()?.maxItems).toBeNull();
 });
 
-test('About: check for updates reports up to date, available and not configured', async () => {
+test('About: check for updates reports up to date and not configured', async () => {
   render(<Settings />);
   await openSection('About');
   await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('Hikae is up to date.')).toBeInTheDocument();
 
-  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
-  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-  expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
-
   updateCheck = { info: null, error: 'Updates are not configured in this build.' };
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('Updates are not configured in this build.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Install and restart' })).not.toBeInTheDocument();
+  expect(called('install_update')).toHaveLength(0);
+});
+
+test('About: a check that finds an update installs it right away', async () => {
+  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
+  render(<Settings />);
+  await openSection('About');
+  await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Installing Hikae 0.2.0. Hikae will restart.')).toBeInTheDocument();
+  expect(called('install_update')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
+});
+
+test('About: a failed install after a check offers Install again', async () => {
+  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
+  installFails = true;
+  render(<Settings />);
+  await openSection('About');
+  await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('The update could not be installed. Try again later.')).toBeInTheDocument();
+  expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+});
+
+test('About shows a silent install started elsewhere', async () => {
+  lastResult = { kind: 'installing', version: '0.2.0' };
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByText('Installing Hikae 0.2.0. Hikae will restart.')).toBeInTheDocument();
 });
 
 test('About shows the stored result of a check that finished before it opened', async () => {

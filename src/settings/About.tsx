@@ -5,9 +5,7 @@ import type { UiInfo, UpdateResult } from '../types';
 
 export const OCR_HINT = 'Add a language with OCR support in Settings → Time & language → Language';
 
-type UpdateStatus = UpdateResult | { kind: 'installing' };
-
-function statusText(s: UpdateStatus): string {
+function statusText(s: UpdateResult): string {
   switch (s.kind) {
     case 'idle':
       return '';
@@ -18,7 +16,7 @@ function statusText(s: UpdateStatus): string {
     case 'available':
       return `Hikae ${s.version} is available.`;
     case 'installing':
-      return 'Downloading the update…';
+      return `Installing Hikae ${s.version}. Hikae will restart.`;
     case 'notConfigured':
     case 'error':
       return s.message;
@@ -31,7 +29,7 @@ export default function About({ ui }: { ui: UiInfo | null }) {
     void getVersion().then(setVersion).catch(console.error);
   }, []);
 
-  const [status, setStatus] = useState<UpdateStatus>({ kind: 'idle' });
+  const [status, setStatus] = useState<UpdateResult>({ kind: 'idle' });
   const [installError, setInstallError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -50,19 +48,24 @@ export default function About({ ui }: { ui: UiInfo | null }) {
     };
   }, []);
 
+  // A found update installs right away (silent updates, spec section 8).
   const check = async () => {
     setInstallError(null);
     setStatus({ kind: 'checking' });
+    let info;
     try {
-      const info = await checkUpdate();
-      setStatus(info ? { kind: 'available', version: info.version } : { kind: 'upToDate' });
+      info = await checkUpdate();
     } catch (e) {
       setStatus({ kind: 'error', message: String(e) });
+      return;
     }
+    if (info) await install(info.version);
+    else setStatus({ kind: 'upToDate' });
   };
+  // Also the retry after a failed install.
   const install = async (version: string) => {
     setInstallError(null);
-    setStatus({ kind: 'installing' });
+    setStatus({ kind: 'installing', version });
     try {
       await installUpdate();
     } catch (e) {

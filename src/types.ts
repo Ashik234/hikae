@@ -82,5 +82,7 @@ export type UpdateResult =
   | { kind: 'checking' }
   | { kind: 'upToDate' }
   | { kind: 'available'; version: string }
+  /** Downloading and installing; the app exits and the installer relaunches it. */
+  | { kind: 'installing'; version: string }
   | { kind: 'notConfigured'; message: string }
   | { kind: 'error'; message: string };

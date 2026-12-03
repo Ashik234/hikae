@@ -283,9 +283,11 @@ Legend: *(auto)* = scripted on the author's machine (see notes); *(Win11)* = nee
       **reboot**; with it off, it is not.
 - [ ] Before the first public release: generate the update-signing key and paste the public
       key into `tauri.conf.json` (see [RELEASING.md](RELEASING.md)).
-- [ ] **Update flow**: install the previous version, publish a newer signed release, then
-      Tray › Check for updates (and Settings › About) finds it, installs on confirmation and
-      restarts into the new version.
+- [ ] **Update flow**: install the previous version, publish a newer signed release (push
+      its tag), then Tray › Check for updates (and Settings › About) finds it, installs it
+      with no prompt or installer window and restarts into the new version. Leaving the app
+      running (or restarting it) more than 6 hours after its last check updates it on its
+      own; with the popup open at that moment the install waits 10 minutes.
 - [ ] **Migration backup**: on a throwaway profile (`HIKAE_PROFILE_DIR`), start a build with a
       newer schema over an older database: a backup copy is written before migrating and the
       history is intact.
