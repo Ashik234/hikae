@@ -230,7 +230,12 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
             show_fatal_message("This history was created by a newer version of Hikae. Update Hikae to open it.");
             std::process::exit(1);
         }
-        Err(e) => return Err(e.into()),
+        Err(e) => {
+            // Store errors name the failing operation or constraint, never clipboard content.
+            log::error!("opening the database failed: {e}");
+            show_fatal_message("Hikae could not open its history. Details are in Hikae.log.");
+            std::process::exit(1);
+        }
     };
     if recovered {
         log::warn!("database was unreadable and has been recreated");
