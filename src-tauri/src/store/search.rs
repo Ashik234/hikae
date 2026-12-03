@@ -38,7 +38,10 @@ struct Cand {
 
 /// Items that can outrank newer matches: those on any board, and pasted ones (frecency > 0;
 /// copies never raise it). Matches among them are fetched outside the candidate caps.
-const BOOSTED_IDS: &str = "SELECT item_id FROM board_items UNION SELECT id FROM items WHERE frecency > 0";
+/// Without `INDEXED BY`, SQLite scanned the whole items table here (to feed a UNION merge in
+/// rowid order) instead of seeking the few pasted items.
+const BOOSTED_IDS: &str = "SELECT item_id FROM board_items
+    UNION ALL SELECT id FROM items INDEXED BY idx_items_frecency WHERE frecency > 0";
 
 /// Candidate columns; membership of any board is what earns the rank boost.
 const COLS: &str = "i.id, 0.0, i.last_copied_at, i.frecency, i.frecency_updated_at,

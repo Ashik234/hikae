@@ -312,9 +312,9 @@ fn lcg(mut seed: u64) -> impl FnMut(usize) -> usize {
     }
 }
 
-/// 10k items shaped like the `seed` profile: "invoice" is in 20% of the items, "co" in about
-/// 14%, and "zephyrine" in three. 100 items sit on a board and 200 were pasted (the boosted
-/// set), and 1000 are links with a title (searched by the LIKE path's join).
+/// 10k text items with a skewed vocabulary: "invoice" is in 20% of the items, "co" in about
+/// 14%, "receipt" in 9%, "github" in 10% (link titles) and "zephyrine" in three. 100 items sit
+/// on a board and 200 were pasted (the boosted set), and 1000 are links with a title.
 fn skewed_10k() -> TempStore {
     let t = temp_store();
     let s = &t.store;
@@ -331,13 +331,16 @@ fn skewed_10k() -> TempStore {
         if n % 7 == 3 {
             words.push("commit config".into());
         }
+        if n % 11 == 5 {
+            words.push("receipt".into());
+        }
         if n % 3333 == 1 {
             words.push("zephyrine".into());
         }
         let kind = if n % 10 == 9 { ItemKind::Link } else { ItemKind::Text };
         let id = s.insert_or_bump(item(kind, &format!("{} #{n}", words.join(" "))), n as i64).unwrap().id;
         if kind == ItemKind::Link {
-            let title = LinkMetaRow { title: Some(format!("Page {n} invoice")), favicon_png: None, status: "ok".into() };
+            let title = LinkMetaRow { title: Some(format!("GitHub page {n} invoice")), favicon_png: None, status: "ok".into() };
             s.set_link_meta(id, title, n as i64).unwrap();
         }
         if n % 100 == 0 {
@@ -355,13 +358,13 @@ fn percentile(sorted: &[f64], p: usize) -> f64 {
 }
 
 /// Times each query `rounds` times (interleaved), returning (query, p50, p95) in ms.
-fn time_queries(s: &Store, queries: &[&str], rounds: usize) -> Vec<(String, f64, f64)> {
+fn time_queries(s: &Store, queries: &[&str], rounds: usize, now_ms: i64) -> Vec<(String, f64, f64)> {
     let mut times: Vec<Vec<f64>> = vec![Vec::new(); queries.len()];
     for _ in 0..rounds {
         for (k, text_q) in queries.iter().enumerate() {
             let query = SearchQuery { limit: 200, ..q(text_q) };
             let start = std::time::Instant::now();
-            let r = s.search(&query, 20_000).unwrap();
+            let r = s.search(&query, now_ms).unwrap();
             times[k].push(start.elapsed().as_secs_f64() * 1000.0);
             assert!(!r.is_empty(), "query {text_q:?} found nothing");
         }
@@ -384,11 +387,34 @@ fn search_10k_skewed_under_50ms() {
         return;
     }
     let t = skewed_10k();
-    let results = time_queries(&t.store, &["invoice", "a", "co", "zephyrine"], 40);
+    assert_search_budget(&t.store, &["invoice", "github", "receipt", "a", "co", "zephyrine"], 20_000);
+}
+
+/// Prints p50/p95 per query over 40 interleaved runs (limit 200, as in the app) and asserts
+/// p95 ≤ 50 ms (spec §9) for each.
+fn assert_search_budget(s: &Store, queries: &[&str], now_ms: i64) {
+    let results = time_queries(s, queries, 40, now_ms);
     for (text_q, p50, p95) in &results {
         eprintln!("{text_q:>10}: p50 {p50:.1} ms, p95 {p95:.1} ms");
     }
     for (text_q, _, p95) in &results {
         assert!(*p95 <= 50.0, "query {text_q:?}: p95 {p95:.1} ms");
     }
+}
+
+/// The `seed` example's corpus at 10k items: screenshots with OCR text (each one matches
+/// "invoice"), titled links, code, JSON and colors over a 16-word vocabulary.
+#[test]
+#[ignore]
+fn search_10k_seed_corpus_under_50ms() {
+    if cfg!(debug_assertions) {
+        eprintln!("release-only perf test; skipped in debug");
+        return;
+    }
+    let t = temp_store();
+    let now = 10_000 * 60_000;
+    let ids = common::seed_corpus::seed_items(&t.store, 10_000, 0);
+    common::seed_corpus::seed_boards_and_pastes(&t.store, &ids, now);
+    // "handle4324" is in exactly one item.
+    assert_search_budget(&t.store, &["invoice", "github", "receipt", "a", "co", "handle4324"], now + 1);
 }

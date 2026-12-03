@@ -1,9 +1,9 @@
 use rusqlite::Connection;
 
-pub const LATEST_VERSION: i64 = 1;
+pub const LATEST_VERSION: i64 = 2;
 
 /// Forward-only migrations; index `n` upgrades version `n` to `n + 1`.
-const MIGRATIONS: [&str; 1] = [V1];
+const MIGRATIONS: [&str; 2] = [V1, V2];
 
 const V1: &str = "
 CREATE TABLE items(
@@ -56,12 +56,123 @@ CREATE VIRTUAL TABLE items_fts USING fts5(body, title, ocr, tokenize='trigram');
 INSERT INTO boards(name, position, is_system) VALUES ('Pinned', 0, 1);
 ";
 
+/// Rebuilds `items` with `text` and the image blobs last. SQLite reads a row's columns in
+/// order, so in the V1 layout every column after `image` and `thumb` (last_copied_at,
+/// frecency, meta_json, ...) sat behind the blobs' overflow pages, and reading it walked and
+/// decrypted all of them: about 70 ms per search at 10k items with screenshots.
+/// The standard table rebuild; it needs foreign keys off, see [`migrate_to`].
+const V2: &str = "
+CREATE TABLE items_v2(
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  hash BLOB NOT NULL UNIQUE,
+  byte_size INTEGER NOT NULL DEFAULT 0,
+  source_app TEXT NULL,
+  created_at INTEGER NOT NULL,
+  last_copied_at INTEGER NOT NULL,
+  last_used_at INTEGER NULL,
+  use_count INTEGER NOT NULL DEFAULT 0,
+  frecency REAL NOT NULL DEFAULT 0,
+  frecency_updated_at INTEGER NULL,
+  meta_json TEXT NULL,
+  text TEXT NULL,
+  thumb BLOB NULL,
+  image BLOB NULL
+);
+INSERT INTO items_v2(id, kind, hash, byte_size, source_app, created_at, last_copied_at, last_used_at,
+                     use_count, frecency, frecency_updated_at, meta_json, text, thumb, image)
+  SELECT id, kind, hash, byte_size, source_app, created_at, last_copied_at, last_used_at,
+         use_count, frecency, frecency_updated_at, meta_json, text, thumb, image FROM items;
+DROP TABLE items;
+ALTER TABLE items_v2 RENAME TO items;
+CREATE INDEX idx_items_last_copied_at ON items(last_copied_at);
+CREATE INDEX idx_items_frecency ON items(frecency);
+";
+
 pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
-    for v in from..LATEST_VERSION {
+    migrate_to(conn, from, LATEST_VERSION)
+}
+
+/// Runs migrations `from..to`, each in its own transaction. Foreign keys are off meanwhile:
+/// a table rebuild drops the old `items`, and with them on that would cascade-delete every
+/// board entry, link title and OCR text. Each migration checks them before it commits, and
+/// they are back on afterwards.
+fn migrate_to(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<()> {
+    conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+    let result = (from..to).try_for_each(|v| {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(MIGRATIONS[v as usize])?;
+        let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+        if broken > 0 {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+                Some(format!("migration to version {} broke {broken} foreign keys", v + 1)),
+            ));
+        }
         tx.execute_batch(&format!("PRAGMA user_version = {}", v + 1))?;
-        tx.commit()?;
+        tx.commit()
+    });
+    conn.execute_batch("PRAGMA foreign_keys = ON")?;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn columns(conn: &Connection) -> Vec<String> {
+        let mut st = conn.prepare("SELECT name FROM pragma_table_info('items') ORDER BY cid").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
     }
-    Ok(())
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn v2_moves_text_and_blobs_to_the_end_and_keeps_everything() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 0, 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items(id, kind, text, image, thumb, hash, byte_size, source_app, created_at,
+                               last_copied_at, last_used_at, use_count, frecency, frecency_updated_at, meta_json)
+             VALUES (5, 'image', NULL, x'0102', x'03', x'aa', 2, 'app.exe', 10, 20, 30, 4, 1.5, 40, '{}'),
+                    (9, 'link', 'https://x.y', NULL, NULL, x'bb', 11, NULL, 11, 21, NULL, 0, 0, NULL, NULL);
+             INSERT INTO items_fts(rowid, body, title, ocr) VALUES (5, '', '', 'invoice'), (9, 'https://x.y', 'Title', '');
+             INSERT INTO link_meta(item_id, title, status) VALUES (9, 'Title', 'ok');
+             INSERT INTO ocr(item_id, text, status) VALUES (5, 'invoice', 'ok');
+             INSERT INTO board_items(board_id, item_id, position) VALUES (1, 5, 0);",
+        )
+        .unwrap();
+        let before: Vec<String> = {
+            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+
+        migrate(&conn, 1).unwrap();
+
+        assert_eq!(count(&conn, "PRAGMA user_version"), LATEST_VERSION);
+        let cols = columns(&conn);
+        assert_eq!(cols[cols.len() - 3..], ["text", "thumb", "image"]);
+        let after: Vec<String> = {
+            let mut st = conn.prepare("SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(after, before);
+        // Children survived the rebuild, the indexes are back, and foreign keys are on again.
+        assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 2);
+        assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+        assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+        for idx in ["idx_items_last_copied_at", "idx_items_frecency"] {
+            assert_eq!(count(&conn, &format!("SELECT count(*) FROM sqlite_master WHERE name = '{idx}'")), 1, "{idx}");
+        }
+        assert_eq!(count(&conn, "SELECT count(*) FROM items_fts WHERE items_fts MATCH '\"invoice\"'"), 1);
+        // The unique hash constraint and the cascades still hold.
+        assert!(conn.execute("INSERT INTO items(kind, hash, created_at, last_copied_at) VALUES ('text', x'aa', 1, 1)", []).is_err());
+        conn.execute("DELETE FROM items WHERE id IN (5, 9)", []).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 0);
+    }
 }

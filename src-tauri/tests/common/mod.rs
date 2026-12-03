@@ -13,3 +13,5 @@ pub fn temp_store() -> TempStore {
     let store = Store::open(&dir.path().join("hikae.db"), &[7; 32]).unwrap();
     TempStore { dir, store }
 }
+
+pub mod seed_corpus;

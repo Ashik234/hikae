@@ -38,7 +38,7 @@ items). The author was using the PC (browser, video) during the runs, so expect 
 | Budget (spec §9) | Result | Verdict |
 |---|---|---|
 | Popup visible ≤ 100 ms after hotkey (warm) | median **50 ms** to the first painted frame, 45–61 ms in 7 of 8 summons; 134 ms on the first summon after launch | met (warm) |
-| Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median (app, before the B2 fix). 10k items (store, after the B2 fix): **p95 5.7–27.5 ms** for every query class, worst a word in 20% of items; varied corpus p95 9.1 ms | met (store-level at 10k; app round trip at 10k not re-measured) |
+| Search ≤ 50 ms per keystroke at 10k items | 1k items: **2–12 ms** median (app, before the B2 fixes). 10k items, `Store::search` only (release test build, see below): **p95 2.3–10.8 ms** on the `seed` corpus and **2.9–13.3 ms** on a skewed corpus, every query class | met at store level on both corpora; the app's round trip at 10k items was not re-measured after the second fix (it was 67–233 ms median before it) |
 | Idle CPU ≈ 0% | **0.07% of one core** over 10 min (0.42 s CPU, all in the WebView2 browser process; `hikae.exe` itself 0.000 s) | met |
 | Idle memory ≤ 150 MB private working set | **17–21 MB** idle after the popup was used; 42 MB before first use; 53 MB while shown | met |
 | Text capture → stored ≤ 50 ms | not measured yet (needs a run with clipboard access; method below) | — |
@@ -71,30 +71,70 @@ multi-word queries):
   at 5000); 1–2 letter queries (the `LIKE` scan over the 5000 newest items) **60–68 ms**; rare
   terms 3–12 ms. Keystroke → painted up to 178 ms.
 
-**Search at 10k items after the B2 fix** (2026-12-03, same machine, `Store::search` timed
-inside the test process, no IPC or rendering; limit 200 as in the app; 40 interleaved runs per
-query). Build: `cargo test --release` with `CARGO_PROFILE_RELEASE_LTO=false` and
-`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`; the shipped profile (LTO, one codegen unit) was not
-measured. FTS now scores only the 1000 newest matches, the matches among the
-1000 most recently copied items, and matching board or pasted items; short queries take the
-newest `LIKE` matches by last copy, plus matching board or pasted items.
+**Search at 10k items after the B2 fixes** (2026-12-03, same machine). These are
+`Store::search` timings inside the test process: no IPC and no rendering, limit 200 as in the
+app, 40 interleaved runs per query. Build: `cargo test --release` with
+`CARGO_PROFILE_RELEASE_LTO=false` and `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16`. The shipped
+profile (LTO, one codegen unit) was not measured. The three tests assert p95 ≤ 50 ms and run
+with
+`cargo test --manifest-path src-tauri/Cargo.toml --release --test store_search -- --ignored --test-threads=1`;
+in a debug build they print "skipped" and pass.
 
-| Query (10k items) | Before p50 / p95 | After p50 / p95 |
+The fix came in two steps:
+
+- **First fix: bounded candidates.** FTS scores only the 1000 newest matches, the matches
+  among the 1000 most recently copied items, and matching board or pasted items. Short queries
+  take the newest `LIKE` matches by last copy, plus matching board or pasted items.
+- **First fix was not enough.** It was measured only on a skewed text-only corpus. A later
+  smoke test of the real app, on the `seed` profile at 10k items, still measured these medians:
+  - `invoice` 233 ms
+  - `github` 118 ms
+  - `receipt` 82 ms
+  - `a` 67 ms
+
+  The IPC overhead was only 3–6 ms.
+- **Cause.** Screenshot rows kept their ~50 KB PNG and thumbnail in the middle of the row. Every
+  column after them sat behind the blobs' overflow pages, so reading `last_copied_at`,
+  `frecency` or `meta_json` meant walking and decrypting those pages:
+  - The boosted-items subquery scanned the whole items table (`SCAN items`) instead of the
+    frecency index, which cost about 65–70 ms on every query.
+  - Any query whose results included the screenshots paid again, 60–67 ms each for ranking and
+    for loading the result rows. Every screenshot matches "invoice" through its OCR text.
+- **Second fix.** Schema version 2 rebuilds `items` with `text` and the blobs as the last
+  columns, and the boosted-items subquery is forced onto the frecency index.
+
+`seed` corpus (`search_10k_seed_corpus_under_50ms`, the `seed` example's generator: 85 unique
+screenshots with OCR text, 3334 titled links, 12 board items, 10 pasted items):
+
+| Query | Before p50 / p95 | After p50 / p95 |
 |---|---|---|
-| `invoice` (in 20% of items, plus 1000 link titles) | 47.5 / **127.2 ms** | 12.0 / **27.5 ms** |
-| `a` (1 char, `LIKE`) | 38.6 / **116.9 ms** | 3.2 / **7.5 ms** |
-| `co` (2 chars, in ~14% of items) | 22.9 / **81.8 ms** | 3.6 / **7.1 ms** |
-| `zephyrine` (rare, 3 items) | 2.9 / 35.5 ms | 3.0 / 5.7 ms |
-| varied corpus, 12 mixed queries (`search_10k_under_50ms`) | — | p95 **9.1 ms** |
+| `invoice` (1057 matches) | 202.4 / **236.6 ms** | 8.3 / **10.8 ms** |
+| `github` (334 matches) | 71.1 / **83.5 ms** | 4.0 / **5.5 ms** |
+| `receipt` (970 matches) | 79.6 / **129.6 ms** | 7.7 / **10.1 ms** |
+| `a` (1 char, `LIKE`) | 66.9 / **118.1 ms** | 1.6 / **2.3 ms** |
+| `co` (2 chars, `LIKE`) | 71.2 / **172.3 ms** | 1.9 / **2.9 ms** |
+| `handle4324` (1 match) | 76.9 / **145.9 ms** | 2.5 / **3.8 ms** |
 
-The first four rows are `search_10k_skewed_under_50ms` (100 board items, 200 pasted items,
-1000 titled links); both tests assert p95 ≤ 50 ms and run with
-`cargo test --manifest-path src-tauri/Cargo.toml --release --test store_search -- --ignored --test-threads=1`.
-In a debug build they print "skipped" and pass. The before column is the same test on the
-old code; its p95 is noisy (the per-phase run of the same code measured `invoice` at
-26.3 / 87.5 ms). A 2-letter query with no match at all (`qz`, a full `LIKE` scan) took
-6.6 / 7.7 ms after, 8.2 / 34.0 ms before. Not re-measured after the fix: the app's IPC round
-trip and keystroke → painted at 10k items.
+The "before" column there is the first fix's code.
+
+Skewed text-only corpus (`search_10k_skewed_under_50ms`: 10k items, "invoice" in 20%, "co" in
+~14%, "receipt" in 9%, "github" in 10% of link titles, 100 board items, 200 pasted items):
+
+| Query | Original code p50 / p95 | After both fixes p50 / p95 |
+|---|---|---|
+| `invoice` | 47.5 / **127.2 ms** | 11.2 / **13.3 ms** |
+| `github` | not measured | 6.7 / 8.4 ms |
+| `receipt` | not measured | 7.1 / 8.4 ms |
+| `a` | 38.6 / **116.9 ms** | 2.1 / **2.9 ms** |
+| `co` | 22.9 / **81.8 ms** | 2.9 / **4.4 ms** |
+| `zephyrine` (3 items) | 2.9 / 35.5 ms | 1.9 / 3.1 ms |
+
+The varied corpus (`search_10k_under_50ms`, 12 mixed queries) now has p95 **8.0 ms**.
+
+Not re-measured after the second fix:
+
+- the app's IPC round trip at 10k items;
+- keystroke → painted at 10k items.
 
 **Capture → stored** (not yet measured). With the release build on a seeded profile, a script
 sets a short test text on the clipboard 10 times, 2 s apart, noting the system time right after
