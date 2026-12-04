@@ -27,3 +27,14 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Popup: no tests for Enter / Ctrl+N with empty fresh results or N > rows; typing after Enter during the settle uses the Enter-time query; `fresh = true` default parameter in `useKeyboard`; no timeout on `settle()`; a blank list (no message) after a failed refresh; Ctrl+1-9 waits `setTimeout(0)` for row hints (assumes passive effects have flushed).
 - [ ] Preview: the `large_code_renders_plain` inputs assertion is weak; no test for over-cap or malformed JSON.
 - [ ] Search tests: no test asserts a board-scoped *text* search excludes non-board items (the scope test was reworked to unboosted links; only the empty-query board case remains at `store_search.rs:126`).
+- [ ] Settings: `can_save = false` lasts the whole session (the file is not re-read once a lock clears), and `SettingsState::persist` returns `Ok` while saving is blocked, so only `update_settings` reports it; the drag spot, welcome choices, `last_vacuum` and `last_update_check` are dropped silently (`settings.rs:94`).
+
+## From the v0.1.1 image-viewer review (deferred)
+
+- [ ] Viewer: flipping while zoomed paints the new image at the old zoom and pan for a frame, then animates to fit; the reset is a `useEffect` on `item.id` (`viewer/ZoomLayer.tsx:48`). Reset in a layout effect or key the view by item.
+- [ ] Viewer: panning is unclamped, so a zoomed image can be dragged fully out of view (`viewer/ZoomLayer.tsx:111`).
+- [ ] Popup drag: a drop followed by Space within the 350 ms settle is not saved at all, since viewer mode wins (`popup.rs:119` `DRAG_SETTLE`, `store_captured`).
+- [ ] Pause: a superseded timed-pause thread sleeps out its current chunk (up to an hour) before it notices the newer generation and exits (`tray.rs:278-287`).
+- [ ] Capabilities: `core:window:allow-start-dragging` is granted to every window, Settings and Welcome included, through the shared default capability (`capabilities/default.json`). Give the popup its own capability.
+- [ ] OCR: word boxes are scaled back with the width ratio only, so the y axis can be off by the downscale rounding (`ocr.rs:87`). Scale x/w and y/h separately.
+- [ ] OCR backfill: a re-scan that finds no text overwrites the old OCR text with an empty one, removing it from search (`ocr.rs` `backfill_step_with`, `store/boards.rs:173` `set_ocr`). Keep the old text when the new one is empty.

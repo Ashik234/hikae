@@ -30,11 +30,13 @@ encrypted.
 - **Offline OCR.** Copied images are read with the OCR engine built into Windows (Windows 10
   too), so a screenshot of an invoice is found by typing its number. Nothing leaves your PC.
 - **Keyboard first.** ↑/↓ to move, **Enter** to paste into the app you were in,
-  **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Space** for the
-  image viewer on screenshots (**←/→** flip, **Home/End** first/last, **+/−**, wheel or
-  double-click to zoom, **0** fit, **1** 100%, drag to pan, **T** text panel, **Enter** /
-  **Shift+Enter** paste image / text, **Esc** or **Space** back), **Delete** to remove, **Tab** to move between the shelf, boards and the list,
-  **Esc** to close.
+  **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Delete** to
+  remove, **Tab** to move between the shelf, boards and the list, **Esc** to close.
+- **Image viewer.** **Space** opens the selected screenshot large, with the words you
+  searched for boxed. While searching, move to it with **↑/↓** first (until then Space
+  types a space). In the viewer: **←/→** flip, **Home/End** first/last, **+/−**, the wheel
+  or a double-click to zoom, **0** fit, **1** 100%, drag to pan, **T** text panel,
+  **Enter** / **Shift+Enter** paste the image / its text, **Esc** or **Space** back.
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
   default), can be paused from the tray, and encrypts its database at rest.
@@ -66,6 +68,9 @@ that Hikae lives in the tray.
 
 - Press **Win+Alt+V** to open the popup near your text cursor (or the mouse pointer). Start
   typing to search, press **Enter** to paste.
+- Drag the popup by its top bar to move it; from then on it opens where you last moved
+  it. **Settings › General › Popup opens** switches between *Near the text cursor* (the
+  default) and *Where I last moved it*.
 - If Win+Alt+V is taken by another program, Hikae falls back to **Ctrl+Alt+V** and says so
   in Settings and in the tray tooltip. You can choose any shortcut with Ctrl, Alt or Win in
   **Settings › General**.
