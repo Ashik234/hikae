@@ -14,6 +14,7 @@ export const makeItem = (id: number, over: Partial<ItemSummary> = {}): ItemSumma
   lastCopiedAt: 0,
   useCount: 0,
   boardIds: [],
+  byteSize: 0,
   ...over,
 });
 

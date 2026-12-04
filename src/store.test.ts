@@ -15,6 +15,7 @@ const item = (id: number): ItemSummary => ({
   lastCopiedAt: 0,
   useCount: 0,
   boardIds: [],
+  byteSize: 0,
 });
 
 let searchArgs: unknown[] = [];

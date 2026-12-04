@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { addToBoard, deleteItem, hidePopup, listBoards, pasteItem, removeFromBoard } from '../api';
-import { usePopupStore, type Zone } from '../store';
+import { usePopupStore, type FlipDelta, type Zone } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
@@ -77,10 +77,48 @@ function onEscape() {
   else void hidePopup().catch((err) => console.warn('hide failed', err));
 }
 
+/** Keys while the image viewer is open; the list's keys don't apply (the list isn't shown). */
+function handleViewerKey(e: KeyboardEvent) {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const s = usePopupStore.getState();
+  const flip = (delta: FlipDelta) => {
+    e.preventDefault();
+    s.flipViewer(delta);
+  };
+  switch (e.key) {
+    case 'ArrowLeft':
+      flip(-1);
+      break;
+    case 'ArrowRight':
+      flip(1);
+      break;
+    case 'Home':
+      flip('first');
+      break;
+    case 'End':
+      flip('last');
+      break;
+    case 'Escape':
+    case ' ':
+      e.preventDefault();
+      s.closeViewer();
+      break;
+    case 'Enter':
+      // Same locked path as the list: Shift pastes the image's OCR text as plain text.
+      e.preventDefault();
+      void pasteResolved(() => usePopupStore.getState().viewerItemId ?? undefined, e.shiftKey);
+      break;
+  }
+}
+
 export function handleKeyDown(e: KeyboardEvent) {
   // IME composition owns Enter/Space/arrows/Esc; leave them alone.
   if (e.isComposing || e.keyCode === 229) return;
   const s = usePopupStore.getState();
+  if (s.viewerOpen) {
+    handleViewerKey(e);
+    return;
+  }
   if (s.pickerOpen || s.menu) {
     // Overlays own every key except Esc.
     if (e.key === 'Escape') {
@@ -160,7 +198,10 @@ export function handleKeyDown(e: KeyboardEvent) {
     case ' ':
       if (typing) break;
       e.preventDefault();
-      usePopupStore.setState((st) => ({ previewOpen: !st.previewOpen }));
+      // Images open the large viewer; other kinds keep the in-popup preview.
+      if (s.previewOpen) usePopupStore.setState({ previewOpen: false });
+      else if (current?.kind === 'image') s.openViewer(current.id);
+      else usePopupStore.setState({ previewOpen: true });
       break;
     case 'Delete':
       if (typing || zone !== 'list') break;

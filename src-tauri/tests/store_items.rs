@@ -136,6 +136,24 @@ fn png(w: u32, h: u32) -> Vec<u8> {
 }
 
 #[test]
+fn summary_exposes_byte_size() {
+    let t = temp_store();
+    let s = &t.store;
+    let bytes = png(40, 20);
+    let len = bytes.len() as i64;
+    let item = NewItem {
+        kind: ItemKind::Image,
+        payload: Payload::Image { png: bytes, width: 40, height: 20 },
+        color: None,
+        source_app: None,
+    };
+    let img = s.insert_or_bump(item, 1).unwrap().id;
+    let txt = s.insert_or_bump(text("hello"), 2).unwrap().id;
+    assert_eq!(s.item_detail(img).unwrap().unwrap().summary.byte_size, len);
+    assert_eq!(s.item_detail(txt).unwrap().unwrap().summary.byte_size, 5);
+}
+
+#[test]
 fn image_gets_thumbnail() {
     let t = temp_store();
     let s = &t.store;

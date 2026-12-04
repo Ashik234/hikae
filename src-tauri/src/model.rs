@@ -42,6 +42,8 @@ pub struct ItemSummary {
     pub last_copied_at: i64,
     pub use_count: i64,
     pub board_ids: Vec<i64>,
+    /// Stored size: PNG bytes for images, UTF-8 bytes for text.
+    pub byte_size: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,6 +108,7 @@ mod tests {
             last_copied_at: 0,
             use_count: 0,
             board_ids: vec![],
+            byte_size: 0,
         };
         let d = ItemDetail {
             summary,

@@ -16,6 +16,8 @@ export interface ItemSummary {
   lastCopiedAt: number;
   useCount: number;
   boardIds: number[];
+  /** Stored size in bytes (PNG for images, UTF-8 for text). */
+  byteSize: number;
 }
 
 /** One recognized word; coordinates are in original image pixels. */

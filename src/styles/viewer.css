@@ -1,0 +1,191 @@
+/* Image viewer: info line, image stage (+ OCR panel), thumbnail strip, footer hints.
+   It fills the popup, which grows to 80% of the monitor while the viewer is open. */
+
+.viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer-info {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+}
+
+.viewer-info-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+}
+
+.viewer-button:hover,
+.viewer-button[aria-pressed="true"] {
+  background: var(--tile);
+}
+
+.viewer-button kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--tile);
+  box-shadow: inset 0 -1px 0 var(--hairline);
+  font: inherit;
+  font-size: 11px;
+}
+
+.viewer-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 12px;
+}
+
+/* "Fit": the whole image visible, never scaled above its own size. */
+.viewer-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  grid-area: 1 / 1;
+}
+
+.viewer-note {
+  grid-area: 1 / 1;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.viewer-ocr {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(32%, 360px);
+  padding: 12px;
+  overflow: auto;
+  border-left: 1px solid var(--hairline);
+}
+
+.viewer-ocr pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  user-select: text;
+}
+
+.viewer-ocr-empty {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.viewer-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 72px;
+  padding: 0 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.viewer-strip-arrow {
+  flex: none;
+  width: 24px;
+  height: 48px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.viewer-strip-arrow:hover {
+  background: var(--tile);
+}
+
+.viewer-thumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0 2px;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.viewer-thumb {
+  display: block;
+  width: 80px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tile);
+  overflow: hidden;
+  opacity: 0.7;
+}
+
+.viewer-thumb:hover {
+  opacity: 1;
+}
+
+.viewer-thumb[aria-current="true"] {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.viewer-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.viewer-thumb[aria-current="true"] img {
+  /* Keep the accent ring visible over the picture. */
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 6px;
+}

@@ -230,9 +230,11 @@ test('preview renders script text escaped', async () => {
 });
 
 test('preview image shows full image and copies OCR text', async () => {
-  items = [makeItem(1, { kind: 'image' })];
-  details[1] = { summary: items[0], text: null, ocrText: 'hello ocr', ocrStatus: 'done', ocrWords: null };
+  // Space on an image opens the viewer; the preview still shows an image reached with the arrows.
+  items = [makeItem(2), makeItem(1, { kind: 'image' })];
+  details[1] = { summary: items[1], text: null, ocrText: 'hello ocr', ocrStatus: 'done', ocrWords: null };
   await openPreview();
+  await userEvent.keyboard('{ArrowDown}');
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
   expect(dialog.querySelector('img')).toHaveAttribute('src', 'http://img.localhost/full/1');
   await userEvent.click(await screen.findByRole('button', { name: 'Copy text' }));

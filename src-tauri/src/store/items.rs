@@ -176,7 +176,8 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
     let mut by_id: HashMap<i64, ItemSummary> = HashMap::new();
     let mut stmt = conn.prepare(&format!(
         "SELECT i.id, i.kind, substr(i.text, 1, ?1), i.source_app, i.meta_json, i.last_copied_at,
-                i.use_count, lm.title, COALESCE(lm.favicon IS NOT NULL, 0), substr(o.text, 1, ?2)
+                i.use_count, lm.title, COALESCE(lm.favicon IS NOT NULL, 0), substr(o.text, 1, ?2),
+                i.byte_size
          FROM items i
          LEFT JOIN link_meta lm ON lm.item_id = i.id
          LEFT JOIN ocr o ON o.item_id = i.id
@@ -196,12 +197,24 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 r.get::<_, Option<String>>(7)?,
                 r.get::<_, bool>(8)?,
                 r.get::<_, Option<String>>(9)?,
+                r.get::<_, i64>(10)?,
             ))
         },
     )?;
     for row in rows {
-        let (id, kind, text, source_app, meta, last_copied_at, use_count, title, has_favicon, ocr_text) =
-            row?;
+        let (
+            id,
+            kind,
+            text,
+            source_app,
+            meta,
+            last_copied_at,
+            use_count,
+            title,
+            has_favicon,
+            ocr_text,
+            byte_size,
+        ) = row?;
         let kind = parse_kind(&kind);
         let meta_value =
             meta.as_deref().and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok());
@@ -236,6 +249,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 last_copied_at,
                 use_count,
                 board_ids: boards.remove(&id).unwrap_or_default(),
+                byte_size,
             },
         );
     }

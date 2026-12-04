@@ -9,7 +9,9 @@ import ItemList from './ItemList';
 import Preview from './Preview';
 import SearchBar from './SearchBar';
 import { useKeyboard } from './useKeyboard';
+import ImageViewer from './viewer/ImageViewer';
 import '../styles/popup.css';
+import '../styles/viewer.css';
 
 function Footer() {
   return (
@@ -45,6 +47,7 @@ export default function Popup() {
   const inputRef = useRef<HTMLInputElement>(null);
   useKeyboard();
   const searching = usePopupStore((s) => s.query !== '');
+  const viewerOpen = usePopupStore((s) => s.viewerOpen);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,18 +68,25 @@ export default function Popup() {
       ref={rootRef}
       onAnimationEnd={(e) => e.target === e.currentTarget && e.currentTarget.classList.remove('opening')}
     >
-      <SearchBar inputRef={inputRef} />
-      {!searching && (
-        <div className="strips">
-          <FrequentShelf />
-          <BoardsRow />
-        </div>
+      {viewerOpen ? (
+        // The search box remounts (autoFocus) when the viewer closes, so typing works again.
+        <ImageViewer />
+      ) : (
+        <>
+          <SearchBar inputRef={inputRef} />
+          {!searching && (
+            <div className="strips">
+              <FrequentShelf />
+              <BoardsRow />
+            </div>
+          )}
+          <ItemList />
+          <Footer />
+          <Preview />
+          <BoardPicker />
+          <ContextMenu />
+        </>
       )}
-      <ItemList />
-      <Footer />
-      <Preview />
-      <BoardPicker />
-      <ContextMenu />
     </div>
   );
 }

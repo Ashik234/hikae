@@ -1,8 +1,23 @@
 import { create } from 'zustand';
-import { frequentItems, listBoards, searchItems } from './api';
+import { frequentItems, listBoards, searchItems, viewerMode } from './api';
 import type { Board, Filter, ItemSummary } from './types';
 
 export type Zone = 'list' | 'shelf' | 'boards';
+
+export type FlipDelta = 1 | -1 | 'first' | 'last';
+
+/**
+ * The image to show after a flip: the previous/next image in list order (skipping other kinds),
+ * or the first/last image. null when there is none in that direction.
+ */
+export function nextImageId(items: ItemSummary[], currentId: number, delta: FlipDelta): number | null {
+  const images = items.filter((i) => i.kind === 'image');
+  if (delta === 'first') return images[0]?.id ?? null;
+  if (delta === 'last') return images[images.length - 1]?.id ?? null;
+  const at = images.findIndex((i) => i.id === currentId);
+  if (at < 0) return null;
+  return images[at + delta]?.id ?? null;
+}
 
 export interface PopupState {
   query: string;
@@ -14,6 +29,9 @@ export interface PopupState {
   selected: number;
   zone: Zone;
   previewOpen: boolean;
+  /** The large image viewer replaces the list while open. */
+  viewerOpen: boolean;
+  viewerItemId: number | null;
   pickerOpen: boolean;
   /** Item the board picker acts on (set when the picker opens). */
   pickerItemId: number | null;
@@ -31,8 +49,13 @@ export interface PopupState {
   move(delta: number): void;
   /** Flushes the debounce timer and awaits the latest refresh, so `items` is fresh. */
   settle(): Promise<void>;
-  /** On popup-shown: clears items/query/filter/board, selected=0, zone='list', closes overlays; pending until refreshed. */
+  /** On popup-shown: clears items/query/filter/board, selected=0, zone='list', closes overlays and the viewer; pending until refreshed. */
   reset(): void;
+  /** Shows image `id` in the viewer and selects it; grows the window on first open. */
+  openViewer(id: number): void;
+  /** Back to the list with the viewed image selected; restores the window size. */
+  closeViewer(): void;
+  flipViewer(delta: FlipDelta): void;
 }
 
 const QUERY_DEBOUNCE_MS = 30;
@@ -47,6 +70,8 @@ const initial = {
   selected: 0,
   zone: 'list' as Zone,
   previewOpen: false,
+  viewerOpen: false,
+  viewerItemId: null as number | null,
   pickerOpen: false,
   pickerItemId: null as number | null,
   shelfIndex: 0,
@@ -90,13 +115,19 @@ export const usePopupStore = create<PopupState>((set, get) => ({
           listBoards(),
         ]);
         if (req !== requestCounter) return; // stale response
-        set((s) => ({
-          items,
-          frequent,
-          boards,
-          pending: false,
-          selected: Math.max(0, Math.min(s.selected, items.length - 1)),
-        }));
+        set((s) => {
+          // An open viewer keeps its image by id (spec answer 4), so the selection follows it.
+          const viewed = s.viewerOpen ? items.findIndex((i) => i.id === s.viewerItemId) : -1;
+          return {
+            items,
+            frequent,
+            boards,
+            pending: false,
+            selected: viewed >= 0 ? viewed : Math.max(0, Math.min(s.selected, items.length - 1)),
+          };
+        });
+        const { viewerOpen, viewerItemId } = get();
+        if (viewerOpen && !items.some((i) => i.id === viewerItemId)) get().closeViewer();
       } catch (err) {
         if (req === requestCounter) set({ pending: false });
         throw err;
@@ -136,5 +167,35 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     queryTimer = undefined;
     latestRefresh = undefined;
     set({ ...initial, items: [], pending: true });
+  },
+
+  openViewer(id) {
+    const { items, viewerOpen } = get();
+    const at = items.findIndex((i) => i.id === id);
+    if (at < 0 || items[at].kind !== 'image') return;
+    set({ viewerOpen: true, viewerItemId: id, selected: at, previewOpen: false });
+    if (!viewerOpen) {
+      // On failure the viewer stays in the normal-size popup (spec answer 2).
+      viewerMode(true).catch((err) => console.warn('viewer resize failed; showing it in the popup', err));
+    }
+  },
+
+  closeViewer() {
+    const { items, viewerOpen, viewerItemId } = get();
+    if (!viewerOpen) return;
+    const at = items.findIndex((i) => i.id === viewerItemId);
+    set((s) => ({
+      viewerOpen: false,
+      viewerItemId: null,
+      selected: at >= 0 ? at : Math.max(0, Math.min(s.selected, items.length - 1)),
+    }));
+    viewerMode(false).catch((err) => console.warn('viewer restore failed', err));
+  },
+
+  flipViewer(delta) {
+    const { items, viewerOpen, viewerItemId } = get();
+    if (!viewerOpen || viewerItemId === null) return;
+    const next = nextImageId(items, viewerItemId, delta);
+    if (next !== null && next !== viewerItemId) get().openViewer(next);
   },
 }));
