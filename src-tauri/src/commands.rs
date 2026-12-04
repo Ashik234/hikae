@@ -220,25 +220,25 @@ fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
 /// Error text of `update_settings` when the change took effect but could not be saved.
 pub const NOT_SAVED: &str = "not-saved";
 
-/// The saved popup spot is set by dragging, never by a stale window copy; choosing "near
-/// the text cursor" clears it.
-fn keep_popup_pos(old: &Settings, new: &mut Settings) {
+/// Copies the fields the backend owns from `current` into `new`, which comes from a
+/// (possibly stale) window copy: `welcome_done`, `last_update_check`, `last_vacuum` and the
+/// saved popup spot. The spot is set by dragging; choosing "near the text cursor" clears it.
+fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
+    new.welcome_done = current.welcome_done;
+    new.last_update_check = current.last_update_check;
+    new.last_vacuum = current.last_vacuum;
     new.popup_pos = match new.popup_placement {
         settings::PopupPlacement::Cursor => None,
-        settings::PopupPlacement::Remembered => old.popup_pos.clone(),
+        settings::PopupPlacement::Remembered => current.popup_pos.clone(),
     };
 }
 
 fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settings, String> {
     let state = app.state::<SettingsState>();
     let old = state.settings.read().map_err(|e| e.to_string())?.clone();
-    // Owned by the backend: never taken from a (possibly stale) window copy.
-    new.welcome_done = old.welcome_done;
-    new.last_update_check = old.last_update_check;
-    new.last_vacuum = old.last_vacuum;
-    keep_popup_pos(&old, &mut new);
+    adopt_backend_fields(&old, &mut new);
     // Rejects before any side effect, so nothing changes on error.
-    let new = settings::sanitize(&old, new)?;
+    let mut new = settings::sanitize(&old, new)?;
     let fx = settings_effects(&old, &new);
 
     if fx.hotkey {
@@ -259,6 +259,8 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     }
     {
         let mut g = state.settings.write().map_err(|e| e.to_string())?;
+        // A drag save, update check or vacuum may have landed since the snapshot above.
+        adopt_backend_fields(&g, &mut new);
         state.persist(&new).map_err(|e| e.to_string())?;
         *g = new.clone();
     }
@@ -457,7 +459,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        SettingsEffects, UiInfo, autostart_fix, img_response, keep_popup_pos, registry_writes_allowed,
+        SettingsEffects, UiInfo, adopt_backend_fields, autostart_fix, img_response, registry_writes_allowed,
         settings_effects, write_autostart_if_allowed,
     };
     use crate::settings::{Settings, Theme};
@@ -470,11 +472,37 @@ mod tests {
         let pos = |x| Some(SavedPos { x, y: 0, monitor: "M".into() });
         let old = Settings { popup_placement: PopupPlacement::Remembered, popup_pos: pos(1), ..Settings::default() };
         let mut cursor = Settings { popup_placement: PopupPlacement::Cursor, popup_pos: pos(2), ..old.clone() };
-        keep_popup_pos(&old, &mut cursor);
+        adopt_backend_fields(&old, &mut cursor);
         assert_eq!(cursor.popup_pos, None);
         let mut remembered = Settings { popup_pos: pos(2), ..old.clone() };
-        keep_popup_pos(&old, &mut remembered);
+        adopt_backend_fields(&old, &mut remembered);
         assert_eq!(remembered.popup_pos, pos(1), "the incoming value is ignored");
+    }
+
+    /// A drag save, update check, vacuum or welcome acknowledgement that lands while
+    /// `update_settings` runs must survive: the final write takes these from the current
+    /// settings, not from the snapshot taken at the start.
+    #[test]
+    fn backend_fields_come_from_the_current_settings() {
+        use crate::settings::{PopupPlacement, SavedPos};
+        let pos = |x| Some(SavedPos { x, y: 0, monitor: "M".into() });
+        let snapshot = Settings { popup_placement: PopupPlacement::Remembered, popup_pos: pos(1), ..Settings::default() };
+        let mut incoming = Settings { theme: Theme::Dark, ..snapshot.clone() };
+        adopt_backend_fields(&snapshot, &mut incoming);
+        let current = Settings {
+            popup_pos: pos(7),
+            last_update_check: Some(11),
+            last_vacuum: Some(22),
+            welcome_done: true,
+            ..snapshot.clone()
+        };
+        adopt_backend_fields(&current, &mut incoming);
+        assert_eq!(incoming.popup_pos, pos(7));
+        assert_eq!(incoming.last_update_check, Some(11));
+        assert_eq!(incoming.last_vacuum, Some(22));
+        assert!(incoming.welcome_done);
+        assert_eq!(incoming.theme, Theme::Dark, "the window's own fields are kept");
+        assert_eq!(incoming.popup_placement, PopupPlacement::Remembered);
     }
 
     #[test]
