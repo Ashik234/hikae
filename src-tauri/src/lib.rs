@@ -222,7 +222,10 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     if let Some(parent) = settings_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let settings::LoadedSettings { settings: loaded, can_save } = settings::load(&settings_path);
+    let settings::LoadedSettings { settings: loaded, can_save, set_aside } = settings::load(&settings_path);
+    if let Some(name) = set_aside {
+        log::warn!("settings.json was unreadable and was set aside as {name}");
+    }
     let (store, recovered) = match open_or_recover(&db_dir, now_ms()) {
         Ok(v) => v,
         Err(store::StoreError::NewerSchema { found, supported }) => {

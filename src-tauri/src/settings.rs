@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
@@ -140,11 +140,16 @@ pub struct LoadedSettings {
     pub settings: Settings,
     /// False when the file exists but could not be read: it must not be overwritten.
     pub can_save: bool,
+    /// File name the unparseable settings file was renamed to. Loading runs before the
+    /// logger may be up, so the caller logs this.
+    pub set_aside: Option<String>,
 }
 
-/// Loads settings. A missing file yields defaults (nothing is created). An unparseable
-/// file is renamed to `settings.json.bad` and defaults returned. Any other read error
-/// (e.g. a transient lock) yields defaults with `can_save = false`, leaving the file alone.
+/// Loads settings. A missing file yields defaults (nothing is created). A leading UTF-8
+/// byte order mark is ignored. An unparseable file is renamed to a unique
+/// `settings.json.bad-<unix_ms>` (earlier copies are kept) and defaults returned. Any
+/// other read error (e.g. a transient lock) yields defaults with `can_save = false`,
+/// leaving the file alone.
 pub fn load(path: &Path) -> LoadedSettings {
     load_with(path, |p| fs::read(p), std::thread::sleep)
 }
@@ -160,7 +165,7 @@ fn load_with(
     read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
     sleep: impl Fn(Duration),
 ) -> LoadedSettings {
-    let defaults = |can_save| LoadedSettings { settings: Settings::default(), can_save };
+    let defaults = |can_save| LoadedSettings { settings: Settings::default(), can_save, set_aside: None };
     let mut retries = 0;
     let bytes = loop {
         match read(path) {
@@ -177,18 +182,39 @@ fn load_with(
             }
         }
     };
-    match serde_json::from_slice(&bytes) {
-        Ok(settings) => LoadedSettings { settings, can_save: true },
+    // Notepad and PowerShell's `Out-File` save UTF-8 with a byte order mark; serde rejects it.
+    let body = bytes.strip_prefix(UTF8_BOM).unwrap_or(&bytes);
+    match serde_json::from_slice(body) {
+        Ok(settings) => LoadedSettings { settings, can_save: true, set_aside: None },
         Err(_) => {
-            let bad = sibling_with_suffix(path, ".bad");
-            let _ = fs::remove_file(&bad);
+            let bad = set_aside_path(path);
             if let Err(e) = fs::rename(path, &bad) {
                 log::warn!("setting aside the invalid settings file failed: {e}");
                 return defaults(false);
             }
-            defaults(true)
+            let name = bad.file_name().map(|n| n.to_string_lossy().into_owned());
+            LoadedSettings { set_aside: name, ..defaults(true) }
         }
     }
+}
+
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// A name no earlier set-aside copy has: `settings.json.bad-<unix_ms>`, plus `-<n>` when
+/// that is taken (two bad files within one millisecond).
+fn set_aside_path(path: &Path) -> PathBuf {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let base = sibling_with_suffix(path, &format!(".bad-{ms}"));
+    let mut candidate = base.clone();
+    let mut n = 1;
+    while candidate.exists() {
+        candidate = sibling_with_suffix(&base, &format!("-{n}"));
+        n += 1;
+    }
+    candidate
 }
 
 /// Atomically writes settings: temp file, flush + fsync, rename over target.
@@ -340,21 +366,73 @@ mod tests {
         assert_eq!(l.settings, Settings::default());
         drop(lock);
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"hotkey":"Alt+V"}"#);
-        assert!(!dir.path().join("settings.json.bad").exists());
+        assert!(set_aside_files(dir.path()).is_empty());
+    }
+
+    /// Names of the set-aside copies (`settings.json.bad-<unix_ms>`) in `dir`.
+    fn set_aside_files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("settings.json.bad-"))
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
-    fn corrupt_json_is_renamed_to_bad_and_defaults_used() {
+    fn corrupt_json_is_set_aside_under_a_unique_name_and_defaults_used() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let bad = dir.path().join("settings.json.bad");
-        fs::write(&bad, "older").unwrap();
+        let older = dir.path().join("settings.json.bad");
+        fs::write(&older, "older").unwrap();
         fs::write(&path, "{not json").unwrap();
         let l = load(&path);
         assert_eq!(l.settings, Settings::default());
         assert!(l.can_save);
         assert!(!path.exists());
-        assert_eq!(fs::read_to_string(&bad).unwrap(), "{not json");
+        assert_eq!(fs::read_to_string(&older).unwrap(), "older", "an earlier bad copy is kept");
+        let names = set_aside_files(dir.path());
+        assert_eq!(names.len(), 1, "{names:?}");
+        let suffix = names[0].trim_start_matches("settings.json.bad-");
+        assert!(suffix.parse::<u64>().is_ok(), "{}", names[0]);
+        assert_eq!(fs::read_to_string(dir.path().join(&names[0])).unwrap(), "{not json");
+        assert_eq!(l.set_aside.as_deref(), Some(names[0].as_str()));
+
+        // A second bad file in the same run never replaces the first copy.
+        fs::write(&path, "{still not json").unwrap();
+        let l2 = load(&path);
+        let names2 = set_aside_files(dir.path());
+        assert_eq!(names2.len(), 2, "{names2:?}");
+        assert!(names2.contains(&names[0]));
+        assert_eq!(fs::read_to_string(dir.path().join(&names[0])).unwrap(), "{not json");
+        assert!(l2.set_aside.is_some_and(|n| n != names[0]));
+    }
+
+    #[test]
+    fn bom_prefixed_settings_load_normally() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut bytes = b"\xEF\xBB\xBF".to_vec();
+        bytes.extend_from_slice(br#"{"hotkey":"Alt+V","theme":"dark"}"#);
+        fs::write(&path, &bytes).unwrap();
+        let l = load(&path);
+        assert!(l.can_save);
+        assert_eq!(l.settings.hotkey, "Alt+V");
+        assert_eq!(l.settings.theme, Theme::Dark);
+        assert_eq!(l.set_aside, None);
+        assert!(path.exists());
+        assert!(set_aside_files(dir.path()).is_empty());
+        assert!(!dir.path().join("settings.json.bad").exists());
+    }
+
+    #[test]
+    fn readable_file_is_not_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"hotkey":"Alt+V"}"#).unwrap();
+        assert_eq!(load(&path).set_aside, None);
+        assert_eq!(load(&dir.path().join("missing.json")).set_aside, None);
     }
 
     #[test]
