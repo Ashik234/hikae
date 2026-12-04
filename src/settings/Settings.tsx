@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSettings, onSettingsChanged, onSettingsSection, onUpdateAvailable, uiInfo, updateSettings } from '../api';
+import {
+  getSettings,
+  NOT_SAVED,
+  NOT_SAVED_NOTICE,
+  onSettingsChanged,
+  onSettingsSection,
+  onUpdateAvailable,
+  uiInfo,
+  updateSettings,
+} from '../api';
 import type { Settings as SettingsModel, UiInfo } from '../types';
 import About from './About';
 import Boards from './Boards';
@@ -15,8 +24,6 @@ const SECTIONS = [
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]['id'];
-
-export const NOT_SAVED_NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
 
 const isSection = (s: string): s is SectionId => SECTIONS.some((x) => x.id === s);
 
@@ -80,7 +87,7 @@ export default function Settings() {
         accept(await updateSettings(next));
       } catch (e) {
         // The backend applied the change in memory but couldn't write it: keep the value.
-        if (e !== 'not-saved') throw e;
+        if (e !== NOT_SAVED) throw e;
         accept(next);
         setNotSaved(true);
       }

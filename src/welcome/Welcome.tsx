@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { acknowledgeWelcome, getSettings, onSettingsChanged, openSettings, uiInfo, updateSettings } from '../api';
+import {
+  acknowledgeWelcome,
+  getSettings,
+  NOT_SAVED,
+  NOT_SAVED_NOTICE,
+  onSettingsChanged,
+  openSettings,
+  uiInfo,
+  updateSettings,
+} from '../api';
 import { LINK_FETCH_EXPLANATION } from '../settings/General';
 import { formatHotkey } from '../settings/hotkey';
 import type { Settings, UiInfo } from '../types';
@@ -15,6 +24,7 @@ export default function Welcome() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [ui, setUi] = useState<UiInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notSaved, setNotSaved] = useState(false);
   const current = useRef<Settings | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -55,10 +65,18 @@ export default function Welcome() {
     setSettings({ ...current.current, ...patch });
     void enqueue(async () => {
       if (!current.current) return;
+      const next = { ...current.current, ...patch };
       try {
-        accept(await updateSettings({ ...current.current, ...patch }));
+        accept(await updateSettings(next));
         setError(null);
       } catch (e) {
+        if (e === NOT_SAVED) {
+          // Applied in memory but not written: keep the value and say so.
+          accept(next);
+          setError(null);
+          setNotSaved(true);
+          return;
+        }
         setError(String(e));
         if (current.current) setSettings(current.current);
       }
@@ -94,6 +112,11 @@ export default function Welcome() {
       {ui && !ui.hotkey && (
         <p className="settings-notice" role="status">
           No shortcut could be registered. Pick one in Settings.
+        </p>
+      )}
+      {notSaved && (
+        <p className="settings-notice" role="status">
+          {NOT_SAVED_NOTICE}
         </p>
       )}
       {error && (

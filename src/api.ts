@@ -38,6 +38,9 @@ export const viewerMode = (on: boolean) => invoke<void>('viewer_mode', { on });
 
 export const getSettings = () => invoke<Settings>('get_settings');
 export const updateSettings = (settings: Settings) => invoke<Settings>('update_settings', { settings });
+/** `update_settings` rejects with this after applying a change it could not write to disk. */
+export const NOT_SAVED = 'not-saved';
+export const NOT_SAVED_NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
 export const clearHistory = () => invoke<number>('clear_history');
 /** null = paused until resumed; 0 = resume; n = pause for n minutes. */
 export const setPause = (minutes: number | null) => invoke<void>('set_pause', { minutes });

@@ -101,3 +101,15 @@ test('welcome got it acknowledges with toggles', async () => {
     ]),
   );
 });
+
+test('welcome_keeps_value_and_shows_notice_when_not_saved', async () => {
+  updateError = 'not-saved';
+  render(<Welcome />);
+  const autostart = await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ });
+  expect(autostart).toBeChecked();
+  await userEvent.click(autostart);
+  expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
+  expect(autostart).not.toBeChecked();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByText('not-saved')).not.toBeInTheDocument();
+});
