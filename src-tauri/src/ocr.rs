@@ -4,7 +4,7 @@
 //! Never logs recognized text; only item ids and statuses.
 
 use std::borrow::Cow;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
@@ -24,6 +24,13 @@ use crate::model::{OcrWordBox, Payload};
 use crate::store::{OcrRow, Store};
 
 const BATCH: u32 = 16;
+
+/// Only the most recent this-many images are re-scanned for word boxes.
+pub const BACKFILL_CAP: u32 = 500;
+/// Pause between backfill images, so the CPU stays mostly idle.
+pub const BACKFILL_GAP_MS: u64 = 2000;
+/// Pause while the popup is open.
+const BACKFILL_WAIT_MS: u64 = 60_000;
 
 pub enum OcrOutcome {
     Text { text: String, lang: String, words: Vec<OcrWordBox> },
@@ -129,9 +136,39 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
             let _ = app.emit("history-changed", json!({ "id": id, "isNew": false }));
         };
         drain(&store, &ocr_png, &mut emit);
-        while rx.recv().is_ok() {
+        let popup_visible = || crate::popup::is_visible(&app);
+        // After the pending images are done, re-OCR old screenshots one at a time. A new copy
+        // always preempts the backfill. Once it reports Done it is not scanned again this run.
+        let mut backfilling = ocr_available();
+        loop {
+            let wait = if backfilling {
+                match backfill_step(&store, &ocr_png, &popup_visible) {
+                    BackfillStep::Done => {
+                        backfilling = false;
+                        continue;
+                    }
+                    BackfillStep::Waited => BACKFILL_WAIT_MS,
+                    BackfillStep::Processed(id) => {
+                        emit(id);
+                        BACKFILL_GAP_MS
+                    }
+                }
+            } else {
+                match rx.recv() {
+                    Ok(_) => 0,
+                    Err(_) => return,
+                }
+            };
+            if wait > 0 {
+                match rx.recv_timeout(std::time::Duration::from_millis(wait)) {
+                    Ok(_) => {}
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
             while rx.try_recv().is_ok() {}
             drain(&store, &ocr_png, &mut emit);
+            backfilling = ocr_available();
         }
     })
 }
@@ -201,6 +238,59 @@ fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut
             return;
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BackfillStep {
+    /// Nothing left to backfill (or no recognizer installed).
+    Done,
+    /// The popup is open; try again later.
+    Waited,
+    /// One image was re-scanned.
+    Processed(i64),
+}
+
+/// Re-OCRs the next recent screenshot that has no word boxes yet.
+pub(crate) fn backfill_step(
+    store: &Store,
+    ocr: &dyn Fn(&[u8]) -> OcrRow,
+    popup_visible: &dyn Fn() -> bool,
+) -> BackfillStep {
+    let id = match store.pending_word_backfill(BACKFILL_CAP, 1) {
+        Ok(ids) => match ids.first() {
+            Some(&id) => id,
+            None => return BackfillStep::Done,
+        },
+        Err(e) => {
+            log::warn!("ocr backfill scan failed: {e}");
+            return BackfillStep::Waited;
+        }
+    };
+    if popup_visible() {
+        return BackfillStep::Waited;
+    }
+    let r = match store.payload(id) {
+        Ok(Some(Payload::Image { png, .. })) => ocr(&png),
+        Ok(_) => return BackfillStep::Processed(id),
+        Err(e) => {
+            log::warn!("ocr backfill: loading image failed id={id}: {e}");
+            return BackfillStep::Waited;
+        }
+    };
+    if r.status == "unavailable" {
+        return BackfillStep::Done;
+    }
+    let status = r.status.clone();
+    let stored = if r.words.is_some() { store.set_ocr(id, r, crate::now_ms()) } else { store.mark_words_attempted(id) };
+    match stored {
+        Ok(()) => log::info!("ocr backfill id={id} status={status}"),
+        Err(e) if e.is_constraint() => log::debug!("ocr backfill dropped id={id}: item gone"),
+        Err(e) => {
+            log::warn!("ocr backfill store failed id={id}: {e}");
+            return BackfillStep::Waited;
+        }
+    }
+    BackfillStep::Processed(id)
 }
 
 #[cfg(test)]
@@ -290,5 +380,41 @@ mod tests {
         };
         drain(&s, &ocr, &mut |_| panic!("deleted item must not be reported"));
         assert!(s.pending_ocr(10).unwrap().is_empty());
+    }
+
+    fn ok_no_words(s: &Store, id: i64) {
+        s.set_ocr(id, OcrRow { text: "old".into(), lang: "en".into(), status: "ok".into(), words: None }, 1).unwrap();
+    }
+
+    #[test]
+    fn backfill_waits_while_popup_visible() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        ok_no_words(&s, id);
+        let ocr = |_: &[u8]| -> OcrRow { panic!("must not run while the popup is visible") };
+        assert_eq!(backfill_step(&s, &ocr, &|| true), BackfillStep::Waited);
+        assert_eq!(s.pending_word_backfill(10, 10).unwrap(), vec![id]);
+    }
+
+    #[test]
+    fn backfill_stores_empty_words_when_none_found() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        ok_no_words(&s, id);
+        let ocr = |_: &[u8]| OcrRow { text: String::new(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed(id));
+        assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![]));
+        assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Done);
+    }
+
+    #[test]
+    fn backfill_marks_failed_attempt_so_it_is_not_retried() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        ok_no_words(&s, id);
+        let ocr = |_: &[u8]| row("failed");
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed(id));
+        assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
     }
 }

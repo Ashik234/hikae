@@ -200,4 +200,29 @@ impl Store {
         let rows = stmt.query_map([limit], |r| r.get(0))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
+
+    /// Image items whose OCR succeeded before word boxes were stored (`words_json` NULL), among
+    /// the `cap` most recent images by `last_copied_at`, newest first, at most `batch` of them.
+    pub fn pending_word_backfill(&self, cap: u32, batch: u32) -> Result<Vec<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id FROM (
+                 SELECT i.id AS id, i.last_copied_at AS at, o.status AS status, o.words_json AS words
+                 FROM items i LEFT JOIN ocr o ON o.item_id = i.id
+                 WHERE i.kind = 'image'
+                 ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?1
+             ) WHERE status = 'ok' AND words IS NULL
+             ORDER BY at DESC, id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![cap, batch], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Records that word boxes were attempted for `id` without finding any, so the backfill
+    /// does not retry it. Leaves text, status and existing boxes untouched.
+    pub fn mark_words_attempted(&self, id: i64) -> Result<(), StoreError> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("UPDATE ocr SET words_json = '[]' WHERE item_id = ?1 AND words_json IS NULL", [id])?;
+        Ok(())
+    }
 }

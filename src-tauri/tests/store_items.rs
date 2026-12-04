@@ -269,3 +269,48 @@ fn ocr_words_round_trip_in_detail() {
     s.set_ocr(id, row(Some(vec![])), 5).unwrap();
     assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![]));
 }
+
+fn image_at(s: &Store, w: u32, at: i64) -> i64 {
+    let item = NewItem {
+        kind: ItemKind::Image,
+        payload: Payload::Image { png: png(w, 3), width: w, height: 3 },
+        color: None,
+        source_app: None,
+    };
+    s.insert_or_bump(item, at).unwrap().id
+}
+
+fn ocr_row(status: &str, words: Option<Vec<hikae_lib::model::OcrWordBox>>) -> OcrRow {
+    OcrRow { text: "t".into(), lang: "en".into(), status: status.into(), words }
+}
+
+#[test]
+fn backfill_selects_recent_ok_images_without_words() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = image_at(s, 4, 10);
+    let b = image_at(s, 5, 30);
+    let c = image_at(s, 6, 20);
+    let with_empty = image_at(s, 7, 40);
+    let failed = image_at(s, 8, 50);
+    let txt = s.insert_or_bump(text("plain"), 60).unwrap().id;
+    for id in [a, b, c] {
+        s.set_ocr(id, ocr_row("ok", None), 1).unwrap();
+    }
+    s.set_ocr(with_empty, ocr_row("ok", Some(vec![])), 1).unwrap();
+    s.set_ocr(failed, ocr_row("failed", None), 1).unwrap();
+    let _ = txt;
+    assert_eq!(s.pending_word_backfill(500, 10).unwrap(), vec![b, c, a]);
+    assert_eq!(s.pending_word_backfill(500, 1).unwrap(), vec![b]);
+}
+
+#[test]
+fn backfill_respects_cap() {
+    let t = temp_store();
+    let s = &t.store;
+    let ids: Vec<i64> = (0..5).map(|i| image_at(s, 4 + i, 10 + i as i64)).collect();
+    for id in &ids {
+        s.set_ocr(*id, ocr_row("ok", None), 1).unwrap();
+    }
+    assert_eq!(s.pending_word_backfill(2, 10).unwrap(), vec![ids[4], ids[3]]);
+}
