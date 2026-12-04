@@ -136,8 +136,11 @@ pub(crate) enum DragEvent {
     Moved,
     /// The settle delay ran out.
     Settle,
-    /// Blur or hide.
-    Cancel,
+    /// The popup lost focus. Windows activates another window on mouse-down, so the
+    /// button may already be held for the click that took focus away.
+    Blur,
+    /// A programmatic `hide()`.
+    Hide,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,16 +152,18 @@ pub(crate) enum DragAction {
 }
 
 /// The drag-end decision. Only moves that follow a press count (and the first one must
-/// come with the left button down, else it was a programmatic move after a click); the
+/// come with the primary button down, else it was a programmatic move after a click); the
 /// position is saved once the window has been still with the button released.
 pub(crate) fn drag_event(state: DragState, event: DragEvent, button_down: bool) -> (DragState, DragAction) {
     use {DragAction as A, DragEvent as E, DragState as S};
     match (state, event) {
-        // A drop already released is saved before a new press or a dismissal discards it.
-        (S::Dragging, E::Begin) if !button_down => (S::Armed, A::Save),
-        (S::Dragging, E::Cancel) if !button_down => (S::Idle, A::Save),
+        // A press or a click-away cannot happen during the user's own native drag, so a
+        // drag still pending here has already been dropped: save it.
+        (S::Dragging, E::Begin) => (S::Armed, A::Save),
+        (S::Dragging, E::Blur) => (S::Idle, A::Save),
+        (S::Dragging, E::Hide) if !button_down => (S::Idle, A::Save),
         (_, E::Begin) => (S::Armed, A::None),
-        (_, E::Cancel) => (S::Idle, A::None),
+        (_, E::Blur | E::Hide) => (S::Idle, A::None),
         (S::Idle, _) => (S::Idle, A::None),
         (S::Armed, E::Moved) if !button_down => (S::Idle, A::None),
         (S::Armed | S::Dragging, E::Moved) => (S::Dragging, A::StartSettle),
@@ -205,7 +210,7 @@ fn drag_input(app: &AppHandle, event: DragEvent) {
         return;
     };
     let mut d = tracker.0.lock().unwrap_or_else(|e| e.into_inner());
-    if matches!(event, DragEvent::Begin | DragEvent::Cancel) {
+    if matches!(event, DragEvent::Begin | DragEvent::Blur | DragEvent::Hide) {
         d.generation += 1;
         d.settling = false;
     }
@@ -235,11 +240,11 @@ fn drag_input(app: &AppHandle, event: DragEvent) {
 /// the window again), the disk write happens off this thread.
 fn save_dropped(app: &AppHandle) {
     match capture_position(app) {
-        Ok(Some(snapshot)) => {
+        Ok(true) => {
             let app = app.clone();
-            std::thread::spawn(move || persist_position(&app, &snapshot));
+            std::thread::spawn(move || persist_position(&app));
         }
-        Ok(None) => {}
+        Ok(false) => {}
         Err(e) => log::warn!("saving the popup position failed: {e}"),
     }
 }
@@ -306,7 +311,7 @@ pub fn init(app: &AppHandle) {
             win.on_window_event(move |e| {
                 match e {
                     WindowEvent::Focused(false) => {
-                        drag_input(&handle, DragEvent::Cancel);
+                        drag_input(&handle, DragEvent::Blur);
                         on_blur(&handle, own);
                     }
                     WindowEvent::Moved(_) => drag_input(&handle, DragEvent::Moved),
@@ -439,7 +444,7 @@ pub fn show(app: &AppHandle) {
 
 /// Hides the popup, first leaving viewer mode so the next summon opens at normal size.
 pub fn hide(app: &AppHandle) {
-    drag_input(app, DragEvent::Cancel);
+    drag_input(app, DragEvent::Hide);
     if let Some(win) = app.get_webview_window(LABEL) {
         if let Some(normal) = app.try_state::<ViewerState>().and_then(|s| take_restore(&s))
             && let Err(e) = restore(&win, normal)
@@ -605,17 +610,17 @@ fn remembered_placement(app: &AppHandle) -> Option<((i32, i32), (i32, i32))> {
 /// switches to remembered placement. Does nothing in viewer mode. A settings file that
 /// can't be saved only logs.
 pub fn save_position(app: &AppHandle) -> Result<(), String> {
-    if let Some(snapshot) = capture_position(app)? {
-        persist_position(app, &snapshot);
+    if capture_position(app)? {
+        persist_position(app);
     }
     Ok(())
 }
 
-/// Stores the popup's position in the in-memory settings; the snapshot to persist, or
-/// `None` in viewer mode.
-fn capture_position(app: &AppHandle) -> Result<Option<crate::settings::Settings>, String> {
+/// Stores the popup's position in the in-memory settings (memory only; see
+/// [`persist_position`]). `false` in viewer mode, where nothing is stored.
+fn capture_position(app: &AppHandle) -> Result<bool, String> {
     if app.state::<ViewerState>().0.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return Ok(None);
+        return Ok(false);
     }
     let win = app.get_webview_window(LABEL).ok_or("popup window missing")?;
     // The visible client origin: `remembered_origin` feeds `place_window`, which
@@ -627,21 +632,27 @@ fn capture_position(app: &AppHandle) -> Result<Option<crate::settings::Settings>
     let monitor = unsafe { MonitorFromPoint(POINT { x: centre.0, y: centre.1 }, MONITOR_DEFAULTTONEAREST) };
     let name = monitor_name(monitor).ok_or("monitor info unavailable")?;
     let state = app.state::<SettingsState>();
-    let snapshot = {
-        let mut g = state.settings.write().map_err(|e| e.to_string())?;
-        g.popup_placement = PopupPlacement::Remembered;
-        g.popup_pos = Some(SavedPos { x: inner.x, y: inner.y, monitor: name });
-        g.clone()
-    };
-    Ok(Some(snapshot))
+    let mut g = state.settings.write().map_err(|e| e.to_string())?;
+    g.popup_placement = PopupPlacement::Remembered;
+    g.popup_pos = Some(SavedPos { x: inner.x, y: inner.y, monitor: name });
+    Ok(true)
 }
 
-/// Writes the settings snapshot; a failure (or `can_save = false`) only logs.
-fn persist_position(app: &AppHandle, snapshot: &crate::settings::Settings) {
-    if let Err(e) = app.state::<SettingsState>().persist(snapshot) {
-        log::warn!("saving the popup position failed: {e}");
-    }
-    let _ = app.emit("settings-changed", snapshot);
+/// Writes the current settings; a failure (or `can_save = false`) only logs.
+fn persist_position(app: &AppHandle) {
+    let state = app.state::<SettingsState>();
+    // Like every other writer: persist the current settings under the write lock, so
+    // writers never interleave on the temp file or overwrite newer values.
+    let current = {
+        let Ok(g) = state.settings.write() else {
+            return;
+        };
+        if let Err(e) = state.persist(&g) {
+            log::warn!("saving the popup position failed: {e}");
+        }
+        g.clone()
+    };
+    let _ = app.emit("settings-changed", &current);
 }
 
 /// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor, or to
@@ -896,29 +907,45 @@ mod tests {
     }
 
     #[test]
-    fn drag_cancel_after_release_saves() {
-        assert_eq!(drag_event(S::Dragging, E::Cancel, false), (S::Idle, A::Save));
-    }
-
-    #[test]
-    fn drag_cancel_while_held_discards() {
-        assert_eq!(drag_event(S::Dragging, E::Cancel, true), (S::Idle, A::None));
-    }
-
-    #[test]
-    fn drag_cancel_while_armed_discards() {
+    fn drag_blur_while_dragging_saves_even_if_held() {
         for button in [false, true] {
-            assert_eq!(drag_event(S::Armed, E::Cancel, button), (S::Idle, A::None));
-            assert_eq!(drag_event(S::Idle, E::Cancel, button), (S::Idle, A::None));
+            assert_eq!(drag_event(S::Dragging, E::Blur, button), (S::Idle, A::Save));
         }
     }
 
     #[test]
-    fn drag_begin_after_release_saves_then_arms() {
-        assert_eq!(drag_event(S::Dragging, E::Begin, false), (S::Armed, A::Save));
-        assert_eq!(drag_event(S::Dragging, E::Begin, true), (S::Armed, A::None));
-        assert_eq!(drag_event(S::Idle, E::Begin, false), (S::Armed, A::None));
-        assert_eq!(drag_event(S::Armed, E::Begin, false), (S::Armed, A::None));
+    fn drag_blur_while_armed_or_idle_discards() {
+        for button in [false, true] {
+            assert_eq!(drag_event(S::Armed, E::Blur, button), (S::Idle, A::None));
+            assert_eq!(drag_event(S::Idle, E::Blur, button), (S::Idle, A::None));
+        }
+    }
+
+    #[test]
+    fn drag_hide_while_held_discards() {
+        assert_eq!(drag_event(S::Dragging, E::Hide, true), (S::Idle, A::None));
+    }
+
+    #[test]
+    fn drag_hide_after_release_saves() {
+        assert_eq!(drag_event(S::Dragging, E::Hide, false), (S::Idle, A::Save));
+    }
+
+    #[test]
+    fn drag_hide_while_armed_discards() {
+        for button in [false, true] {
+            assert_eq!(drag_event(S::Armed, E::Hide, button), (S::Idle, A::None));
+            assert_eq!(drag_event(S::Idle, E::Hide, button), (S::Idle, A::None));
+        }
+    }
+
+    #[test]
+    fn drag_begin_while_dragging_saves_then_arms() {
+        for button in [false, true] {
+            assert_eq!(drag_event(S::Dragging, E::Begin, button), (S::Armed, A::Save));
+            assert_eq!(drag_event(S::Idle, E::Begin, button), (S::Armed, A::None));
+            assert_eq!(drag_event(S::Armed, E::Begin, button), (S::Armed, A::None));
+        }
     }
 
     #[test]
