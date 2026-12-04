@@ -311,6 +311,13 @@ pub fn hide_popup(app: AppHandle) {
     popup::hide(&app);
 }
 
+/// Grows the popup to the image viewer's size (`on`) or restores its normal size. `Err`
+/// when the window can't be resized; the UI then falls back to the in-popup preview.
+#[tauri::command]
+pub fn viewer_mode(app: AppHandle, on: bool) -> Result<(), String> {
+    popup::set_viewer_mode(&app, on)
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UiInfo {

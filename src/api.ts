@@ -33,6 +33,8 @@ export const pasteItem = (id: number, plain: boolean) =>
   invoke<PasteOutcome>('paste_item', { id, plain });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
 export const hidePopup = () => invoke<void>('hide_popup');
+/** Grows the popup to 80% of its monitor for the image viewer (on) or restores it (off). */
+export const viewerMode = (on: boolean) => invoke<void>('viewer_mode', { on });
 
 export const getSettings = () => invoke<Settings>('get_settings');
 export const updateSettings = (settings: Settings) => invoke<Settings>('update_settings', { settings });

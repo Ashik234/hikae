@@ -398,6 +398,7 @@ pub fn run() {
             commands::open_licenses,
             commands::paste_item,
             commands::hide_popup,
+            commands::viewer_mode,
             commands::ui_info,
             commands::check_update,
             commands::install_update,

@@ -15,7 +15,9 @@ use windows_core_wv2::Interface;
 use windows::UI::Color;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -73,6 +75,27 @@ const SHELL_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 /// The window the popup was summoned over; paste returns focus to it.
 pub struct PasteTarget(pub Mutex<Option<isize /*HWND*/>>);
 
+/// The popup's normal frame: outer position and inner size, in physical pixels.
+type NormalRect = (PhysicalPosition<i32>, PhysicalSize<u32>);
+
+/// The normal rect remembered by [`set_viewer_mode`]; `Some` while the popup is in viewer
+/// mode.
+pub struct ViewerState(pub Mutex<Option<NormalRect>>);
+
+/// Takes the remembered normal rect, leaving the state in normal mode.
+fn take_restore(state: &ViewerState) -> Option<NormalRect> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// The viewer's visible rect: 80% × 80% of `work`, centred (integer maths rounded down).
+pub(crate) fn viewer_rect(work: Rect) -> Rect {
+    let (w, h) = (work.right - work.left, work.bottom - work.top);
+    let (vw, vh) = (w * 4 / 5, h * 4 / 5);
+    let left = work.left + (w - vw) / 2;
+    let top = work.top + (h - vh) / 2;
+    Rect { left, top, right: left + vw, bottom: top + vh }
+}
+
 /// What the UI needs to know about the popup's environment (read by `ui_info`).
 pub struct UiStatus {
     pub hotkey: Mutex<HotkeyStatus>,
@@ -82,6 +105,7 @@ pub struct UiStatus {
 /// Wires the popup window at startup: hide on focus loss, backdrop, hotkey, state.
 pub fn init(app: &AppHandle) {
     app.manage(PasteTarget(Mutex::new(None)));
+    app.manage(ViewerState(Mutex::new(None)));
     let backdrop = match app.get_webview_window(LABEL) {
         Some(win) => {
             let handle = app.clone();
@@ -194,6 +218,11 @@ pub fn show(app: &AppHandle) {
         // Never keep an earlier summon's target: a stale one could paste into the wrong app.
         *target.0.lock().unwrap_or_else(|e| e.into_inner()) = foreign_target(foreground).filter(|&h| Some(h) != own);
     }
+    // A viewer_mode(true) that raced a hide must not leave a stale normal rect behind;
+    // `position` sets the normal rect anew.
+    if let Some(state) = app.try_state::<ViewerState>() {
+        take_restore(&state);
+    }
     position(&win);
     set_memory_target(&win, true);
     if let Err(e) = win.show() {
@@ -210,8 +239,14 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Hides the popup, first leaving viewer mode so the next summon opens at normal size.
 pub fn hide(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(LABEL) {
+        if let Some(normal) = app.try_state::<ViewerState>().and_then(|s| take_restore(&s))
+            && let Err(e) = restore(&win, normal)
+        {
+            log::warn!("restoring the popup size failed: {e}");
+        }
         if let Err(e) = win.hide() {
             log::warn!("hiding popup failed: {e}");
         }
@@ -286,20 +321,46 @@ fn cursor_anchor() -> (i32, i32) {
     (pt.x, pt.y)
 }
 
-/// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor.
-fn position(win: &WebviewWindow) {
-    let (anchor, caret_height) = caret_anchor().unwrap_or((cursor_anchor(), 0));
-    let (work, scale) = unsafe {
-        let monitor = MonitorFromPoint(POINT { x: anchor.0, y: anchor.1 }, MONITOR_DEFAULTTONEAREST);
+/// Work area and DPI scale of `monitor`.
+fn monitor_info(monitor: HMONITOR) -> Option<(Rect, f64)> {
+    // SAFETY: plain Win32 queries on a monitor handle from MonitorFrom*.
+    unsafe {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            log::warn!("monitor info unavailable; popup not moved");
-            return;
+            return None;
         }
         let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
         let r = info.rcWork;
-        (Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, f64::from(dpi_x) / 96.0)
+        Some((Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, f64::from(dpi_x) / 96.0))
+    }
+}
+
+/// Work area and DPI scale of the monitor containing (or nearest to) `pt`.
+fn monitor_at(pt: (i32, i32)) -> Option<(Rect, f64)> {
+    monitor_info(unsafe { MonitorFromPoint(POINT { x: pt.0, y: pt.1 }, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// Moves and sizes `win` so its visible client area is `size` at (x, y).
+fn place_window(win: &WebviewWindow, (x, y): (i32, i32), size: PhysicalSize<u32>) -> tauri::Result<()> {
+    // Move first so a DPI change on the new monitor cannot rescale the size set after it.
+    win.set_position(PhysicalPosition::new(x, y))?;
+    win.set_size(size)?;
+    // `set_position` moves the outer frame, which has invisible borders around the
+    // client area; offset by them so the visible window lands at (x, y).
+    let (dx, dy) = match (win.outer_position(), win.inner_position()) {
+        (Ok(outer), Ok(inner)) => (inner.x - outer.x, inner.y - outer.y),
+        _ => (0, 0),
+    };
+    win.set_position(PhysicalPosition::new(x - dx, y - dy))
+}
+
+/// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor.
+fn position(win: &WebviewWindow) {
+    let (anchor, caret_height) = caret_anchor().unwrap_or((cursor_anchor(), 0));
+    let Some((work, scale)) = monitor_at(anchor) else {
+        log::warn!("monitor info unavailable; popup not moved");
+        return;
     };
     let size = ((LOGICAL_SIZE.0 * scale).round() as i32, (LOGICAL_SIZE.1 * scale).round() as i32);
     let (x, mut y) = place_popup(anchor, size, work, GAP);
@@ -307,22 +368,52 @@ fn position(win: &WebviewWindow) {
         // Placed above: keep the caret line itself uncovered.
         y = (y - caret_height).max(work.top);
     }
-    // Move first so a DPI change on the new monitor cannot rescale the size set after it.
-    if let Err(e) = win.set_position(PhysicalPosition::new(x, y)) {
-        log::warn!("moving popup failed: {e}");
+    if let Err(e) = place_window(win, (x, y), PhysicalSize::new(size.0 as u32, size.1 as u32)) {
+        log::warn!("placing popup failed: {e}");
     }
-    if let Err(e) = win.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32)) {
-        log::warn!("sizing popup failed: {e}");
+}
+
+/// Puts the popup back at its remembered normal rect.
+fn restore(win: &WebviewWindow, (pos, size): NormalRect) -> tauri::Result<()> {
+    win.set_position(pos)?;
+    win.set_size(size)
+}
+
+/// Viewer mode on: remembers the popup's normal rect and grows it to [`viewer_rect`] of
+/// the work area of the monitor containing its centre. Off: restores the remembered rect.
+/// `Err` when the window can't be resized (the UI then falls back to the in-popup preview).
+pub fn set_viewer_mode(app: &AppHandle, on: bool) -> Result<(), String> {
+    let win = app.get_webview_window(LABEL).ok_or("popup window missing")?;
+    let state = app.state::<ViewerState>();
+    if !on {
+        if let Some(normal) = take_restore(&state) {
+            restore(&win, normal).map_err(|e| {
+                log::warn!("restoring the popup size failed: {e}");
+                e.to_string()
+            })?;
+        }
+        return Ok(());
     }
-    // `set_position` moves the outer frame, which has invisible borders around the
-    // client area; offset by them so the visible popup lands at (x, y).
-    let (dx, dy) = match (win.outer_position(), win.inner_position()) {
-        (Ok(outer), Ok(inner)) => (inner.x - outer.x, inner.y - outer.y),
-        _ => (0, 0),
+    let grow = || -> Result<(), String> {
+        let pos = win.outer_position().map_err(|e| e.to_string())?;
+        let outer = win.outer_size().map_err(|e| e.to_string())?;
+        let size = win.inner_size().map_err(|e| e.to_string())?;
+        // Entering twice keeps the first, normal rect.
+        state.0.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert((pos, size));
+        let centre = (pos.x + outer.width as i32 / 2, pos.y + outer.height as i32 / 2);
+        let (work, _) = monitor_at(centre).ok_or("monitor info unavailable")?;
+        let r = viewer_rect(work);
+        let size = PhysicalSize::new((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+        place_window(&win, (r.left, r.top), size).map_err(|e| e.to_string())
     };
-    if let Err(e) = win.set_position(PhysicalPosition::new(x - dx, y - dy)) {
-        log::warn!("moving popup failed: {e}");
-    }
+    grow().inspect_err(|e| {
+        log::warn!("growing the popup for the viewer failed: {e}");
+        if let Some(normal) = take_restore(&state)
+            && let Err(e) = restore(&win, normal)
+        {
+            log::warn!("restoring the popup size failed: {e}");
+        }
+    })
 }
 
 fn ui_color(kind: UIColorType) -> Option<Color> {
@@ -429,6 +520,26 @@ mod tests {
     fn place_popup_taller_than_work_area_pins_top() {
         let small = Rect { left: 0, top: 0, right: 800, bottom: 400 };
         assert_eq!(place_popup((10, 10), (640, 480), small, 8).1, 0);
+    }
+
+    #[test]
+    fn viewer_rect_is_80_percent_centred() {
+        let work = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
+        assert_eq!(viewer_rect(work), Rect { left: 192, top: 104, right: 1728, bottom: 936 });
+    }
+
+    #[test]
+    fn viewer_rect_respects_offset_monitor() {
+        let work = Rect { left: 1920, top: 0, right: 4480, bottom: 1400 };
+        assert_eq!(viewer_rect(work), Rect { left: 2176, top: 140, right: 4224, bottom: 1260 });
+    }
+
+    #[test]
+    fn hide_resets_viewer_mode() {
+        let normal = (PhysicalPosition::new(100, 200), PhysicalSize::new(640u32, 480u32));
+        let state = ViewerState(Mutex::new(Some(normal)));
+        assert_eq!(take_restore(&state), Some(normal));
+        assert_eq!(take_restore(&state), None);
     }
 
     #[test]
