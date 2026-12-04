@@ -249,13 +249,19 @@ pub fn apply_pause(app: &AppHandle, minutes: Option<u32>) {
         Some(0) => pause.resume(),
         Some(n) => pause.pause_for(Some(i64::from(n) * 60_000), crate::now_ms()),
     };
-    let info = pause_info(app);
-    log::info!("recording paused={} (minutes={minutes:?})", info.paused);
-    set_tray_paused(app, info.paused);
-    let _ = app.emit("pause-changed", info);
+    log::info!("recording pause changed (minutes={minutes:?})");
+    let info = refresh_pause_ui(app);
     if let Some(until) = info.until {
         spawn_pause_expiry(app, until, generation);
     }
+}
+
+/// Pushes the current pause state to the tray (icon, menu, tooltip) and the frontend.
+fn refresh_pause_ui(app: &AppHandle) -> PauseInfo {
+    let info = pause_info(app);
+    set_tray_paused(app, info.paused);
+    let _ = app.emit("pause-changed", info);
+    info
 }
 
 /// Longest single sleep of the expiry waiter (one chunk).
@@ -283,7 +289,10 @@ fn spawn_pause_expiry(app: &AppHandle, until: i64, generation: u64) {
             return;
         }
         if crate::now_ms() >= until {
-            apply_pause(&app, Some(0));
+            if app.state::<PauseState>().resume_if_gen(generation).is_some() {
+                log::info!("timed pause expired");
+                refresh_pause_ui(&app);
+            }
             return;
         }
     });

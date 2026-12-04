@@ -74,6 +74,17 @@ impl PauseState {
         self.1.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    /// Resumes only if no pause/resume happened since generation `expected`; returns the
+    /// new generation, or `None` (state untouched) if the caller's pause is stale.
+    pub fn resume_if_gen(&self, expected: u64) -> Option<u64> {
+        let mut g = self.0.lock().unwrap();
+        if self.current_gen() != expected {
+            return None;
+        }
+        *g = None;
+        Some(self.1.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
     /// Returns the new generation.
     pub fn resume(&self) -> u64 {
         let mut g = self.0.lock().unwrap();
@@ -340,6 +351,18 @@ mod tests {
         p.pause_for(None, 0);
         assert!(p.is_paused(i64::MAX - 1));
         p.resume();
+        assert!(!p.is_paused(0));
+    }
+
+    #[test]
+    fn stale_generation_does_not_resume() {
+        let p = PauseState::default();
+        let g1 = p.pause_for(Some(1000), 0);
+        let g2 = p.pause_for(Some(5000), 0);
+        assert_eq!(p.resume_if_gen(g1), None);
+        assert!(p.is_paused(4999));
+        assert_eq!(p.current_gen(), g2);
+        assert!(p.resume_if_gen(g2).is_some());
         assert!(!p.is_paused(0));
     }
 
