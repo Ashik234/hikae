@@ -125,7 +125,7 @@ pub fn init(app: &AppHandle) {
         }
     };
     log::info!("popup backdrop: {backdrop}");
-    let preferred = app.state::<SettingsState>().0.read().unwrap().hotkey.clone();
+    let preferred = app.state::<SettingsState>().settings.read().unwrap().hotkey.clone();
     let hotkey = register_hotkey(app, &preferred);
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
 }
@@ -459,7 +459,7 @@ pub fn apply_backdrop(win: &WebviewWindow) -> &'static str {
     let theme = win
         .app_handle()
         .try_state::<SettingsState>()
-        .map(|s| s.0.read().unwrap().theme)
+        .map(|s| s.settings.read().unwrap().theme)
         .unwrap_or_default();
     let dark = match theme {
         Theme::Light => false,

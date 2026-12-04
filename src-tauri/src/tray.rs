@@ -320,7 +320,7 @@ pub fn sync_pause(app: &AppHandle) {
 }
 
 fn window_theme(app: &AppHandle) -> Option<tauri::Theme> {
-    match app.state::<SettingsState>().0.read().unwrap().theme {
+    match app.state::<SettingsState>().settings.read().unwrap().theme {
         Theme::System => None,
         Theme::Light => Some(tauri::Theme::Light),
         Theme::Dark => Some(tauri::Theme::Dark),
@@ -399,7 +399,7 @@ pub fn open_welcome(app: &AppHandle) {
             let handle = app.clone();
             win.on_window_event(move |e| {
                 if let WindowEvent::CloseRequested { .. } = e {
-                    let s = handle.state::<SettingsState>().0.read().unwrap().clone();
+                    let s = handle.state::<SettingsState>().settings.read().unwrap().clone();
                     if !s.welcome_done {
                         crate::commands::acknowledge(&handle, s.fetch_link_meta, s.autostart);
                     }

@@ -232,7 +232,7 @@ async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
 /// the next cycle instead of retrying on every start).
 fn stamp_check(app: &AppHandle) {
     let s = app.state::<SettingsState>();
-    let mut g = s.0.write().unwrap();
+    let mut g = s.settings.write().unwrap();
     g.last_update_check = Some(crate::now_ms());
     if let Err(e) = s.persist(&g) {
         log::warn!("saving settings failed: {e}");
@@ -240,7 +240,7 @@ fn stamp_check(app: &AppHandle) {
 }
 
 fn last_check(app: &AppHandle) -> Option<i64> {
-    app.state::<SettingsState>().0.read().unwrap().last_update_check
+    app.state::<SettingsState>().settings.read().unwrap().last_update_check
 }
 
 fn sleep_ms(ms: i64) {

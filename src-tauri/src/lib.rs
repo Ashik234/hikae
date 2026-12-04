@@ -54,7 +54,7 @@ fn now_ms() -> i64 {
 
 fn prune_now(store: &Store, settings: &SettingsState) {
     let (max_items, max_age) = {
-        let s = settings.0.read().unwrap();
+        let s = settings.settings.read().unwrap();
         (s.max_items, s.max_age_days)
     };
     if let Err(e) = store.prune(max_items, max_age, now_ms()) {
@@ -69,7 +69,7 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
             let settings = app.state::<SettingsState>();
             let pause = app.state::<PauseState>();
             let now = now_ms();
-            let snapshot = settings.0.read().unwrap().clone();
+            let snapshot = settings.settings.read().unwrap().clone();
             // A timed pause may have run out since the last check.
             tray::sync_pause(&app);
             let paused = pause.is_paused(now);
@@ -122,7 +122,7 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
 fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
     let due = {
         let s = app.state::<SettingsState>();
-        let last = s.0.read().unwrap().last_vacuum;
+        let last = s.settings.read().unwrap().last_vacuum;
         last.is_none_or(|t| now_ms() - t >= VACUUM_INTERVAL_MS)
     };
     if !due {
@@ -135,7 +135,7 @@ fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
             return;
         }
         let s = app.state::<SettingsState>();
-        let mut g = s.0.write().unwrap();
+        let mut g = s.settings.write().unwrap();
         g.last_vacuum = Some(now_ms());
         if let Err(e) = s.persist(&g) {
             log::warn!("saving settings failed: {e}");
@@ -250,7 +250,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
         link_rx: Mutex::new(Some(link_rx)),
     });
     app.manage(RecoveredFlag(recovered));
-    app.manage(SettingsState(RwLock::new(loaded), settings_path, can_save));
+    app.manage(SettingsState { settings: RwLock::new(loaded), path: settings_path, can_save });
     app.manage(PauseState::default());
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
@@ -290,7 +290,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
 /// tray has no balloon notifications, so Settings › General shows these notices (and the
 /// tray tooltip names the active hotkey).
 fn show_startup_windows(app: &AppHandle, recovered: bool) {
-    let welcome_done = app.state::<SettingsState>().0.read().unwrap().welcome_done;
+    let welcome_done = app.state::<SettingsState>().settings.read().unwrap().welcome_done;
     let hotkey = app.state::<popup::UiStatus>().hotkey.lock().unwrap().clone();
     if hotkey.fell_back {
         log::warn!("preferred hotkey unavailable; using the fallback");

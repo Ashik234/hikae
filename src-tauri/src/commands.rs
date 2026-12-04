@@ -127,7 +127,7 @@ pub fn copy_ocr_text(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, SettingsState>) -> Result<Settings, String> {
-    Ok(state.0.read().map_err(|e| e.to_string())?.clone())
+    Ok(state.settings.read().map_err(|e| e.to_string())?.clone())
 }
 
 /// Side effects a settings change needs.
@@ -161,9 +161,12 @@ fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
     *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
 }
 
+/// Error text of `update_settings` when the change took effect but could not be saved.
+pub const NOT_SAVED: &str = "not-saved";
+
 fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settings, String> {
     let state = app.state::<SettingsState>();
-    let old = state.0.read().map_err(|e| e.to_string())?.clone();
+    let old = state.settings.read().map_err(|e| e.to_string())?.clone();
     // Owned by the backend: never taken from a (possibly stale) window copy.
     new.welcome_done = old.welcome_done;
     new.last_update_check = old.last_update_check;
@@ -189,7 +192,7 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
         apply_autostart(app, on)?;
     }
     {
-        let mut g = state.0.write().map_err(|e| e.to_string())?;
+        let mut g = state.settings.write().map_err(|e| e.to_string())?;
         state.persist(&new).map_err(|e| e.to_string())?;
         *g = new.clone();
     }
@@ -212,12 +215,18 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
         tray::apply_window_theme(app);
     }
     let _ = app.emit("settings-changed", &new);
+    if !state.can_save {
+        // Applied in memory above, but the file could not be written (or was never read).
+        return Err(NOT_SAVED.to_string());
+    }
     Ok(new)
 }
 
 /// Persists the settings and applies them: hotkey (an error if neither it nor the
 /// fallback can be registered; the old one then stays active), autostart, retention
 /// (prunes now), link fetching (fetches pending links), theme. Emits `settings-changed`.
+/// When saving is disallowed (the settings file was unreadable at start-up) the change is
+/// still applied in memory and the call returns `Err("not-saved")`.
 #[tauri::command]
 pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
     tauri::async_runtime::spawn_blocking(move || update_settings_blocking(&app, settings))
@@ -229,7 +238,7 @@ pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Setti
 pub fn acknowledge(app: &AppHandle, fetch_link_meta: bool, autostart: bool) {
     let state = app.state::<SettingsState>();
     let snapshot = {
-        let mut g = state.0.write().unwrap();
+        let mut g = state.settings.write().unwrap();
         g.welcome_done = true;
         g.fetch_link_meta = fetch_link_meta;
         g.autostart = autostart;
@@ -330,6 +339,8 @@ pub struct UiInfo {
     pub ocr_available: bool,
     /// The database was unreadable at startup and a new one was started.
     pub store_recovered: bool,
+    /// False when the settings file couldn't be read at startup: changes apply until restart.
+    pub can_save: bool,
     /// Version of an update found by the latest check, if any.
     pub update_version: Option<String>,
 }
@@ -339,6 +350,7 @@ pub fn ui_info(
     app: AppHandle,
     status: State<'_, UiStatus>,
     recovered: State<'_, RecoveredFlag>,
+    settings: State<'_, SettingsState>,
 ) -> Result<UiInfo, String> {
     let hotkey = status.hotkey.lock().map_err(|e| e.to_string())?.clone();
     Ok(UiInfo {
@@ -348,6 +360,7 @@ pub fn ui_info(
         hotkey_fell_back: hotkey.fell_back,
         ocr_available: ocr::ocr_available(),
         store_recovered: recovered.0,
+        can_save: settings.can_save,
         update_version: crate::updater::pending_version(&app),
     })
 }
@@ -434,6 +447,7 @@ mod tests {
             hotkey_fell_back: false,
             ocr_available: true,
             store_recovered: false,
+            can_save: true,
             update_version: None,
         };
         assert_eq!(
@@ -445,6 +459,7 @@ mod tests {
                 "hotkeyFellBack": false,
                 "ocrAvailable": true,
                 "storeRecovered": false,
+                "canSave": true,
                 "updateVersion": null
             })
         );

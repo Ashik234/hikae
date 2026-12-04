@@ -50,7 +50,7 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
     std::thread::spawn(move || {
         let started_ms = crate::now_ms();
         let policy = FetchPolicy::default();
-        let mode = || mode_of(&app.state::<SettingsState>().0.read().unwrap());
+        let mode = || mode_of(&app.state::<SettingsState>().settings.read().unwrap());
         // Items whose result could not be stored: not fetched again in this session.
         let mut attempted = HashSet::new();
         while rx.recv().is_ok() {

@@ -71,6 +71,8 @@ export interface UiInfo {
   ocrAvailable: boolean;
   /** The database was unreadable at startup and a new one was started. */
   storeRecovered: boolean;
+  /** False when the settings file couldn't be read at startup: changes apply until restart. */
+  canSave: boolean;
   /** Version of an update found by the latest check. */
   updateVersion?: string | null;
 }

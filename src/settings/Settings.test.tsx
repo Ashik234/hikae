@@ -8,6 +8,7 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let settings: SettingsModel;
 let updateError: string | null;
+let uiInfoResult: UiInfo;
 let lastResult: unknown;
 let installFails = false;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
@@ -32,6 +33,7 @@ const ui: UiInfo = {
   hotkeyFellBack: false,
   ocrAvailable: true,
   storeRecovered: false,
+  canSave: true,
 };
 
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
@@ -44,6 +46,7 @@ beforeEach(() => {
   calls = [];
   settings = { ...base, ignoreApps: [...base.ignoreApps] };
   updateError = null;
+  uiInfoResult = ui;
   lastResult = { kind: 'idle' };
   installFails = false;
   updateCheck = { info: null, error: null };
@@ -55,7 +58,7 @@ beforeEach(() => {
         case 'get_settings':
           return settings;
         case 'ui_info':
-          return ui;
+          return uiInfoResult;
         case 'update_settings':
           if (updateError) return Promise.reject(updateError);
           settings = (args as { settings: SettingsModel }).settings;
@@ -236,4 +239,23 @@ test('About keeps Install available after an install failure', async () => {
   expect(await screen.findByText('The update could not be installed. Try again later.')).toBeInTheDocument();
   expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+});
+
+const NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
+
+test('shows_not_saved_notice_on_open_when_cannot_save', async () => {
+  uiInfoResult = { ...ui, canSave: false };
+  render(<Settings />);
+  expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+});
+
+test('shows_notice_when_save_returns_not_saved_and_keeps_value', async () => {
+  updateError = 'not-saved';
+  render(<Settings />);
+  const toggle = await screen.findByRole('checkbox', { name: /Fetch link titles and icons/ });
+  expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  await userEvent.click(toggle);
+  expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

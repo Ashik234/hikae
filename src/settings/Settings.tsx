@@ -16,6 +16,8 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]['id'];
 
+export const NOT_SAVED_NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
+
 const isSection = (s: string): s is SectionId => SECTIONS.some((x) => x.id === s);
 
 /** The tray opens the window on a section via the URL hash (e.g. `#about`). */
@@ -36,6 +38,7 @@ export default function Settings() {
   const [section, setSection] = useState<SectionId>(initialSection);
   const [settings, setSettings] = useState<SettingsModel | null>(null);
   const [ui, setUi] = useState<UiInfo | null>(null);
+  const [notSaved, setNotSaved] = useState(false);
   const current = useRef<SettingsModel | null>(null);
 
   const accept = useCallback((s: SettingsModel) => {
@@ -72,7 +75,15 @@ export default function Settings() {
   const save = useCallback(
     async (patch: Partial<SettingsModel>) => {
       if (!current.current) return;
-      accept(await updateSettings({ ...current.current, ...patch }));
+      const next = { ...current.current, ...patch };
+      try {
+        accept(await updateSettings(next));
+      } catch (e) {
+        // The backend applied the change in memory but couldn't write it: keep the value.
+        if (e !== 'not-saved') throw e;
+        accept(next);
+        setNotSaved(true);
+      }
     },
     [accept],
   );
@@ -96,6 +107,11 @@ export default function Settings() {
         ))}
       </nav>
       <main className="settings-main">
+        {(notSaved || ui?.canSave === false) && (
+          <p className="settings-notice" role="status">
+            {NOT_SAVED_NOTICE}
+          </p>
+        )}
         {props && section === 'general' && <General {...props} />}
         {props && section === 'privacy' && <Privacy {...props} />}
         {section === 'boards' && <Boards />}

@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
@@ -59,15 +60,19 @@ impl Default for Settings {
 
 /// Current settings, the settings file path, and whether saving is allowed
 /// (false when the existing file could not be read; see [`load`]).
-pub struct SettingsState(pub RwLock<Settings>, pub PathBuf, pub bool);
+pub struct SettingsState {
+    pub settings: RwLock<Settings>,
+    pub path: PathBuf,
+    pub can_save: bool,
+}
 
 impl SettingsState {
     /// Saves unless the existing file was unreadable at start-up.
     pub fn persist(&self, s: &Settings) -> std::io::Result<()> {
-        if !self.2 {
+        if !self.can_save {
             return Ok(());
         }
-        save(&self.1, s)
+        save(&self.path, s)
     }
 }
 
@@ -118,13 +123,35 @@ pub struct LoadedSettings {
 /// file is renamed to `settings.json.bad` and defaults returned. Any other read error
 /// (e.g. a transient lock) yields defaults with `can_save = false`, leaving the file alone.
 pub fn load(path: &Path) -> LoadedSettings {
+    load_with(path, |p| fs::read(p), std::thread::sleep)
+}
+
+const READ_RETRIES: u32 = 3;
+const READ_RETRY_GAP: Duration = Duration::from_millis(100);
+
+/// [`load`] with the reader and the sleep injected. A read error other than NotFound is
+/// retried [`READ_RETRIES`] times, [`READ_RETRY_GAP`] apart (a transient lock, e.g. a
+/// virus scanner), before giving up with `can_save = false`.
+fn load_with(
+    path: &Path,
+    read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
+    sleep: impl Fn(Duration),
+) -> LoadedSettings {
     let defaults = |can_save| LoadedSettings { settings: Settings::default(), can_save };
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return defaults(true),
-        Err(e) => {
-            log::warn!("reading settings failed ({e}); using defaults and not saving");
-            return defaults(false);
+    let mut retries = 0;
+    let bytes = loop {
+        match read(path) {
+            Ok(b) => break b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return defaults(true),
+            Err(e) if retries < READ_RETRIES => {
+                log::debug!("reading settings failed ({e}); retrying");
+                retries += 1;
+                sleep(READ_RETRY_GAP);
+            }
+            Err(e) => {
+                log::warn!("reading settings failed ({e}); using defaults and not saving");
+                return defaults(false);
+            }
         }
     };
     match serde_json::from_slice(&bytes) {
@@ -296,8 +323,48 @@ mod tests {
     fn persist_is_skipped_when_saving_is_disallowed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let st = SettingsState(RwLock::new(Settings::default()), path.clone(), false);
+        let st = SettingsState { settings: RwLock::new(Settings::default()), path: path.clone(), can_save: false };
         st.persist(&Settings::default()).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn read_is_retried_before_giving_up() {
+        use std::cell::{Cell, RefCell};
+        let calls = Cell::new(0);
+        let sleeps = RefCell::new(Vec::new());
+        let l = load_with(
+            Path::new("settings.json"),
+            |_| {
+                calls.set(calls.get() + 1);
+                if calls.get() <= 2 {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(br#"{"hotkey":"Alt+V"}"#.to_vec())
+                }
+            },
+            |d| sleeps.borrow_mut().push(d),
+        );
+        assert!(l.can_save);
+        assert_eq!(l.settings.hotkey, "Alt+V");
+        assert_eq!(calls.get(), 3);
+        assert_eq!(*sleeps.borrow(), vec![Duration::from_millis(100); 2]);
+    }
+
+    #[test]
+    fn read_gives_up_after_three_retries() {
+        use std::cell::Cell;
+        let calls = Cell::new(0);
+        let l = load_with(
+            Path::new("settings.json"),
+            |_| {
+                calls.set(calls.get() + 1);
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            },
+            |_| {},
+        );
+        assert!(!l.can_save);
+        assert_eq!(l.settings, Settings::default());
+        assert_eq!(calls.get(), 4);
     }
 }
