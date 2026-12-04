@@ -251,7 +251,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     });
     app.manage(RecoveredFlag(recovered));
     app.manage(SettingsState(RwLock::new(loaded), settings_path, can_save));
-    app.manage(PauseState(Mutex::new(None)));
+    app.manage(PauseState::default());
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
 

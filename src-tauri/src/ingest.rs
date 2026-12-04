@@ -2,6 +2,7 @@
 
 use std::io::Cursor;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 
 use crate::clipboard::{ClipHeader, RawClip};
@@ -48,23 +49,36 @@ pub enum IngestOutcome {
 }
 
 /// Paused-until timestamp in ms; `i64::MAX` = until resumed.
-pub struct PauseState(pub Mutex<Option<i64>>);
+/// The second field is a generation counter bumped on every pause/resume, so an expiry
+/// waiter can tell its pause was superseded.
+#[derive(Default)]
+pub struct PauseState(pub Mutex<Option<i64>>, pub AtomicU64);
 
 impl PauseState {
+    pub fn current_gen(&self) -> u64 {
+        self.1.load(Ordering::SeqCst)
+    }
+
     pub fn is_paused(&self, now_ms: i64) -> bool {
         let g = self.0.lock().unwrap();
         matches!(*g, Some(until) if now_ms < until)
     }
 
-    pub fn pause_for(&self, ms: Option<i64>, now_ms: i64) {
-        *self.0.lock().unwrap() = Some(match ms {
+    /// Returns the new generation.
+    pub fn pause_for(&self, ms: Option<i64>, now_ms: i64) -> u64 {
+        let mut g = self.0.lock().unwrap();
+        *g = Some(match ms {
             Some(ms) => now_ms.saturating_add(ms),
             None => i64::MAX,
         });
+        self.1.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    pub fn resume(&self) {
-        *self.0.lock().unwrap() = None;
+    /// Returns the new generation.
+    pub fn resume(&self) -> u64 {
+        let mut g = self.0.lock().unwrap();
+        *g = None;
+        self.1.fetch_add(1, Ordering::SeqCst) + 1
     }
 }
 
@@ -319,7 +333,7 @@ mod tests {
 
     #[test]
     fn pause_state_expires() {
-        let p = PauseState(Mutex::new(None));
+        let p = PauseState::default();
         p.pause_for(Some(1000), 0);
         assert!(p.is_paused(999));
         assert!(!p.is_paused(1000));
@@ -327,5 +341,16 @@ mod tests {
         assert!(p.is_paused(i64::MAX - 1));
         p.resume();
         assert!(!p.is_paused(0));
+    }
+
+    #[test]
+    fn generation_bumps_on_pause_and_resume() {
+        let p = PauseState::default();
+        let g1 = p.pause_for(Some(1000), 0);
+        assert_eq!(p.current_gen(), g1);
+        let g2 = p.resume();
+        assert!(g2 > g1);
+        let g3 = p.pause_for(None, 0);
+        assert!(g3 > g2);
     }
 }

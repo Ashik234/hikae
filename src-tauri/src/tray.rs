@@ -244,19 +244,56 @@ pub fn refresh_tooltip(app: &AppHandle) {
 /// `None` = pause until resumed; `Some(0)` = resume; `Some(n)` = pause for n minutes.
 pub fn apply_pause(app: &AppHandle, minutes: Option<u32>) {
     let pause = app.state::<PauseState>();
-    match minutes {
+    let generation = match minutes {
         None => pause.pause_for(None, crate::now_ms()),
         Some(0) => pause.resume(),
         Some(n) => pause.pause_for(Some(i64::from(n) * 60_000), crate::now_ms()),
-    }
+    };
     let info = pause_info(app);
     log::info!("recording paused={} (minutes={minutes:?})", info.paused);
     set_tray_paused(app, info.paused);
     let _ = app.emit("pause-changed", info);
+    if let Some(until) = info.until {
+        spawn_pause_expiry(app, until, generation);
+    }
 }
 
-/// Re-checks pause expiry and the taskbar theme (called when the popup is shown and on
-/// each ingest; there is no timer) and resyncs the tray if either changed.
+/// Longest single sleep of the expiry waiter (one chunk).
+const MAX_PAUSE_SLEEP_MS: i64 = 3_600_000;
+
+/// How long to sleep before re-checking a pause ending at `until`; `None` = until resumed.
+pub(crate) fn pause_wait_ms(until: i64, now_ms: i64) -> Option<u64> {
+    if until == i64::MAX {
+        return None;
+    }
+    Some(until.saturating_sub(now_ms).clamp(0, MAX_PAUSE_SLEEP_MS) as u64)
+}
+
+/// One thread per timed pause: sleeps (in chunks of at most an hour) until the pause ends,
+/// then resumes through the same path as the tray's Resume entry. Exits if the pause was
+/// changed or cleared in the meantime.
+fn spawn_pause_expiry(app: &AppHandle, until: i64, generation: u64) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new().name("pause-expiry".into()).spawn(move || loop {
+        let Some(ms) = pause_wait_ms(until, crate::now_ms()) else {
+            return;
+        };
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        if app.state::<PauseState>().current_gen() != generation {
+            return;
+        }
+        if crate::now_ms() >= until {
+            apply_pause(&app, Some(0));
+            return;
+        }
+    });
+    if let Err(e) = spawned {
+        log::warn!("starting pause expiry thread failed: {e}");
+    }
+}
+
+/// Backstop for pause expiry and the taskbar theme (called when the popup is shown and on
+/// each ingest; the expiry thread normally ends a pause first) and resyncs the tray if either changed.
 pub fn sync_pause(app: &AppHandle) {
     let Some(shown) = app.try_state::<TrayShown>() else {
         return;
@@ -415,6 +452,14 @@ mod tests {
             "Hikae\nNo shortcut: choose one in Settings\nRecording paused"
         );
         assert_eq!(display_hotkey("Control+Alt+V"), "Ctrl+Alt+V");
+    }
+
+    #[test]
+    fn pause_wait_ms_cases() {
+        assert_eq!(pause_wait_ms(i64::MAX, 0), None);
+        assert_eq!(pause_wait_ms(100, 200), Some(0));
+        assert_eq!(pause_wait_ms(1_000, 0), Some(1_000));
+        assert_eq!(pause_wait_ms(10_000_000, 0), Some(3_600_000));
     }
 
     #[test]
