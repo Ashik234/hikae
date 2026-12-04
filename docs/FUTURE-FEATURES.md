@@ -1,31 +1,77 @@
 # Future features
 
-Ideas the owner wants to build later. None of these is designed or planned yet. Each needs a design pass (brainstorm, then spec, then plan) before any code.
+Ideas the owner wants to build later. Each needs a design pass (brainstorm, then spec, then plan) before any code.
 
 When new features are being discussed, start from this list.
 
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes).
+
+## Next up — v0.1.2 (agreed 2026-12-04, not started)
+
+Small release. The owner will start it later.
+
+### B1 — "Install updates automatically" setting
+- **Why:** updates always install silently today, and there is no way to turn that off. Settings → About only has "Check for updates".
+- **What:**
+  - A toggle in Settings → About → Updates, labelled **"Install updates automatically"**, on by default.
+  - **On:** today's behaviour. Hikae checks at startup and every 6 hours, downloads, waits until no Hikae window is open, then installs and restarts.
+  - **Off:** Hikae still checks. When an update is found, it shows "Hikae X.Y.Z is available" in the tray tooltip/menu and in About, and the owner clicks **Install and restart**.
+- **Touches:**
+  - `updater.rs`: the scheduler's `next_action` gains a setting input.
+  - `settings.rs`: a new field with a serde default, so old files load as "on".
+  - `About.tsx`: the toggle.
+  - Tray: the menu item when an update is available.
+
+### B2 — Open Settings from the popup
+- **Why:** today the only way to reach Settings is the tray icon, which Windows often hides under the "^" overflow.
+- **What:**
+  - A ⚙ gear button at the right end of the popup's top bar, after the filter chips. It must not be a drag region.
+  - The shortcut **Ctrl+,** inside the popup.
+  - Both open the Settings window, using the existing `open_settings` command, and hide the popup.
+- **Touches:** `Popup.tsx`/`SearchBar.tsx`, `useKeyboard.ts`, and the footer hint.
+
+## Block C — Changeable popup keys (later)
+- **Why:** the shortcut that opens Hikae can already be changed (Settings → General → Shortcut). The keys inside the popup and viewer are fixed: Space, ↑/↓, Enter, Shift+Enter, Ctrl+1–9, Ctrl+B, Delete, `T`, `+`/`−`/`0`/`1`.
+- **What:** a "Keyboard" section in Settings that lists the actions, lets the owner record a new key for each, and blocks conflicts. A "Reset to defaults" button.
+- **Open questions:**
+  - Which actions are remappable?
+  - How does this interact with IME input and with typing in the search box (see ruling R7, "Space after ↑/↓")?
+
 ## Block A — Image viewer before pasting
 
-**Why:** the Windows 10/11 clipboard history (Win+V) shows images only as small thumbnails. You can't open, zoom, search, or edit them before pasting. Screenshots are the owner's second most common clipboard use, after links. Today Hikae's Space preview shows the full image inside the popup, scaled to at most about 60% of the popup height, with its OCR text and a "Copy text" button. It has no zoom, pan, flipping or image info.
-
-Proposed order and split, agreed in principle on 2026-12-03:
-
-### A1 — Viewer (done in v0.1.1)
-1. **Zoom and pan.** Ctrl+scroll or +/− to zoom, drag to pan, and a key to toggle between "fit" and "actual size". Goal: read small text in a screenshot before pasting it.
-2. **Flip with ←/→** between images while the preview is open, with a thumbnail strip. Goal: pick the right one among several similar screenshots.
-3. **Search hits highlighted on the image.** When a search term matched through OCR, draw a box around that word on the image.
-   - Backend change: OCR stores only plain text today (`ocr` table). It would also need to store each word's bounding box (`Windows.Media.Ocr` `OcrWord.BoundingRect`). That means a schema migration, and existing images need their OCR re-run or simply get no boxes.
-4. **Info line:** pixel size, file size, source app, and when it was copied.
+### A1 — Viewer: done in v0.1.1
+Zoom and pan, ←/→ flip with a thumbnail strip, search hits boxed on the image, info line, `T` text panel.
 
 ### A2 — Edit before pasting (its own design; a real mini-editor)
-5. **Quick edit:** crop, and blur or black-out regions (passwords, names, emails), then paste the edited image. Decide whether the edit replaces the stored item or pastes a one-off copy.
-6. **Paste smaller:** paste at 50%, or fit to 1280 px wide, so 4K screenshots stay readable in chat and email.
+1. **Quick edit:** crop, and blur or black out regions (passwords, names, emails), then paste the edited image.
+   - Decide whether the edit replaces the stored item or pastes a one-off copy.
+2. **Paste smaller:** paste at 50%, or fit to 1280 px wide, so 4K screenshots stay readable in chat and email.
 
-**Open questions for the design pass:**
-- Does the viewer stay inside the popup, or open as a bigger window?
-- Should A1-3 also highlight matches in the OCR text panel?
-- Edits in A2: keep the original, the edited version, or both in history?
+**Open question:** for edits, keep the original, the edited version, or both in history?
+
+## Ideas to pick from (suggested 2026-12-04, not chosen yet)
+
+The owner will pick from these later. Move a picked idea into its own block above before designing it.
+
+Size: **S** is a small release, **M** is a feature release, **L** is a multi-release project.
+
+| # | Idea | What it gives you | Size |
+|---|---|---|---|
+| I1 | **Paste as…** menu | Paste plain, UPPERCASE, lowercase, trimmed, joined on one line, or as a Markdown link. Shift+Enter today is only plain. | S |
+| I2 | **Clean links on copy** | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
+| I3 | **Auto-expire secrets** | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
+| I4 | **Paste queue** | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
+| I5 | **Snippets with placeholders** | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
+| I6 | **Quick-paste hotkeys** | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
+| I7 | **Filter by app** | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
+| I8 | **Color tools** | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
+| I9 | **QR code** | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
+| I10 | **Export / import** | Back up the history and boards to one encrypted file, and restore it on a new PC. Encryption is DPAPI-free, with a password. | M |
+| I11 | **Drag out of the popup** | Drag an item or image straight into another app or onto the desktop as a file. | M |
+| I12 | **JSON and code tools** | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
+| I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
+| I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
 
 ## Other backlogs
-- Small deferred fixes from the v1 reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`.
+- Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks" section.
