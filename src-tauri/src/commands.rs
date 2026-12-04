@@ -157,6 +157,35 @@ fn apply_autostart(app: &AppHandle, on: bool) -> Result<(), String> {
     result.map_err(|e| format!("Couldn't change the start-up setting: {e}"))
 }
 
+/// What the start-up registry entry must become, or `None` to leave it alone.
+/// `registered` is `None` when the current state could not be read. A wanted entry that
+/// already exists is rewritten so a stale path (an older install location) is refreshed.
+/// Debug builds never touch the registry: their exe path would replace the real one.
+pub(crate) fn autostart_fix(wanted: bool, registered: Option<bool>, release_build: bool) -> Option<bool> {
+    if !release_build {
+        return None;
+    }
+    match (wanted, registered?) {
+        (true, _) => Some(true),
+        (false, true) => Some(false),
+        (false, false) => None,
+    }
+}
+
+/// Brings the Run entry in line with the `autostart` setting. Callers must skip this for
+/// test profiles (`HIKAE_PROFILE_DIR`) and before the welcome screen is done.
+pub fn reconcile_autostart(app: &AppHandle) {
+    let wanted = app.state::<SettingsState>().settings.read().unwrap().autostart;
+    let registered = app.autolaunch().is_enabled().ok();
+    let Some(target) = autostart_fix(wanted, registered, !cfg!(debug_assertions)) else {
+        return;
+    };
+    match apply_autostart(app, target) {
+        Ok(()) => log::info!("autostart reconciled: {}", if target { "on" } else { "off" }),
+        Err(e) => log::warn!("{e}"),
+    }
+}
+
 fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
     *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
 }
@@ -382,10 +411,20 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SettingsEffects, UiInfo, img_response, settings_effects};
+    use super::{SettingsEffects, UiInfo, autostart_fix, img_response, settings_effects};
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
+
+    #[test]
+    fn autostart_fix_cases() {
+        assert_eq!(autostart_fix(true, Some(false), true), Some(true));
+        assert_eq!(autostart_fix(false, Some(true), true), Some(false));
+        assert_eq!(autostart_fix(true, Some(true), true), Some(true));
+        assert_eq!(autostart_fix(false, Some(false), true), None);
+        assert_eq!(autostart_fix(true, None, true), None);
+        assert_eq!(autostart_fix(true, Some(false), false), None);
+    }
 
     fn png() -> Vec<u8> {
         let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]));

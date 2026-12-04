@@ -280,6 +280,12 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     if let Err(e) = tray::build_tray(app.handle()) {
         log::error!("creating the tray icon failed: {e}");
     }
+    // Before the welcome screen is done it decides the entry; test profiles never touch the
+    // registry (it is shared with the real install).
+    let welcome_done = app.state::<SettingsState>().settings.read().unwrap().welcome_done;
+    if welcome_done && profile_dir.is_none() {
+        commands::reconcile_autostart(app.handle());
+    }
     show_startup_windows(app.handle(), recovered);
     updater::spawn_scheduler(app.handle().clone());
     Ok(())
