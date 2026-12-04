@@ -14,9 +14,10 @@ use window_vibrancy::{apply_acrylic, apply_mica};
 use windows_core_wv2::Interface;
 use windows::UI::Color;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
-use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MONITORINFOEXW, MonitorFromPoint,
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -25,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use crate::settings::{FALLBACK_HOTKEY, SettingsState, Theme};
+use crate::settings::{FALLBACK_HOTKEY, PopupPlacement, SavedPos, SettingsState, Theme};
 
 pub const LABEL: &str = "popup";
 const LOGICAL_SIZE: (f64, f64) = (640.0, 480.0);
@@ -94,6 +95,21 @@ pub(crate) fn viewer_rect(work: Rect) -> Rect {
     let left = work.left + (w - vw) / 2;
     let top = work.top + (h - vh) / 2;
     Rect { left, top, right: left + vw, bottom: top + vh }
+}
+
+/// Where a popup of `size` opens for a remembered spot: the saved origin clamped so the
+/// whole popup fits in the work area of the saved monitor (left/top win when it cannot
+/// fit), or `None` when that monitor is no longer connected. `monitors` holds each
+/// connected monitor's device name and work area.
+pub(crate) fn remembered_origin(
+    saved: &SavedPos,
+    monitors: &[(String, Rect)],
+    size: (i32, i32),
+) -> Option<(i32, i32)> {
+    let (_, work) = monitors.iter().find(|(name, _)| *name == saved.monitor)?;
+    let x = saved.x.min(work.right - size.0).max(work.left);
+    let y = saved.y.min(work.bottom - size.1).max(work.top);
+    Some((x, y))
 }
 
 /// What the UI needs to know about the popup's environment (read by `ui_info`).
@@ -223,7 +239,7 @@ pub fn show(app: &AppHandle) {
     if let Some(state) = app.try_state::<ViewerState>() {
         take_restore(&state);
     }
-    position(&win);
+    position(app, &win);
     set_memory_target(&win, true);
     if let Err(e) = win.show() {
         log::warn!("showing popup failed: {e}");
@@ -355,8 +371,92 @@ fn place_window(win: &WebviewWindow, (x, y): (i32, i32), size: PhysicalSize<u32>
     win.set_position(PhysicalPosition::new(x - dx, y - dy))
 }
 
-/// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor.
-fn position(win: &WebviewWindow) {
+/// Device name, work area and DPI scale of every connected monitor.
+fn all_monitors() -> Vec<(String, Rect, f64)> {
+    unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: `data` is the `Vec` passed to `EnumDisplayMonitors` below.
+        let out = unsafe { &mut *(data.0 as *mut Vec<(String, Rect, f64)>) };
+        if let (Some(name), Some((work, scale))) = (monitor_name(monitor), monitor_info(monitor)) {
+            out.push((name, work, scale));
+        }
+        true.into()
+    }
+    let mut out: Vec<(String, Rect, f64)> = Vec::new();
+    // SAFETY: the callback only runs during this call and `out` outlives it.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut out as *mut _ as isize)) };
+    out
+}
+
+/// The monitor's device name (for example `\\.\DISPLAY1`).
+fn monitor_name(monitor: HMONITOR) -> Option<String> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    // SAFETY: `info` is a properly sized MONITORINFOEXW (cbSize set above).
+    if !unsafe { GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast()) }.as_bool() {
+        return None;
+    }
+    let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+    Some(String::from_utf16_lossy(&info.szDevice[..len]))
+}
+
+/// The remembered spot for the popup, if the user chose it and its monitor is connected.
+/// Returns the origin and the popup's physical size on that monitor.
+fn remembered_placement(app: &AppHandle) -> Option<((i32, i32), (i32, i32))> {
+    let (placement, saved) = {
+        let s = app.try_state::<SettingsState>()?;
+        let g = s.settings.read().ok()?;
+        (g.popup_placement, g.popup_pos.clone())
+    };
+    if placement != PopupPlacement::Remembered {
+        return None;
+    }
+    let saved = saved?;
+    let monitors = all_monitors();
+    let scale = monitors.iter().find(|(n, ..)| *n == saved.monitor)?.2;
+    let size = ((LOGICAL_SIZE.0 * scale).round() as i32, (LOGICAL_SIZE.1 * scale).round() as i32);
+    let list: Vec<(String, Rect)> = monitors.into_iter().map(|(n, r, _)| (n, r)).collect();
+    remembered_origin(&saved, &list, size).map(|o| (o, size))
+}
+
+/// Records the popup's current visible origin and monitor as the remembered spot and
+/// switches to remembered placement. Does nothing in viewer mode. A settings file that
+/// can't be saved only logs.
+pub fn save_position(app: &AppHandle) -> Result<(), String> {
+    if app.state::<ViewerState>().0.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return Ok(());
+    }
+    let win = app.get_webview_window(LABEL).ok_or("popup window missing")?;
+    // The visible client origin: `remembered_origin` feeds `place_window`, which
+    // positions the visible area.
+    let inner = win.inner_position().map_err(|e| e.to_string())?;
+    let size = win.inner_size().map_err(|e| e.to_string())?;
+    let centre = (inner.x + size.width as i32 / 2, inner.y + size.height as i32 / 2);
+    // SAFETY: plain Win32 query.
+    let monitor = unsafe { MonitorFromPoint(POINT { x: centre.0, y: centre.1 }, MONITOR_DEFAULTTONEAREST) };
+    let name = monitor_name(monitor).ok_or("monitor info unavailable")?;
+    let state = app.state::<SettingsState>();
+    let snapshot = {
+        let mut g = state.settings.write().map_err(|e| e.to_string())?;
+        g.popup_placement = PopupPlacement::Remembered;
+        g.popup_pos = Some(SavedPos { x: inner.x, y: inner.y, monitor: name });
+        g.clone()
+    };
+    if let Err(e) = state.persist(&snapshot) {
+        log::warn!("saving the popup position failed: {e}");
+    }
+    let _ = app.emit("settings-changed", &snapshot);
+    Ok(())
+}
+
+/// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor, or to
+/// its remembered spot when the user chose that and the monitor is still connected.
+fn position(app: &AppHandle, win: &WebviewWindow) {
+    if let Some((origin, size)) = remembered_placement(app) {
+        match place_window(win, origin, PhysicalSize::new(size.0 as u32, size.1 as u32)) {
+            Ok(()) => return,
+            Err(e) => log::warn!("placing popup at its remembered spot failed: {e}"),
+        }
+    }
     let (anchor, caret_height) = caret_anchor().unwrap_or((cursor_anchor(), 0));
     let Some((work, scale)) = monitor_at(anchor) else {
         log::warn!("monitor info unavailable; popup not moved");
@@ -532,6 +632,39 @@ mod tests {
     fn viewer_rect_respects_offset_monitor() {
         let work = Rect { left: 1920, top: 0, right: 4480, bottom: 1400 };
         assert_eq!(viewer_rect(work), Rect { left: 2176, top: 140, right: 4224, bottom: 1260 });
+    }
+
+    fn saved(x: i32, y: i32, monitor: &str) -> SavedPos {
+        SavedPos { x, y, monitor: monitor.into() }
+    }
+
+    fn display1() -> Vec<(String, Rect)> {
+        vec![(r"\\.\DISPLAY1".to_string(), W)]
+    }
+
+    #[test]
+    fn remembered_origin_inside_monitor_is_kept() {
+        let s = saved(100, 100, r"\\.\DISPLAY1");
+        assert_eq!(remembered_origin(&s, &display1(), (600, 500)), Some((100, 100)));
+    }
+
+    #[test]
+    fn remembered_origin_is_clamped_into_work_area() {
+        let s = saved(1800, 900, r"\\.\DISPLAY1");
+        assert_eq!(remembered_origin(&s, &display1(), (600, 500)), Some((1320, 540)));
+    }
+
+    #[test]
+    fn remembered_origin_missing_monitor_falls_back() {
+        let s = saved(100, 100, r"\\.\DISPLAY2");
+        assert_eq!(remembered_origin(&s, &display1(), (600, 500)), None);
+    }
+
+    #[test]
+    fn enumerates_monitors_with_device_names() {
+        let monitors = all_monitors();
+        assert!(!monitors.is_empty());
+        assert!(monitors.iter().all(|(n, r, s)| n.starts_with(r"\\.\") && r.right > r.left && *s > 0.0));
     }
 
     #[test]

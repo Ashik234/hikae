@@ -20,6 +20,8 @@ const settings: Settings = {
   welcomeDone: false,
   lastUpdateCheck: null,
   lastVacuum: null,
+  popupPlacement: 'cursor',
+  popupPos: null,
 };
 
 beforeEach(() => {

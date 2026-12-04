@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from 'react';
-import type { Theme } from '../types';
+import type { PopupPlacement, Theme } from '../types';
 import { formatHotkey, hotkeyFromEvent } from './hotkey';
 import type { SectionProps } from './Settings';
 
@@ -128,6 +128,25 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           <option value="system">Same as Windows</option>
           <option value="light">Light</option>
           <option value="dark">Dark</option>
+        </select>
+      </div>
+
+      <div className="settings-row">
+        <label className="settings-label" htmlFor="popup-placement">
+          Popup opens
+        </label>
+        <select
+          id="popup-placement"
+          className="settings-select"
+          value={settings.popupPlacement}
+          onChange={(e) => {
+            const popupPlacement = e.target.value as PopupPlacement;
+            // Choosing the text cursor forgets the saved spot.
+            void run(popupPlacement === 'cursor' ? { popupPlacement, popupPos: null } : { popupPlacement });
+          }}
+        >
+          <option value="cursor">Near the text cursor</option>
+          <option value="remembered">Where I last moved it</option>
         </select>
       </div>
 

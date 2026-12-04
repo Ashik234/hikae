@@ -4,6 +4,7 @@
   "description": "Capability for the app windows",
   "windows": ["popup", "settings", "welcome"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-start-dragging"
   ]
 }

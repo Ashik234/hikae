@@ -8,6 +8,7 @@ import FrequentShelf from './FrequentShelf';
 import ItemList from './ItemList';
 import Preview from './Preview';
 import SearchBar from './SearchBar';
+import { useDragSave } from './useDragSave';
 import { useKeyboard } from './useKeyboard';
 import ImageViewer from './viewer/ImageViewer';
 import '../styles/popup.css';
@@ -46,6 +47,7 @@ export default function Popup() {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useKeyboard();
+  useDragSave();
   const searching = usePopupStore((s) => s.query !== '');
   const viewerOpen = usePopupStore((s) => s.viewerOpen);
 

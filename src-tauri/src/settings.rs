@@ -22,6 +22,25 @@ pub enum Theme {
     Dark,
 }
 
+/// Where the popup opens.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PopupPlacement {
+    /// Near the text cursor (or the mouse cursor).
+    #[default]
+    Cursor,
+    /// Where the user last dragged it.
+    Remembered,
+}
+
+/// A remembered popup spot: physical top-left plus the monitor's device name.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SavedPos {
+    pub x: i32,
+    pub y: i32,
+    pub monitor: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -36,6 +55,8 @@ pub struct Settings {
     pub welcome_done: bool,
     pub last_update_check: Option<i64>,
     pub last_vacuum: Option<i64>,
+    pub popup_placement: PopupPlacement,
+    pub popup_pos: Option<SavedPos>,
 }
 
 impl Default for Settings {
@@ -54,6 +75,8 @@ impl Default for Settings {
             welcome_done: false,
             last_update_check: None,
             last_vacuum: None,
+            popup_placement: PopupPlacement::Cursor,
+            popup_pos: None,
         }
     }
 }
@@ -211,6 +234,21 @@ mod tests {
         assert_eq!(s.last_update_check, None);
         assert_eq!(s.last_vacuum, None);
         assert_eq!(FALLBACK_HOTKEY, "Control+Alt+V");
+    }
+
+    #[test]
+    fn settings_without_placement_fields_load_as_cursor() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V","theme":"dark"}"#).unwrap();
+        assert_eq!(s.popup_placement, PopupPlacement::Cursor);
+        assert_eq!(s.popup_pos, None);
+        let json = serde_json::to_string(&Settings {
+            popup_placement: PopupPlacement::Remembered,
+            popup_pos: Some(SavedPos { x: 1, y: 2, monitor: "M".into() }),
+            ..Settings::default()
+        })
+        .unwrap();
+        assert!(json.contains(r#""popupPlacement":"remembered""#), "{json}");
+        assert!(json.contains(r#""popupPos":{"x":1,"y":2,"monitor":"M"}"#), "{json}");
     }
 
     #[test]

@@ -200,6 +200,12 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     new.welcome_done = old.welcome_done;
     new.last_update_check = old.last_update_check;
     new.last_vacuum = old.last_vacuum;
+    // The saved spot is set by dragging (`save_popup_position`), never by a stale window
+    // copy; choosing "near the text cursor" clears it.
+    new.popup_pos = match new.popup_placement {
+        settings::PopupPlacement::Cursor => None,
+        settings::PopupPlacement::Remembered => old.popup_pos.clone(),
+    };
     // Rejects before any side effect, so nothing changes on error.
     let new = settings::sanitize(&old, new)?;
     let fx = settings_effects(&old, &new);
@@ -354,6 +360,12 @@ pub fn hide_popup(app: AppHandle) {
 #[tauri::command]
 pub fn viewer_mode(app: AppHandle, on: bool) -> Result<(), String> {
     popup::set_viewer_mode(&app, on)
+}
+
+/// Remembers where the user dragged the popup (called by the popup when a drag ends).
+#[tauri::command(async)]
+pub fn save_popup_position(app: AppHandle) -> Result<(), String> {
+    popup::save_position(&app)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

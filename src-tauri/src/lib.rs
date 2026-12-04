@@ -396,6 +396,7 @@ pub fn run() {
             commands::copy_ocr_text,
             commands::get_settings,
             commands::update_settings,
+            commands::save_popup_position,
             commands::clear_history,
             commands::set_pause,
             commands::pause_status,

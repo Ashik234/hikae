@@ -24,6 +24,8 @@ const base: SettingsModel = {
   welcomeDone: true,
   lastUpdateCheck: null,
   lastVacuum: null,
+  popupPlacement: 'remembered',
+  popupPos: { x: 10, y: 20, monitor: '\\.\DISPLAY1' },
 };
 
 const ui: UiInfo = {
@@ -104,6 +106,15 @@ test('settings toggling link fetch calls updateSettings', async () => {
   await userEvent.click(toggle);
   await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, fetchLinkMeta: false }));
   await vi.waitFor(() => expect(toggle).not.toBeChecked());
+});
+
+test('choosing_near_cursor_clears_saved_spot', async () => {
+  render(<Settings />);
+  const select = await screen.findByRole('combobox', { name: 'Popup opens' });
+  expect(select).toHaveValue('remembered');
+  expect(within(select).getByRole('option', { name: 'Where I last moved it' })).toBeInTheDocument();
+  await userEvent.selectOptions(select, 'Near the text cursor');
+  await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, popupPlacement: 'cursor', popupPos: null }));
 });
 
 test('ignore list add/remove', async () => {

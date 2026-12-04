@@ -48,6 +48,15 @@ export interface Board {
 
 export type Theme = 'system' | 'light' | 'dark';
 
+export type PopupPlacement = 'cursor' | 'remembered';
+
+/** Where the popup was last moved: physical top-left plus the monitor's device name. */
+export interface SavedPos {
+  x: number;
+  y: number;
+  monitor: string;
+}
+
 export interface Settings {
   hotkey: string;
   autostart: boolean;
@@ -60,6 +69,8 @@ export interface Settings {
   welcomeDone: boolean;
   lastUpdateCheck: number | null;
   lastVacuum: number | null;
+  popupPlacement: PopupPlacement;
+  popupPos: SavedPos | null;
 }
 
 export interface UiInfo {
