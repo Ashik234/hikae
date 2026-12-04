@@ -336,7 +336,8 @@ impl Store {
             .optional()?;
         let (ocr_text, ocr_status, ocr_words) = match ocr {
             Some((t, s, w)) => {
-                // An unreadable column reads as "not scanned", so the backfill can redo it.
+                // An unreadable column reads as "not scanned" here (no boxes are drawn). The
+                // backfill only selects `words_json IS NULL`, so it does not redo such a row.
                 (t, Some(s), w.and_then(|j| serde_json::from_str::<Vec<OcrWordBox>>(&j).ok()))
             }
             None => (None, None, None),
