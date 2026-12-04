@@ -633,9 +633,20 @@ fn capture_position(app: &AppHandle) -> Result<bool, String> {
     let name = monitor_name(monitor).ok_or("monitor info unavailable")?;
     let state = app.state::<SettingsState>();
     let mut g = state.settings.write().map_err(|e| e.to_string())?;
+    Ok(store_captured(&app.state::<ViewerState>(), &mut g, SavedPos { x: inner.x, y: inner.y, monitor: name }))
+}
+
+/// Stores `spot` as the remembered popup spot unless viewer mode came on since the window
+/// position was read (a drop followed quickly by Space would save the viewer's rect).
+/// Called with the settings write lock held; the viewer lock is only taken briefly here
+/// and never held while the settings lock is taken, so the order can't deadlock.
+fn store_captured(viewer: &ViewerState, g: &mut crate::settings::Settings, spot: SavedPos) -> bool {
+    if viewer.0.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return false;
+    }
     g.popup_placement = PopupPlacement::Remembered;
-    g.popup_pos = Some(SavedPos { x: inner.x, y: inner.y, monitor: name });
-    Ok(true)
+    g.popup_pos = Some(spot);
+    true
 }
 
 /// Writes the current settings; a failure (or `can_save = false`) only logs.
@@ -952,6 +963,24 @@ mod tests {
     fn primary_button_follows_swap_setting() {
         assert_eq!(primary_button(false), VK_LBUTTON);
         assert_eq!(primary_button(true), VK_RBUTTON);
+    }
+
+    #[test]
+    fn captured_spot_is_not_stored_once_viewer_mode_is_on() {
+        let spot = SavedPos { x: 5, y: 6, monitor: "M".into() };
+        let normal = (PhysicalPosition::new(100, 200), PhysicalSize::new(640u32, 480u32));
+
+        // The viewer opened after the window position was read: nothing is stored.
+        let viewer = ViewerState(Mutex::new(Some(normal)));
+        let mut s = crate::settings::Settings::default();
+        assert!(!store_captured(&viewer, &mut s, spot.clone()));
+        assert_eq!(s.popup_pos, None);
+        assert_eq!(s.popup_placement, PopupPlacement::Cursor);
+
+        let normal_mode = ViewerState(Mutex::new(None));
+        assert!(store_captured(&normal_mode, &mut s, spot.clone()));
+        assert_eq!(s.popup_pos, Some(spot));
+        assert_eq!(s.popup_placement, PopupPlacement::Remembered);
     }
 
     #[test]
