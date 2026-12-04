@@ -18,11 +18,22 @@ export interface ItemSummary {
   boardIds: number[];
 }
 
+/** One recognized word; coordinates are in original image pixels. */
+export interface OcrWordBox {
+  t: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface ItemDetail {
   summary: ItemSummary;
   text: string | null;
   ocrText: string | null;
   ocrStatus: string | null;
+  /** null: not scanned for word boxes yet; []: scanned, none found. */
+  ocrWords: OcrWordBox[] | null;
 }
 
 export interface Board {

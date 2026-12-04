@@ -9,7 +9,7 @@ fn recognizes_fixture_text() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ocr-hello.png");
     let img = image::open(path).unwrap().to_rgba8();
     match recognize(&img).unwrap() {
-        OcrOutcome::Text { text, lang } => {
+        OcrOutcome::Text { text, lang, .. } => {
             assert!(text.contains("OCR test 42"), "unexpected OCR text: {text:?}");
             assert!(!lang.is_empty());
         }

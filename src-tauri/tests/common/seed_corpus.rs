@@ -81,7 +81,7 @@ pub fn seed_items(store: &Store, count: usize, start_ms: i64) -> Vec<i64> {
                 source_app: Some("SnippingTool.exe".into()),
             };
             let id = store.insert_or_bump(item, at).expect("insert image").id;
-            let ocr = OcrRow { text: format!("Invoice #{i} total {} {}", word(i), word(i + 2)), lang: "en-US".into(), status: "ok".into() };
+            let ocr = OcrRow { text: format!("Invoice #{i} total {} {}", word(i), word(i + 2)), lang: "en-US".into(), status: "ok".into(), words: None };
             store.set_ocr(id, ocr, at).expect("ocr");
             id
         } else {

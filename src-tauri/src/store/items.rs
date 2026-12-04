@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::{Store, StoreError};
 use crate::frecency;
 use crate::imaging;
-use crate::model::{ItemDetail, ItemKind, ItemSummary, Payload};
+use crate::model::{ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
 pub const TRUNCATION_MARKER: &str = "\n… [truncated by Hikae]";
@@ -314,16 +314,20 @@ impl Store {
         };
         let text: Option<String> =
             conn.query_row("SELECT text FROM items WHERE id = ?1", [id], |r| r.get(0))?;
-        let ocr: Option<(Option<String>, String)> = conn
-            .query_row("SELECT text, status FROM ocr WHERE item_id = ?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+        type OcrCols = (Option<String>, String, Option<String>);
+        let ocr: Option<OcrCols> = conn
+            .query_row("SELECT text, status, words_json FROM ocr WHERE item_id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
             .optional()?;
-        let (ocr_text, ocr_status) = match ocr {
-            Some((t, s)) => (t, Some(s)),
-            None => (None, None),
+        let (ocr_text, ocr_status, ocr_words) = match ocr {
+            Some((t, s, w)) => {
+                // An unreadable column reads as "not scanned", so the backfill can redo it.
+                (t, Some(s), w.and_then(|j| serde_json::from_str::<Vec<OcrWordBox>>(&j).ok()))
+            }
+            None => (None, None, None),
         };
-        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status }))
+        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status, ocr_words }))
     }
 
     pub fn payload(&self, id: i64) -> Result<Option<Payload>, StoreError> {

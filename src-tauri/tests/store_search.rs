@@ -49,7 +49,7 @@ fn search_finds_substring_in_text_title_and_ocr() {
         4,
     )
     .unwrap();
-    s.set_ocr(i, OcrRow { text: "Invoice #42".into(), lang: "en".into(), status: "ok".into() }, 5)
+    s.set_ocr(i, OcrRow { text: "Invoice #42".into(), lang: "en".into(), status: "ok".into(), words: None }, 5)
         .unwrap();
     assert!(found(&t, "tauri", a));
     assert!(found(&t, "tauri", l));

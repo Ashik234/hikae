@@ -20,13 +20,13 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::HSTRING;
 
-use crate::model::Payload;
+use crate::model::{OcrWordBox, Payload};
 use crate::store::{OcrRow, Store};
 
 const BATCH: u32 = 16;
 
 pub enum OcrOutcome {
-    Text { text: String, lang: String },
+    Text { text: String, lang: String, words: Vec<OcrWordBox> },
     /// No OCR recognizer is installed for the user's languages or English.
     Unavailable,
 }
@@ -50,6 +50,7 @@ pub fn recognize(img: &RgbaImage) -> windows::core::Result<OcrOutcome> {
     let Some(engine) = engine() else {
         return Ok(OcrOutcome::Unavailable);
     };
+    let original_width = img.width();
     let img = downscale_to_fit(img, OcrEngine::MaxImageDimension()?);
     let (w, h) = img.dimensions();
 
@@ -67,11 +68,32 @@ pub fn recognize(img: &RgbaImage) -> windows::core::Result<OcrOutcome> {
 
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
     let mut lines = Vec::new();
+    let mut words = Vec::new();
     for line in result.Lines()? {
         lines.push(line.Text()?.to_string_lossy());
+        for word in line.Words()? {
+            // BoundingRect is in pixels of the bitmap handed to the engine (the downscaled one).
+            let r = word.BoundingRect()?;
+            words.push(OcrWordBox { t: word.Text()?.to_string_lossy(), x: r.X, y: r.Y, w: r.Width, h: r.Height });
+        }
     }
+    let words = scale_words(words, original_width as f32 / w as f32);
     let lang = engine.RecognizerLanguage()?.LanguageTag()?.to_string_lossy();
-    Ok(OcrOutcome::Text { text: lines.join("\n"), lang })
+    Ok(OcrOutcome::Text { text: lines.join("\n"), lang, words })
+}
+
+/// Maps boxes from the OCR input bitmap back to the original image by `factor`
+/// (original width / OCR input width).
+pub(crate) fn scale_words(mut words: Vec<OcrWordBox>, factor: f32) -> Vec<OcrWordBox> {
+    if factor != 1.0 {
+        for b in &mut words {
+            b.x *= factor;
+            b.y *= factor;
+            b.w *= factor;
+            b.h *= factor;
+        }
+    }
+    words
 }
 
 /// Shrinks `img` so neither side exceeds `max_dim`, keeping the aspect ratio.
@@ -115,7 +137,7 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
 }
 
 fn row(status: &str) -> OcrRow {
-    OcrRow { text: String::new(), lang: String::new(), status: status.into() }
+    OcrRow { text: String::new(), lang: String::new(), status: status.into(), words: None }
 }
 
 fn ocr_png(png: &[u8]) -> OcrRow {
@@ -124,7 +146,7 @@ fn ocr_png(png: &[u8]) -> OcrRow {
         return row("failed");
     };
     match recognize(&img) {
-        Ok(OcrOutcome::Text { text, lang }) => OcrRow { text, lang, status: "ok".into() },
+        Ok(OcrOutcome::Text { text, lang, words }) => OcrRow { text, lang, status: "ok".into(), words: Some(words) },
         Ok(OcrOutcome::Unavailable) => row("unavailable"),
         Err(e) => {
             log::warn!("ocr: recognition failed: {e}");
@@ -228,6 +250,13 @@ mod tests {
     }
 
     #[test]
+    fn scale_words_maps_back_to_original() {
+        let b = |x, y, w, h| OcrWordBox { t: "a".into(), x, y, w, h };
+        assert_eq!(scale_words(vec![b(10.0, 20.0, 30.0, 40.0)], 2.0), vec![b(20.0, 40.0, 60.0, 80.0)]);
+        assert_eq!(scale_words(vec![b(1.0, 2.0, 3.0, 4.0)], 1.0), vec![b(1.0, 2.0, 3.0, 4.0)]);
+    }
+
+    #[test]
     fn drain_processes_each_pending_image_once_and_indexes_text() {
         let (_dir, s) = open();
         let a = image_item(&s, 10, 1);
@@ -235,7 +264,7 @@ mod tests {
         let calls = Cell::new(0);
         let ocr = |_: &[u8]| {
             calls.set(calls.get() + 1);
-            OcrRow { text: "invoice number".into(), lang: "en-US".into(), status: "ok".into() }
+            OcrRow { text: "invoice number".into(), lang: "en-US".into(), status: "ok".into(), words: None }
         };
         let updated = RefCell::new(Vec::new());
         drain(&s, &ocr, &mut |id| updated.borrow_mut().push(id));
@@ -257,7 +286,7 @@ mod tests {
         let id = image_item(&s, 10, 1);
         let ocr = |_: &[u8]| {
             s.delete_item(id).unwrap();
-            OcrRow { text: "gone".into(), lang: "en-US".into(), status: "ok".into() }
+            OcrRow { text: "gone".into(), lang: "en-US".into(), status: "ok".into(), words: None }
         };
         drain(&s, &ocr, &mut |_| panic!("deleted item must not be reported"));
         assert!(s.pending_ocr(10).unwrap().is_empty());

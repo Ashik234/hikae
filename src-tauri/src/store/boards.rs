@@ -1,7 +1,7 @@
 use rusqlite::{OptionalExtension, params};
 
 use super::{Store, StoreError};
-use crate::model::Board;
+use crate::model::{Board, OcrWordBox};
 
 impl Store {
     pub fn list_boards(&self) -> Result<Vec<Board>, StoreError> {
@@ -47,6 +47,9 @@ pub struct OcrRow {
     pub lang: String,
     /// "ok" | "unavailable" | "failed"
     pub status: String,
+    /// Word boxes in original image pixels. `None` leaves the stored column untouched;
+    /// `Some(vec![])` records that OCR ran and found no words.
+    pub words: Option<Vec<OcrWordBox>>,
 }
 
 fn clean_name(name: &str) -> Result<&str, StoreError> {
@@ -168,13 +171,18 @@ impl Store {
     }
 
     pub fn set_ocr(&self, id: i64, r: OcrRow, now_ms: i64) -> Result<(), StoreError> {
+        let words_json = match &r.words {
+            Some(w) => Some(serde_json::to_string(w).map_err(|e| StoreError::Invalid(e.to_string()))?),
+            None => None,
+        };
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO ocr(item_id, text, lang, done_at, status) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO ocr(item_id, text, lang, done_at, status, words_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(item_id) DO UPDATE SET text = excluded.text, lang = excluded.lang,
-                 done_at = excluded.done_at, status = excluded.status",
-            params![id, r.text, r.lang, now_ms, r.status],
+                 done_at = excluded.done_at, status = excluded.status,
+                 words_json = COALESCE(excluded.words_json, ocr.words_json)",
+            params![id, r.text, r.lang, now_ms, r.status, words_json],
         )?;
         tx.execute("UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2", params![r.text, id])?;
         tx.commit()?;

@@ -51,6 +51,18 @@ pub struct ItemDetail {
     pub text: Option<String>,
     pub ocr_text: Option<String>,
     pub ocr_status: Option<String>,
+    /// `None`: not scanned for word boxes yet. `Some(vec![])`: scanned, no words found.
+    pub ocr_words: Option<Vec<OcrWordBox>>,
+}
+
+/// One recognized word; coordinates are in original image pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OcrWordBox {
+    pub t: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,4 +85,37 @@ pub enum Payload {
 pub struct Detected {
     pub kind: ItemKind,
     pub color: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_detail_serializes_ocr_words_camel_case() {
+        let summary = ItemSummary {
+            id: 1,
+            kind: ItemKind::Image,
+            preview: String::new(),
+            title: None,
+            domain: None,
+            has_favicon: false,
+            color: None,
+            image_size: None,
+            source_app: None,
+            last_copied_at: 0,
+            use_count: 0,
+            board_ids: vec![],
+        };
+        let d = ItemDetail {
+            summary,
+            text: None,
+            ocr_text: None,
+            ocr_status: None,
+            ocr_words: Some(vec![OcrWordBox { t: "a".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0 }]),
+        };
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(json.contains("\"ocrWords\""), "{json}");
+        assert!(json.contains("\"t\":\"a\""), "{json}");
+    }
 }

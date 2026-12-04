@@ -243,3 +243,29 @@ fn delete_removes_fts_row() {
     assert_eq!(fts_count(&t, "findme"), 0);
     assert!(s.item_detail(id).unwrap().is_none());
 }
+
+#[test]
+fn ocr_words_round_trip_in_detail() {
+    use hikae_lib::model::OcrWordBox;
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("not an image but fine"), 1).unwrap().id;
+    let row = |words| OcrRow { text: "hi".into(), lang: "en".into(), status: "ok".into(), words };
+
+    assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, None);
+
+    // OCR text without word boxes (older rows) reads as None.
+    s.set_ocr(id, row(None), 2).unwrap();
+    assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, None);
+
+    let b = OcrWordBox { t: "hi".into(), x: 1.5, y: 2.0, w: 30.0, h: 12.25 };
+    s.set_ocr(id, row(Some(vec![b.clone()])), 3).unwrap();
+    assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![b.clone()]));
+
+    // None leaves stored boxes alone.
+    s.set_ocr(id, row(None), 4).unwrap();
+    assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![b]));
+
+    s.set_ocr(id, row(Some(vec![])), 5).unwrap();
+    assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![]));
+}

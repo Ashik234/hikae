@@ -160,7 +160,7 @@ mod tests {
 
         let store = Store::open(&path, &key).unwrap();
 
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.schema_version().unwrap(), 3);
         assert!(with_suffix(&path, ".bak-v1").exists());
         let conn = store.conn.lock().unwrap();
         let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
@@ -170,6 +170,7 @@ mod tests {
         assert_eq!(one("SELECT count(*) FROM items WHERE id = 12 AND text = 'plain note'"), 1);
         assert_eq!(one("SELECT count(*) FROM link_meta WHERE item_id = 13 AND title = 'Quarterly Gizmo' AND favicon = x'ff00'"), 1);
         assert_eq!(one("SELECT count(*) FROM ocr WHERE item_id = 11 AND text = 'invoice 42'"), 1);
+        assert_eq!(one("SELECT count(*) FROM ocr WHERE item_id = 11 AND words_json IS NULL"), 1);
         assert_eq!(one("SELECT count(*) FROM board_items WHERE board_id = 5 AND item_id = 12"), 1);
         // F3: never-pasted items lose the stale frecency, the pasted one keeps it.
         assert_eq!(one("SELECT count(*) FROM items WHERE frecency = 0 AND frecency_updated_at IS NULL AND id IN (11, 12)"), 2);

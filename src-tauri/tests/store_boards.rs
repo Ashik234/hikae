@@ -97,7 +97,7 @@ fn pending_queues_drain_after_set() {
 
     s.set_link_meta(l, LinkMetaRow { title: None, favicon_png: None, status: "failed".into() }, 4)
         .unwrap();
-    s.set_ocr(i, OcrRow { text: String::new(), lang: "en".into(), status: "unavailable".into() }, 5)
+    s.set_ocr(i, OcrRow { text: String::new(), lang: "en".into(), status: "unavailable".into(), words: None }, 5)
         .unwrap();
     assert!(s.pending_links(10).unwrap().is_empty());
     assert!(s.pending_ocr(10).unwrap().is_empty());

@@ -212,7 +212,7 @@ const openPreview = async () => {
 
 test('preview pretty-prints json', async () => {
   items = [makeItem(1, { kind: 'json', preview: '{"a":1}' })];
-  details[1] = { summary: items[0], text: '{"a":1,"b":[2]}', ocrText: null, ocrStatus: null };
+  details[1] = { summary: items[0], text: '{"a":1,"b":[2]}', ocrText: null, ocrStatus: null, ocrWords: null };
   await openPreview();
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
   await vi.waitFor(() => expect(dialog.textContent).toContain('"b"'));
@@ -222,7 +222,7 @@ test('preview pretty-prints json', async () => {
 test('preview renders script text escaped', async () => {
   const evil = '<script>alert(1)</script>\nfunction f() { return 1; }';
   items = [makeItem(1, { kind: 'code', preview: evil })];
-  details[1] = { summary: items[0], text: evil, ocrText: null, ocrStatus: null };
+  details[1] = { summary: items[0], text: evil, ocrText: null, ocrStatus: null, ocrWords: null };
   await openPreview();
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
   await vi.waitFor(() => expect(dialog.textContent).toContain('<script>alert(1)</script>'));
@@ -231,7 +231,7 @@ test('preview renders script text escaped', async () => {
 
 test('preview image shows full image and copies OCR text', async () => {
   items = [makeItem(1, { kind: 'image' })];
-  details[1] = { summary: items[0], text: null, ocrText: 'hello ocr', ocrStatus: 'done' };
+  details[1] = { summary: items[0], text: null, ocrText: 'hello ocr', ocrStatus: 'done', ocrWords: null };
   await openPreview();
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
   expect(dialog.querySelector('img')).toHaveAttribute('src', 'http://img.localhost/full/1');

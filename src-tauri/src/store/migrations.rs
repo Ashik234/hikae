@@ -1,9 +1,9 @@
 use rusqlite::Connection;
 
-pub const LATEST_VERSION: i64 = 2;
+pub const LATEST_VERSION: i64 = 3;
 
 /// Forward-only migrations; index `n` upgrades version `n` to `n + 1`.
-const MIGRATIONS: [&str; 2] = [V1, V2];
+const MIGRATIONS: [&str; 3] = [V1, V2, V3];
 
 const V1: &str = "
 CREATE TABLE items(
@@ -92,6 +92,9 @@ CREATE INDEX idx_items_frecency ON items(frecency);
 -- Only pastes raise frecency now; reset the items that were never pasted.
 UPDATE items SET frecency = 0, frecency_updated_at = NULL WHERE use_count = 0;
 ";
+
+/// Word boxes of the OCR text, as JSON; NULL until a row is (re)scanned. Add-column only.
+const V3: &str = "ALTER TABLE ocr ADD COLUMN words_json TEXT NULL;";
 
 pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
     migrate_to(conn, from, LATEST_VERSION)
@@ -184,5 +187,28 @@ mod tests {
         conn.execute("DELETE FROM items WHERE id IN (5, 9)", []).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 0);
+    }
+
+    #[test]
+    fn v2_to_v3_adds_words_json_and_keeps_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 0, 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items(id, kind, hash, created_at, last_copied_at) VALUES (5, 'image', x'aa', 1, 1);
+             INSERT INTO ocr(item_id, text, lang, done_at, status) VALUES (5, 'invoice', 'en-US', 7, 'ok');",
+        )
+        .unwrap();
+
+        migrate_to(&conn, 2, 3).unwrap();
+
+        assert_eq!(count(&conn, "PRAGMA user_version"), 3);
+        let row: (String, String, i64, String, Option<String>) = conn
+            .query_row("SELECT text, lang, done_at, status, words_json FROM ocr WHERE item_id = 5", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("invoice".into(), "en-US".into(), 7, "ok".into(), None));
+        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
     }
 }
