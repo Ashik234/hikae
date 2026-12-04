@@ -30,8 +30,10 @@ encrypted.
 - **Offline OCR.** Copied images are read with the OCR engine built into Windows (Windows 10
   too), so a screenshot of an invoice is found by typing its number. Nothing leaves your PC.
 - **Keyboard first.** ↑/↓ to move, **Enter** to paste into the app you were in,
-  **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Space** for a
-  large preview, **Delete** to remove, **Tab** to move between the shelf, boards and the list,
+  **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Space** for the
+  image viewer on screenshots (**←/→** flip, **Home/End** first/last, **+/−**, wheel or
+  double-click to zoom, **0** fit, **1** 100%, drag to pan, **T** text panel, **Enter** /
+  **Shift+Enter** paste image / text, **Esc** or **Space** back), **Delete** to remove, **Tab** to move between the shelf, boards and the list,
   **Esc** to close.
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by

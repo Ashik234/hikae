@@ -10,7 +10,7 @@ When new features are being discussed, start from this list.
 
 Proposed order and split, agreed in principle on 2026-12-03:
 
-### A1 — Viewer (one piece of work, mostly frontend)
+### A1 — Viewer (done in v0.1.1)
 1. **Zoom and pan.** Ctrl+scroll or +/− to zoom, drag to pan, and a key to toggle between "fit" and "actual size". Goal: read small text in a screenshot before pasting it.
 2. **Flip with ←/→** between images while the preview is open, with a thumbnail strip. Goal: pick the right one among several similar screenshots.
 3. **Search hits highlighted on the image.** When a search term matched through OCR, draw a box around that word on the image.

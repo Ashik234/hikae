@@ -316,3 +316,36 @@ Left for the owner after `fix/v1-bugfixes`; none could be run by script.
       database.
 - [ ] **Search at 10k items**: app-level round trip (keystroke → painted) feels instant.
 - [ ] **Shipped build**: smoke-test the LTO release build (the smoke runs so far used LTO off, R12).
+
+## v0.1.1 owner checks
+
+Image viewer, search-hit boxes, timed pause, settings notice, autostart reconcile and the
+movable popup. None of these could be fully scripted; tick them after installing v0.1.1.
+
+- [ ] **Silent update**: the installed v0.1.0 updates itself within about 6 h or at its next
+      start, with no Hikae window open, and relaunches on 0.1.1 with the history intact.
+- [ ] **Viewer on real screenshots**: Space on a real 4K and a real 8K screenshot. The window
+      grows to 80% of its monitor at once; the 4K image paints in about 150 ms; the 8K image
+      shows when loaded and its paint is smooth.
+- [ ] **Search-hit boxes**: search a word that is in a screenshot, open it with Space: the
+      boxes line up with the words, including on a very large screenshot that was downscaled
+      for OCR.
+- [ ] **Backfill**: after the upgrade the existing screenshots get word boxes (up to the 500
+      most recent) while the popup is hidden, and the backfill finishes.
+- [ ] **Timed pause**: a 2-minute pause flips the tray icon back to "on" on time.
+- [ ] **Settings notice**: when `settings.json` can't be written (read-only file), Settings
+      and Welcome show "settings couldn't be saved".
+- [ ] **Zoom and pan on a real WebView2**: layout, drag-to-pan and the trackpad wheel behave;
+      flipping with ←/→ while zoomed shows no more than a one-frame glitch.
+- [ ] **Autostart**: after v0.1.1 installs, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Hikae`
+      exists, points at `%LOCALAPPDATA%\Hikae\hikae.exe`, and Hikae starts after a reboot.
+      With "Start with Windows" on, Hikae re-enables an entry that Task Manager disabled at
+      every launch; to turn startup off, use the Hikae setting, not Task Manager.
+- [ ] **Movable popup**: dragging the popup by its search row makes it reopen at that spot
+      (Settings, General, "Popup opens: Where I last moved it"); "Near the text cursor"
+      clears the spot and restores the old behaviour; unplugging the saved monitor falls back
+      to the cursor.
+- [ ] **Drag edge cases**: a native caption drag isn't cancelled by a spurious blur; a drag
+      followed by a click-away within 350 ms still saves the spot; with swapped mouse buttons
+      the drag saves; clicking the bar without dragging, then Space or Esc, keeps the
+      placement; opening the viewer doesn't change the saved spot.
