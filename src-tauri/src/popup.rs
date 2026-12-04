@@ -21,9 +21,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+    GUITHREADINFO, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId,
+    SM_SWAPBUTTON,
 };
 use windows::core::w;
 
@@ -153,6 +154,9 @@ pub(crate) enum DragAction {
 pub(crate) fn drag_event(state: DragState, event: DragEvent, button_down: bool) -> (DragState, DragAction) {
     use {DragAction as A, DragEvent as E, DragState as S};
     match (state, event) {
+        // A drop already released is saved before a new press or a dismissal discards it.
+        (S::Dragging, E::Begin) if !button_down => (S::Armed, A::Save),
+        (S::Dragging, E::Cancel) if !button_down => (S::Idle, A::Save),
         (_, E::Begin) => (S::Armed, A::None),
         (_, E::Cancel) => (S::Idle, A::None),
         (S::Idle, _) => (S::Idle, A::None),
@@ -182,9 +186,17 @@ impl DragTracker {
     }
 }
 
-fn left_button_down() -> bool {
-    // SAFETY: plain Win32 query.
-    unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000 != 0 }
+/// The mouse button that drags: the physical right one when the buttons are swapped.
+fn primary_button(swapped: bool) -> VIRTUAL_KEY {
+    if swapped { VK_RBUTTON } else { VK_LBUTTON }
+}
+
+fn primary_button_down() -> bool {
+    // SAFETY: plain Win32 queries.
+    unsafe {
+        let key = primary_button(GetSystemMetrics(SM_SWAPBUTTON) != 0);
+        GetAsyncKeyState(i32::from(key.0)) as u16 & 0x8000 != 0
+    }
 }
 
 /// Feeds `event` to the tracker and starts the settle thread when asked to.
@@ -197,16 +209,38 @@ fn drag_input(app: &AppHandle, event: DragEvent) {
         d.generation += 1;
         d.settling = false;
     }
-    let (state, action) = drag_event(d.state, event, left_button_down());
+    let (state, action) = drag_event(d.state, event, primary_button_down());
     d.state = state;
-    if action == DragAction::StartSettle {
-        d.last_move = Instant::now();
-        if !d.settling {
-            d.settling = true;
-            let generation = d.generation;
-            let app = app.clone();
-            std::thread::spawn(move || settle_drag(&app, generation));
+    match action {
+        DragAction::StartSettle => {
+            d.last_move = Instant::now();
+            if !d.settling {
+                d.settling = true;
+                let generation = d.generation;
+                let app = app.clone();
+                std::thread::spawn(move || settle_drag(&app, generation));
+            }
         }
+        DragAction::Save => {
+            // Not under the lock: reading the window may wait for the main thread, which
+            // may be waiting for this lock.
+            drop(d);
+            save_dropped(app);
+        }
+        DragAction::None => {}
+    }
+}
+
+/// Saves a finished drop right away: the position is read now (before the caller moves
+/// the window again), the disk write happens off this thread.
+fn save_dropped(app: &AppHandle) {
+    match capture_position(app) {
+        Ok(Some(snapshot)) => {
+            let app = app.clone();
+            std::thread::spawn(move || persist_position(&app, &snapshot));
+        }
+        Ok(None) => {}
+        Err(e) => log::warn!("saving the popup position failed: {e}"),
     }
 }
 
@@ -222,7 +256,7 @@ fn settle_drag(app: &AppHandle, generation: u64) {
             }
             let quiet = d.last_move.elapsed();
             if quiet >= DRAG_SETTLE {
-                let (state, action) = drag_event(d.state, DragEvent::Settle, left_button_down());
+                let (state, action) = drag_event(d.state, DragEvent::Settle, primary_button_down());
                 d.state = state;
                 match action {
                     DragAction::StartSettle => d.last_move = Instant::now(),
@@ -571,8 +605,17 @@ fn remembered_placement(app: &AppHandle) -> Option<((i32, i32), (i32, i32))> {
 /// switches to remembered placement. Does nothing in viewer mode. A settings file that
 /// can't be saved only logs.
 pub fn save_position(app: &AppHandle) -> Result<(), String> {
+    if let Some(snapshot) = capture_position(app)? {
+        persist_position(app, &snapshot);
+    }
+    Ok(())
+}
+
+/// Stores the popup's position in the in-memory settings; the snapshot to persist, or
+/// `None` in viewer mode.
+fn capture_position(app: &AppHandle) -> Result<Option<crate::settings::Settings>, String> {
     if app.state::<ViewerState>().0.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return Ok(());
+        return Ok(None);
     }
     let win = app.get_webview_window(LABEL).ok_or("popup window missing")?;
     // The visible client origin: `remembered_origin` feeds `place_window`, which
@@ -590,11 +633,15 @@ pub fn save_position(app: &AppHandle) -> Result<(), String> {
         g.popup_pos = Some(SavedPos { x: inner.x, y: inner.y, monitor: name });
         g.clone()
     };
-    if let Err(e) = state.persist(&snapshot) {
+    Ok(Some(snapshot))
+}
+
+/// Writes the settings snapshot; a failure (or `can_save = false`) only logs.
+fn persist_position(app: &AppHandle, snapshot: &crate::settings::Settings) {
+    if let Err(e) = app.state::<SettingsState>().persist(snapshot) {
         log::warn!("saving the popup position failed: {e}");
     }
-    let _ = app.emit("settings-changed", &snapshot);
-    Ok(())
+    let _ = app.emit("settings-changed", snapshot);
 }
 
 /// Sizes the popup for the anchor's monitor DPI and moves it next to the anchor, or to
@@ -849,11 +896,35 @@ mod tests {
     }
 
     #[test]
-    fn drag_blur_hide_and_new_press() {
-        for s in [S::Idle, S::Armed, S::Dragging] {
-            assert_eq!(drag_event(s, E::Cancel, true), (S::Idle, A::None));
-            assert_eq!(drag_event(s, E::Begin, false), (S::Armed, A::None));
+    fn drag_cancel_after_release_saves() {
+        assert_eq!(drag_event(S::Dragging, E::Cancel, false), (S::Idle, A::Save));
+    }
+
+    #[test]
+    fn drag_cancel_while_held_discards() {
+        assert_eq!(drag_event(S::Dragging, E::Cancel, true), (S::Idle, A::None));
+    }
+
+    #[test]
+    fn drag_cancel_while_armed_discards() {
+        for button in [false, true] {
+            assert_eq!(drag_event(S::Armed, E::Cancel, button), (S::Idle, A::None));
+            assert_eq!(drag_event(S::Idle, E::Cancel, button), (S::Idle, A::None));
         }
+    }
+
+    #[test]
+    fn drag_begin_after_release_saves_then_arms() {
+        assert_eq!(drag_event(S::Dragging, E::Begin, false), (S::Armed, A::Save));
+        assert_eq!(drag_event(S::Dragging, E::Begin, true), (S::Armed, A::None));
+        assert_eq!(drag_event(S::Idle, E::Begin, false), (S::Armed, A::None));
+        assert_eq!(drag_event(S::Armed, E::Begin, false), (S::Armed, A::None));
+    }
+
+    #[test]
+    fn primary_button_follows_swap_setting() {
+        assert_eq!(primary_button(false), VK_LBUTTON);
+        assert_eq!(primary_button(true), VK_RBUTTON);
     }
 
     #[test]
