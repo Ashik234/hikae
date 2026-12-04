@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { addToBoard, deleteItem, hidePopup, listBoards, pasteItem, removeFromBoard } from '../api';
-import { usePopupStore, type FlipDelta, type Zone } from '../store';
+import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
@@ -81,6 +81,10 @@ function onEscape() {
 function handleViewerKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const s = usePopupStore.getState();
+  const zoom = (kind: ZoomKind) => {
+    e.preventDefault();
+    s.zoomViewer(kind);
+  };
   const flip = (delta: FlipDelta) => {
     e.preventDefault();
     s.flipViewer(delta);
@@ -101,7 +105,29 @@ function handleViewerKey(e: KeyboardEvent) {
     case 'Escape':
     case ' ':
       e.preventDefault();
-      s.closeViewer();
+      // A held key repeats; it must not open the viewer and close it again.
+      if (!e.repeat) s.closeViewer();
+      break;
+    case 't':
+    case 'T':
+      e.preventDefault();
+      if (!e.repeat) s.toggleViewerPanel();
+      break;
+    case '+':
+    case '=':
+      zoom('in');
+      break;
+    case '-':
+      zoom('out');
+      break;
+    case '0':
+      zoom('fit');
+      break;
+    case '1':
+      zoom('actual');
+      break;
+    case 'Tab':
+      e.preventDefault(); // no stray focus on the strip buttons
       break;
     case 'Enter':
       // Same locked path as the list: Shift pastes the image's OCR text as plain text.

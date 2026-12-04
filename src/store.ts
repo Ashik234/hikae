@@ -19,6 +19,8 @@ export function nextImageId(items: ItemSummary[], currentId: number, delta: Flip
   return images[at + delta]?.id ?? null;
 }
 
+export type ZoomKind = 'in' | 'out' | 'fit' | 'actual';
+
 export interface PopupState {
   query: string;
   filter: Filter;
@@ -32,6 +34,10 @@ export interface PopupState {
   /** The large image viewer replaces the list while open. */
   viewerOpen: boolean;
   viewerItemId: number | null;
+  /** The viewer's OCR text panel (T). */
+  viewerPanelOpen: boolean;
+  /** Latest zoom key for the viewer's ZoomLayer; `seq` makes repeats distinct. */
+  zoomCmd: { kind: ZoomKind; seq: number } | null;
   pickerOpen: boolean;
   /** Item the board picker acts on (set when the picker opens). */
   pickerItemId: number | null;
@@ -56,6 +62,8 @@ export interface PopupState {
   /** Back to the list with the viewed image selected; restores the window size. */
   closeViewer(): void;
   flipViewer(delta: FlipDelta): void;
+  toggleViewerPanel(): void;
+  zoomViewer(kind: ZoomKind): void;
 }
 
 const QUERY_DEBOUNCE_MS = 30;
@@ -72,6 +80,8 @@ const initial = {
   previewOpen: false,
   viewerOpen: false,
   viewerItemId: null as number | null,
+  viewerPanelOpen: false,
+  zoomCmd: null as PopupState['zoomCmd'],
   pickerOpen: false,
   pickerItemId: null as number | null,
   shelfIndex: 0,
@@ -187,9 +197,18 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     set((s) => ({
       viewerOpen: false,
       viewerItemId: null,
+      viewerPanelOpen: false,
       selected: at >= 0 ? at : Math.max(0, Math.min(s.selected, items.length - 1)),
     }));
     viewerMode(false).catch((err) => console.warn('viewer restore failed', err));
+  },
+
+  toggleViewerPanel() {
+    set((s) => ({ viewerPanelOpen: !s.viewerPanelOpen }));
+  },
+
+  zoomViewer(kind) {
+    set((s) => ({ zoomCmd: { kind, seq: (s.zoomCmd?.seq ?? 0) + 1 } }));
   },
 
   flipViewer(delta) {

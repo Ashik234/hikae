@@ -4,6 +4,7 @@ import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
+import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
 
 /** `1887437` → `1.8 MB`. */
@@ -64,12 +65,16 @@ function InfoLine(props: {
   );
 }
 
-function OcrPanel({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
+function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDetail | null; query: string }) {
   return (
     <section className="viewer-ocr" aria-label="Text in image">
       {detail?.ocrText ? (
         <>
-          <pre>{detail.ocrText}</pre>
+          <pre>
+            {highlightSegments(detail.ocrText, searchTerms(query)).map((seg, i) =>
+              seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
+            )}
+          </pre>
           <button type="button" onMouseDown={keepFocus} onClick={() => void copyOcrText(item.id)}>
             Copy text
           </button>
@@ -111,7 +116,8 @@ export default function ImageViewer() {
   const items = usePopupStore((s) => s.items);
   const query = usePopupStore((s) => s.query);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const panelOpen = usePopupStore((s) => s.viewerPanelOpen);
+  const togglePanel = usePopupStore((s) => s.toggleViewerPanel);
   const item = items.find((i) => i.id === id);
 
   useEffect(() => {
@@ -135,18 +141,6 @@ export default function ImageViewer() {
     }
   }, [id, items]);
 
-  // T toggles the OCR text panel; the list's key map (useKeyboard) owns the other viewer keys.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-      if (e.key !== 't' && e.key !== 'T') return;
-      e.preventDefault();
-      setPanelOpen((open) => !open);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   if (!item) return null;
   const current = detail?.summary.id === item.id ? detail : null;
   return (
@@ -155,11 +149,11 @@ export default function ImageViewer() {
         item={item}
         detail={current}
         panelOpen={panelOpen}
-        onTogglePanel={() => setPanelOpen((open) => !open)}
+        onTogglePanel={togglePanel}
       />
       <div className="viewer-main">
         <ZoomLayer item={item} detail={current} query={query} />
-        {panelOpen && <OcrPanel item={item} detail={current} />}
+        {panelOpen && <OcrPanel item={item} detail={current} query={query} />}
       </div>
       <ThumbStrip items={items} currentId={item.id} />
       <ViewerFooter />

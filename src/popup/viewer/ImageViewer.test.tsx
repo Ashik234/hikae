@@ -287,3 +287,32 @@ test('popup_shown_resets_viewer', async () => {
   expect(screen.queryByRole('dialog', { name: 'Image viewer' })).not.toBeInTheDocument();
   expect(await screen.findByLabelText('Search')).toBeInTheDocument();
 });
+
+test('held_space_and_esc_do_not_close_the_viewer', async () => {
+  await openViewer();
+  fireEvent.keyDown(window, { key: ' ', repeat: true });
+  fireEvent.keyDown(window, { key: 'Escape', repeat: true });
+  expect(usePopupStore.getState().viewerOpen).toBe(true);
+  fireEvent.keyDown(window, { key: ' ' });
+  expect(usePopupStore.getState().viewerOpen).toBe(false);
+});
+
+test('t_toggles_panel_and_ignores_ime_composition', async () => {
+  await openViewer();
+  fireEvent.keyDown(window, { key: 't', isComposing: true });
+  fireEvent.keyDown(window, { key: 't', keyCode: 229 });
+  expect(screen.queryByLabelText('Text in image')).not.toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'T' });
+  expect(screen.getByLabelText('Text in image')).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 't' });
+  expect(screen.queryByLabelText('Text in image')).not.toBeInTheDocument();
+});
+
+test('zoom_keys_and_tab_are_handled_in_viewer', async () => {
+  await openViewer();
+  fireEvent.keyDown(window, { key: '+' });
+  expect(usePopupStore.getState().zoomCmd).toMatchObject({ kind: 'in' });
+  fireEvent.keyDown(window, { key: '0' });
+  expect(usePopupStore.getState().zoomCmd).toMatchObject({ kind: 'fit' });
+  expect(fireEvent.keyDown(window, { key: 'Tab' })).toBe(false); // default prevented
+});
