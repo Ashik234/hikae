@@ -272,7 +272,42 @@
 - [ ] **Step 4: Run them and see them pass.** Run the full `cargo test`, clippy, `npm test` and tsc.
 - [ ] **Step 5: Commit.** `fix(settings): retry reads and tell the user when changes can't be saved`
 
-### Task 8: v0.1.1 — version bump, docs, release smoke
+### Task 8: Start-with-Windows entry kept in sync at startup (Rust)
+
+**Why (found 2026-12-04):** the owner's installed copy does not start at boot.
+- `settings.json` has `autostart: true` and `welcomeDone: true`, carried over from development.
+- `StartupApproved\Run\Hikae` is enabled (`02…`).
+- But `HKCU\...\Run` has no `Hikae` value.
+
+The Run value is written only by the welcome screen or by toggling the setting. The installed copy never showed the welcome screen, and the old development entry had been removed. Nothing reconciles the registry with the setting.
+
+**Files:**
+- Modify: `src-tauri/src/commands.rs` (next to `apply_autostart`) and `src-tauri/src/lib.rs` (call it in setup after the settings load).
+- Test: unit tests in `commands.rs`.
+
+**Interfaces:**
+- Produces:
+  - `pub(crate) fn autostart_fix(wanted: bool, registered: Option<bool>, release_build: bool) -> Option<bool>`. It returns `Some(target)` when the registry must change, otherwise `None`. `registered` is `None` when `is_enabled()` failed.
+  - `pub fn reconcile_autostart(app: &AppHandle)`: reads the setting and `app.autolaunch().is_enabled()`, then applies `autostart_fix` through the existing `apply_autostart`.
+  - In release builds, a wanted autostart that is already registered is re-enabled anyway, so a stale path (an older install location) is rewritten. Do this only when cheap and idempotent; the plugin's `enable()` overwrites the value.
+
+- [ ] **Step 1: Write the failing test.** `autostart_fix_cases`:
+  - `(true, Some(false), true) → Some(true)`
+  - `(false, Some(true), true) → Some(false)`
+  - `(true, Some(true), true) → Some(true)` (refresh the path)
+  - `(false, Some(false), true) → None`
+  - `(true, None, true) → None` (unknown state, leave it alone)
+  - `(true, Some(false), false) → None` (debug or dev builds never touch the registry)
+- [ ] **Step 2: Run it and see it fail.**
+- [ ] **Step 3: Implement.**
+  - `release_build` is `!cfg!(debug_assertions)`.
+  - Call `reconcile_autostart` once in setup, after settings are managed and only when `welcome_done` is true. Before that, the welcome screen decides.
+  - Never write the registry when `HIKAE_PROFILE_DIR` is set, so test profiles can't touch the owner's Run key.
+  - Log `autostart reconciled: on` or `off` at info level.
+- [ ] **Step 4: Run it and see it pass.** Run the full `cargo test` and clippy. Do NOT launch a release build against the real profile.
+- [ ] **Step 5: Commit.** `fix(autostart): keep the startup entry in sync with the setting`
+
+### Task 9: v0.1.1 — version bump, docs, release smoke
 
 **Files:**
 - Modify: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (version `0.1.1`), plus `Cargo.lock` via one build.
@@ -287,7 +322,8 @@
     - search-hit boxes line up with the words;
     - the backfill finishes on existing screenshots;
     - a 2-minute timed pause flips the tray icon back on time;
-    - the settings notice appears.
+    - the settings notice appears;
+    - after updating to v0.1.1, `HKCU\...\Run\Hikae` exists, points at `%LOCALAPPDATA%\Hikae\hikae.exe`, and Hikae starts after a reboot.
   - README: add the viewer keys to the keyboard section.
 - [ ] **Step 3: Smoke-test the release.**
   - Build with the R7 env: `npm run tauri build -- --no-bundle`.
