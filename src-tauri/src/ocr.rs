@@ -256,26 +256,43 @@ pub(crate) fn backfill_step(
     ocr: &dyn Fn(&[u8]) -> OcrRow,
     popup_visible: &dyn Fn() -> bool,
 ) -> BackfillStep {
+    backfill_step_with(store, ocr, popup_visible, &|id| store.payload(id))
+}
+
+/// `backfill_step` with the payload loader injectable. A per-item failure marks the item as
+/// attempted and moves on, so one broken image never blocks or starves the older ones.
+fn backfill_step_with(
+    store: &Store,
+    ocr: &dyn Fn(&[u8]) -> OcrRow,
+    popup_visible: &dyn Fn() -> bool,
+    load: &dyn Fn(i64) -> Result<Option<Payload>, crate::store::StoreError>,
+) -> BackfillStep {
     let id = match store.pending_word_backfill(BACKFILL_CAP, 1) {
         Ok(ids) => match ids.first() {
             Some(&id) => id,
             None => return BackfillStep::Done,
         },
         Err(e) => {
+            // A persistent database error won't clear by waiting; the next copy re-arms us.
             log::warn!("ocr backfill scan failed: {e}");
-            return BackfillStep::Waited;
+            return BackfillStep::Done;
         }
     };
     if popup_visible() {
         return BackfillStep::Waited;
     }
-    let r = match store.payload(id) {
-        Ok(Some(Payload::Image { png, .. })) => ocr(&png),
-        Ok(_) => return BackfillStep::Processed(id),
-        Err(e) => {
-            log::warn!("ocr backfill: loading image failed id={id}: {e}");
-            return BackfillStep::Waited;
+    let give_up = |why: &str| {
+        if let Err(e) = store.mark_words_attempted(id) {
+            log::warn!("ocr backfill: marking id={id} failed: {e}");
         }
+        log::warn!("ocr backfill skipped id={id}: {why}");
+        BackfillStep::Processed(id)
+    };
+    let r = match load(id) {
+        Ok(Some(Payload::Image { png, .. })) => ocr(&png),
+        Ok(Some(Payload::Text(_))) => return give_up("not an image"),
+        Ok(None) => return BackfillStep::Processed(id),
+        Err(e) => return give_up(&format!("loading image failed: {e}")),
     };
     if r.status == "unavailable" {
         return BackfillStep::Done;
@@ -285,10 +302,7 @@ pub(crate) fn backfill_step(
     match stored {
         Ok(()) => log::info!("ocr backfill id={id} status={status}"),
         Err(e) if e.is_constraint() => log::debug!("ocr backfill dropped id={id}: item gone"),
-        Err(e) => {
-            log::warn!("ocr backfill store failed id={id}: {e}");
-            return BackfillStep::Waited;
-        }
+        Err(e) => return give_up(&format!("storing failed: {e}")),
     }
     BackfillStep::Processed(id)
 }
@@ -416,5 +430,22 @@ mod tests {
         let ocr = |_: &[u8]| row("failed");
         assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed(id));
         assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn backfill_moves_past_an_item_whose_payload_cannot_load() {
+        let (_dir, s) = open();
+        let older = image_item(&s, 10, 1);
+        let broken = image_item(&s, 200, 2);
+        ok_no_words(&s, older);
+        ok_no_words(&s, broken);
+        let load = |id: i64| {
+            if id == broken { Err(crate::store::StoreError::Invalid("boom".into())) } else { s.payload(id) }
+        };
+        let ocr = |_: &[u8]| OcrRow { text: "new".into(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed(broken));
+        assert_eq!(s.pending_word_backfill(10, 10).unwrap(), vec![older]);
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed(older));
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Done);
     }
 }

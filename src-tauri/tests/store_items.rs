@@ -314,3 +314,17 @@ fn backfill_respects_cap() {
     }
     assert_eq!(s.pending_word_backfill(2, 10).unwrap(), vec![ids[4], ids[3]]);
 }
+
+#[test]
+fn backfill_cap_applies_before_eligibility() {
+    let t = temp_store();
+    let s = &t.store;
+    let old_eligible = image_at(s, 4, 10);
+    let newer_empty = image_at(s, 5, 20);
+    let newest_failed = image_at(s, 6, 30);
+    s.set_ocr(old_eligible, ocr_row("ok", None), 1).unwrap();
+    s.set_ocr(newer_empty, ocr_row("ok", Some(vec![])), 1).unwrap();
+    s.set_ocr(newest_failed, ocr_row("failed", None), 1).unwrap();
+    assert!(s.pending_word_backfill(2, 10).unwrap().is_empty());
+    assert_eq!(s.pending_word_backfill(3, 10).unwrap(), vec![old_eligible]);
+}
