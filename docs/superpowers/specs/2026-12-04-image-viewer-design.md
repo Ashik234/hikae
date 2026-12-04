@@ -141,6 +141,20 @@ Nothing new is needed from the backend for this except what §4 adds.
 - **Saving.** `update_settings` returns an error while `can_save` is false. Settings then shows a non-blocking notice: "Settings couldn't be saved. Your changes apply until Hikae restarts." The change still applies in memory.
 - **Naming.** `SettingsState`'s bare `.2` bool becomes a named field.
 
+### 7b. Movable popup that remembers its spot (added 2026-12-04, owner's choice A)
+
+- **Dragging.** The popup can be dragged by its top bar (the search-bar row). Text inputs inside it stay clickable.
+- **Remembering.** When a user drag ends, Hikae saves the popup's position. It saves the top-left corner plus the monitor's device name, in a new setting.
+- **New setting.** `popup_placement`: `"cursor"` or `"remembered"`.
+  - Default `"cursor"`, which is today's behaviour.
+  - The first drag switches it to `"remembered"`.
+  - Settings → General gets "Popup opens: Near the text cursor / Where I last moved it". Choosing "Near the text cursor" clears the saved spot.
+- **When it opens** (mode `"remembered"`):
+  - If the saved monitor is still connected, the popup opens at the saved spot, clamped so it stays fully inside that monitor's work area.
+  - Otherwise it falls back to placing near the text cursor.
+- **What doesn't save.** Only a user drag saves a position. Hikae's own moves never do: placement on summon, viewer mode, restore.
+- **Viewer mode.** It still centres on the popup's monitor (§1). Leaving it restores the popup to where it was.
+
 ### 8. Release v0.1.1
 
 - **Version.** Bump to 0.1.1 in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`. Commit and merge to main.

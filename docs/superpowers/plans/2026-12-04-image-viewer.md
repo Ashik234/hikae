@@ -307,7 +307,45 @@ The Run value is written only by the welcome screen or by toggling the setting. 
 - [ ] **Step 4: Run it and see it pass.** Run the full `cargo test` and clippy. Do NOT launch a release build against the real profile.
 - [ ] **Step 5: Commit.** `fix(autostart): keep the startup entry in sync with the setting`
 
-### Task 9: v0.1.1 — version bump, docs, release smoke
+### Task 9: Movable popup that remembers its spot (Rust + frontend)
+
+Spec §7b. This was added after the plan was approved, at the owner's request (choice A).
+
+**Files:**
+- Modify: `src-tauri/src/settings.rs`, which gains these fields:
+  - `popup_placement: PopupPlacement`, an enum with `Cursor` (the default) and `Remembered`, serialized as `"cursor"`/`"remembered"`;
+  - `popup_pos: Option<SavedPos>`.
+  Both use `#[serde(default)]`, so old settings files still load.
+- Modify: `src-tauri/src/popup.rs` (placement on show) and `src-tauri/src/commands.rs` (new command, registered in `lib.rs`).
+- Modify: `src/popup/SearchBar.tsx` (or whichever element is the top bar) to add the drag region and call the save command when a drag ends.
+- Modify: `src/settings/General.tsx` and `src/types.ts`.
+- Modify: `src-tauri/capabilities/*.json` to allow window dragging (`core:window:allow-start-dragging`).
+- Test: unit tests in `popup.rs` and `settings.rs`, and Vitest in `src/settings/Settings.test.tsx`.
+
+**Interfaces:**
+- Produces:
+  - `#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)] pub struct SavedPos { pub x: i32, pub y: i32, pub monitor: String }`: physical top-left plus the monitor device name (`MONITORINFOEXW.szDevice`).
+  - `pub(crate) fn remembered_origin(saved: &SavedPos, monitors: &[(String, Rect)], size: (i32, i32)) -> Option<(i32, i32)>`. `monitors` holds each monitor's name and work area. It returns `None` when the monitor is missing; otherwise the saved origin, clamped so the whole popup fits inside that work area.
+  - `#[tauri::command(async)] pub fn save_popup_position(app: AppHandle) -> Result<(), String>`. It reads the popup's current outer position and its monitor, stores `popup_pos`, sets `popup_placement = Remembered`, and persists through `SettingsState`. It does nothing while viewer mode is on.
+  - TS: `PopupPlacement = 'cursor' | 'remembered'`; `Settings.popupPlacement` and `Settings.popupPos`; `export const savePopupPosition = () => invoke<void>('save_popup_position');`.
+  - Settings copy (exact): the label is "Popup opens". The options are "Near the text cursor" and "Where I last moved it".
+
+- [ ] **Step 1: Write the failing tests.**
+  - `remembered_origin_inside_monitor_is_kept`: saved `(100,100,"\\.\DISPLAY1")`, monitor `DISPLAY1` with work area `Rect{0,0,1920,1040}`, size `(600,500)` → `Some((100,100))`.
+  - `remembered_origin_is_clamped_into_work_area`: saved `(1800,900)` → `Some((1320,540))`.
+  - `remembered_origin_missing_monitor_falls_back`: saved monitor `DISPLAY2` with only `DISPLAY1` connected → `None`.
+  - `settings_without_placement_fields_load_as_cursor`: old JSON without the fields deserializes to `Cursor` and `None`.
+  - Vitest `choosing_near_cursor_clears_saved_spot`: selecting "Near the text cursor" sends `update_settings` with `popupPlacement: 'cursor', popupPos: null`.
+- [ ] **Step 2: Run the tests and watch them fail.**
+- [ ] **Step 3: Implement.**
+  - `show()`: when the placement is `Remembered` and `remembered_origin` returns `Some`, place the popup there. Otherwise keep today's caret placement.
+  - The top bar gets `data-tauri-drag-region`. Inputs and buttons inside it must keep working.
+  - Call `savePopupPosition()` when a user drag ends. Use the end of `getCurrentWindow().startDragging()`, or a debounced `onMoved` that fires only after a drag started by the user. Hikae's own `set_position` calls must never save.
+  - Viewer-mode restore returns to the remembered rect, as Task 1 already does.
+- [ ] **Step 4: Run the tests and watch them pass.** Then run full `cargo test`, clippy, `npm test` and tsc.
+- [ ] **Step 5: Commit.** Message: `feat(popup): drag the popup and remember where it opens`
+
+### Task 10: v0.1.1 — version bump, docs, release smoke
 
 **Files:**
 - Modify: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` (version `0.1.1`), plus `Cargo.lock` via one build.
@@ -323,7 +361,8 @@ The Run value is written only by the welcome screen or by toggling the setting. 
     - the backfill finishes on existing screenshots;
     - a 2-minute timed pause flips the tray icon back on time;
     - the settings notice appears;
-    - after updating to v0.1.1, `HKCU\...\Run\Hikae` exists, points at `%LOCALAPPDATA%\Hikae\hikae.exe`, and Hikae starts after a reboot.
+    - after updating to v0.1.1, `HKCU\...\Run\Hikae` exists, points at `%LOCALAPPDATA%\Hikae\hikae.exe`, and Hikae starts after a reboot;
+    - dragging the popup by its top bar makes it reopen at that spot; "Near the text cursor" restores the old behaviour; unplugging the saved monitor falls back to the cursor.
   - README: add the viewer keys to the keyboard section.
 - [ ] **Step 3: Smoke-test the release.**
   - Build with the R7 env: `npm run tauri build -- --no-bundle`.
