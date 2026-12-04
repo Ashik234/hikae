@@ -193,6 +193,15 @@ fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
 /// Error text of `update_settings` when the change took effect but could not be saved.
 pub const NOT_SAVED: &str = "not-saved";
 
+/// The saved popup spot is set by dragging, never by a stale window copy; choosing "near
+/// the text cursor" clears it.
+fn keep_popup_pos(old: &Settings, new: &mut Settings) {
+    new.popup_pos = match new.popup_placement {
+        settings::PopupPlacement::Cursor => None,
+        settings::PopupPlacement::Remembered => old.popup_pos.clone(),
+    };
+}
+
 fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settings, String> {
     let state = app.state::<SettingsState>();
     let old = state.settings.read().map_err(|e| e.to_string())?.clone();
@@ -200,12 +209,7 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     new.welcome_done = old.welcome_done;
     new.last_update_check = old.last_update_check;
     new.last_vacuum = old.last_vacuum;
-    // The saved spot is set by dragging (`save_popup_position`), never by a stale window
-    // copy; choosing "near the text cursor" clears it.
-    new.popup_pos = match new.popup_placement {
-        settings::PopupPlacement::Cursor => None,
-        settings::PopupPlacement::Remembered => old.popup_pos.clone(),
-    };
+    keep_popup_pos(&old, &mut new);
     // Rejects before any side effect, so nothing changes on error.
     let new = settings::sanitize(&old, new)?;
     let fx = settings_effects(&old, &new);
@@ -362,10 +366,11 @@ pub fn viewer_mode(app: AppHandle, on: bool) -> Result<(), String> {
     popup::set_viewer_mode(&app, on)
 }
 
-/// Remembers where the user dragged the popup (called by the popup when a drag ends).
-#[tauri::command(async)]
-pub fn save_popup_position(app: AppHandle) -> Result<(), String> {
-    popup::save_position(&app)
+/// The popup saw a press on its top bar; the backend watches for the drag and saves where
+/// it ends.
+#[tauri::command]
+pub fn popup_drag_begin(app: AppHandle) {
+    popup::drag_begin(&app);
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -423,10 +428,23 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SettingsEffects, UiInfo, autostart_fix, img_response, settings_effects};
+    use super::{SettingsEffects, UiInfo, autostart_fix, img_response, keep_popup_pos, settings_effects};
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
+
+    #[test]
+    fn popup_pos_rule_follows_placement() {
+        use crate::settings::{PopupPlacement, SavedPos};
+        let pos = |x| Some(SavedPos { x, y: 0, monitor: "M".into() });
+        let old = Settings { popup_placement: PopupPlacement::Remembered, popup_pos: pos(1), ..Settings::default() };
+        let mut cursor = Settings { popup_placement: PopupPlacement::Cursor, popup_pos: pos(2), ..old.clone() };
+        keep_popup_pos(&old, &mut cursor);
+        assert_eq!(cursor.popup_pos, None);
+        let mut remembered = Settings { popup_pos: pos(2), ..old.clone() };
+        keep_popup_pos(&old, &mut remembered);
+        assert_eq!(remembered.popup_pos, pos(1), "the incoming value is ignored");
+    }
 
     #[test]
     fn autostart_fix_cases() {

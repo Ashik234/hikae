@@ -2,7 +2,7 @@
 //! cursor, show/hide, and the Mica/Acrylic backdrop.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
@@ -21,6 +21,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
 };
@@ -112,6 +113,147 @@ pub(crate) fn remembered_origin(
     Some((x, y))
 }
 
+/// How long the popup must stay still, with the mouse button up, before a drag counts as
+/// finished.
+const DRAG_SETTLE: Duration = Duration::from_millis(350);
+
+/// Where a user drag of the popup's top bar stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragState {
+    Idle,
+    /// The frontend saw a press on the drag region; no move yet.
+    Armed,
+    /// The window has moved since the press.
+    Dragging,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragEvent {
+    /// Mouse pressed on the drag region.
+    Begin,
+    /// The window moved.
+    Moved,
+    /// The settle delay ran out.
+    Settle,
+    /// Blur or hide.
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragAction {
+    None,
+    /// (Re)start the settle delay.
+    StartSettle,
+    Save,
+}
+
+/// The drag-end decision. Only moves that follow a press count (and the first one must
+/// come with the left button down, else it was a programmatic move after a click); the
+/// position is saved once the window has been still with the button released.
+pub(crate) fn drag_event(state: DragState, event: DragEvent, button_down: bool) -> (DragState, DragAction) {
+    use {DragAction as A, DragEvent as E, DragState as S};
+    match (state, event) {
+        (_, E::Begin) => (S::Armed, A::None),
+        (_, E::Cancel) => (S::Idle, A::None),
+        (S::Idle, _) => (S::Idle, A::None),
+        (S::Armed, E::Moved) if !button_down => (S::Idle, A::None),
+        (S::Armed | S::Dragging, E::Moved) => (S::Dragging, A::StartSettle),
+        (S::Dragging, E::Settle) if button_down => (S::Dragging, A::StartSettle),
+        (S::Dragging, E::Settle) => (S::Idle, A::Save),
+        (S::Armed, E::Settle) => (S::Armed, A::None),
+    }
+}
+
+#[derive(Debug)]
+struct Drag {
+    state: DragState,
+    last_move: Instant,
+    /// Bumped whenever the drag is armed or cancelled, retiring any settle thread.
+    generation: u64,
+    settling: bool,
+}
+
+/// Drag tracking for the popup (see [`drag_event`]).
+pub struct DragTracker(Mutex<Drag>);
+
+impl DragTracker {
+    fn new() -> Self {
+        Self(Mutex::new(Drag { state: DragState::Idle, last_move: Instant::now(), generation: 0, settling: false }))
+    }
+}
+
+fn left_button_down() -> bool {
+    // SAFETY: plain Win32 query.
+    unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16 & 0x8000 != 0 }
+}
+
+/// Feeds `event` to the tracker and starts the settle thread when asked to.
+fn drag_input(app: &AppHandle, event: DragEvent) {
+    let Some(tracker) = app.try_state::<DragTracker>() else {
+        return;
+    };
+    let mut d = tracker.0.lock().unwrap_or_else(|e| e.into_inner());
+    if matches!(event, DragEvent::Begin | DragEvent::Cancel) {
+        d.generation += 1;
+        d.settling = false;
+    }
+    let (state, action) = drag_event(d.state, event, left_button_down());
+    d.state = state;
+    if action == DragAction::StartSettle {
+        d.last_move = Instant::now();
+        if !d.settling {
+            d.settling = true;
+            let generation = d.generation;
+            let app = app.clone();
+            std::thread::spawn(move || settle_drag(&app, generation));
+        }
+    }
+}
+
+/// Waits for the popup to stop moving, then saves its position once the button is up.
+/// One thread per drag; it exits as soon as the drag is cancelled or re-armed.
+fn settle_drag(app: &AppHandle, generation: u64) {
+    loop {
+        let wait = {
+            let tracker = app.state::<DragTracker>();
+            let mut d = tracker.0.lock().unwrap_or_else(|e| e.into_inner());
+            if d.generation != generation {
+                return;
+            }
+            let quiet = d.last_move.elapsed();
+            if quiet >= DRAG_SETTLE {
+                let (state, action) = drag_event(d.state, DragEvent::Settle, left_button_down());
+                d.state = state;
+                match action {
+                    DragAction::StartSettle => d.last_move = Instant::now(),
+                    DragAction::Save => {
+                        d.generation += 1;
+                        d.settling = false;
+                        drop(d);
+                        if let Err(e) = save_position(app) {
+                            log::warn!("saving the popup position failed: {e}");
+                        }
+                        return;
+                    }
+                    DragAction::None => {
+                        d.settling = false;
+                        return;
+                    }
+                }
+                DRAG_SETTLE
+            } else {
+                DRAG_SETTLE - quiet
+            }
+        };
+        std::thread::sleep(wait);
+    }
+}
+
+/// The popup saw a press on its drag region: start watching for a user drag.
+pub fn drag_begin(app: &AppHandle) {
+    drag_input(app, DragEvent::Begin);
+}
+
 /// What the UI needs to know about the popup's environment (read by `ui_info`).
 pub struct UiStatus {
     pub hotkey: Mutex<HotkeyStatus>,
@@ -122,13 +264,19 @@ pub struct UiStatus {
 pub fn init(app: &AppHandle) {
     app.manage(PasteTarget(Mutex::new(None)));
     app.manage(ViewerState(Mutex::new(None)));
+    app.manage(DragTracker::new());
     let backdrop = match app.get_webview_window(LABEL) {
         Some(win) => {
             let handle = app.clone();
             let own = win.hwnd().ok().map(|h| h.0 as isize);
             win.on_window_event(move |e| {
-                if let WindowEvent::Focused(false) = e {
-                    on_blur(&handle, own);
+                match e {
+                    WindowEvent::Focused(false) => {
+                        drag_input(&handle, DragEvent::Cancel);
+                        on_blur(&handle, own);
+                    }
+                    WindowEvent::Moved(_) => drag_input(&handle, DragEvent::Moved),
+                    _ => {}
                 }
             });
             // The popup starts hidden.
@@ -257,6 +405,7 @@ pub fn show(app: &AppHandle) {
 
 /// Hides the popup, first leaving viewer mode so the next summon opens at normal size.
 pub fn hide(app: &AppHandle) {
+    drag_input(app, DragEvent::Cancel);
     if let Some(win) = app.get_webview_window(LABEL) {
         if let Some(normal) = app.try_state::<ViewerState>().and_then(|s| take_restore(&s))
             && let Err(e) = restore(&win, normal)
@@ -665,6 +814,46 @@ mod tests {
         let monitors = all_monitors();
         assert!(!monitors.is_empty());
         assert!(monitors.iter().all(|(n, r, s)| n.starts_with(r"\\.\") && r.right > r.left && *s > 0.0));
+    }
+
+    use DragAction as A;
+    use DragEvent as E;
+    use DragState as S;
+
+    #[test]
+    fn drag_first_move_with_button_down_starts_settling() {
+        assert_eq!(drag_event(S::Armed, E::Moved, true), (S::Dragging, A::StartSettle));
+        assert_eq!(drag_event(S::Dragging, E::Moved, true), (S::Dragging, A::StartSettle));
+        assert_eq!(drag_event(S::Dragging, E::Moved, false), (S::Dragging, A::StartSettle));
+    }
+
+    #[test]
+    fn drag_first_move_without_button_disarms() {
+        assert_eq!(drag_event(S::Armed, E::Moved, false), (S::Idle, A::None));
+    }
+
+    #[test]
+    fn drag_moves_without_a_press_are_ignored() {
+        for button in [false, true] {
+            assert_eq!(drag_event(S::Idle, E::Moved, button), (S::Idle, A::None));
+            assert_eq!(drag_event(S::Idle, E::Settle, button), (S::Idle, A::None));
+        }
+    }
+
+    #[test]
+    fn drag_settle_waits_for_the_button_then_saves() {
+        assert_eq!(drag_event(S::Dragging, E::Settle, true), (S::Dragging, A::StartSettle));
+        assert_eq!(drag_event(S::Dragging, E::Settle, false), (S::Idle, A::Save));
+        // A click that never moved the window saves nothing.
+        assert_eq!(drag_event(S::Armed, E::Settle, false), (S::Armed, A::None));
+    }
+
+    #[test]
+    fn drag_blur_hide_and_new_press() {
+        for s in [S::Idle, S::Armed, S::Dragging] {
+            assert_eq!(drag_event(s, E::Cancel, true), (S::Idle, A::None));
+            assert_eq!(drag_event(s, E::Begin, false), (S::Armed, A::None));
+        }
     }
 
     #[test]

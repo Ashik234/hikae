@@ -32,8 +32,8 @@ export const deleteItem = (id: number) => invoke<void>('delete_item', { id });
 export const pasteItem = (id: number, plain: boolean) =>
   invoke<PasteOutcome>('paste_item', { id, plain });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
-/** Remembers the popup's current position (call when the user finishes dragging it). */
-export const savePopupPosition = () => invoke<void>('save_popup_position');
+/** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */
+export const popupDragBegin = () => invoke<void>('popup_drag_begin');
 export const hidePopup = () => invoke<void>('hide_popup');
 /** Grows the popup to 80% of its monitor for the image viewer (on) or restores it (off). */
 export const viewerMode = (on: boolean) => invoke<void>('viewer_mode', { on });
