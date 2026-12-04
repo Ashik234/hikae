@@ -145,8 +145,9 @@ fn spawn_vacuum_thread(app: AppHandle, store: Arc<Store>) {
 
 /// Moves the whole profile into one directory, for testing and measurements without
 /// touching the real one: settings.json, hikae.db and db.key, plus the log file and the
-/// WebView2 data folder. Read once, at start-up. Not redirected: the global hotkey, the
-/// single-instance lock and the autostart entry (`HKCU\...\Run\Hikae`).
+/// WebView2 data folder. Read once, at start-up. Not redirected: the global hotkey and the
+/// single-instance lock. The autostart entry (`HKCU\...\Run\Hikae`) is never written
+/// under an override (see `commands::registry_writes_allowed`).
 pub const PROFILE_DIR_ENV: &str = "HIKAE_PROFILE_DIR";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -254,6 +255,10 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     });
     app.manage(RecoveredFlag(recovered));
     app.manage(SettingsState { settings: RwLock::new(loaded), path: settings_path, can_save });
+    app.manage(commands::RegistryWrites(commands::registry_writes_allowed(
+        profile_dir.is_some(),
+        cfg!(debug_assertions),
+    )));
     app.manage(PauseState::default());
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
@@ -283,10 +288,10 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     if let Err(e) = tray::build_tray(app.handle()) {
         log::error!("creating the tray icon failed: {e}");
     }
-    // Before the welcome screen is done it decides the entry; test profiles never touch the
-    // registry (it is shared with the real install).
+    // Before the welcome screen is done it decides the entry. Test profiles and debug
+    // builds never write the registry (`apply_autostart` checks `RegistryWrites`).
     let welcome_done = app.state::<SettingsState>().settings.read().unwrap().welcome_done;
-    if welcome_done && profile_dir.is_none() {
+    if welcome_done {
         commands::reconcile_autostart(app.handle());
     }
     show_startup_windows(app.handle(), recovered);

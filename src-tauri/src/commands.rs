@@ -151,20 +151,46 @@ pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
     }
 }
 
-fn apply_autostart(app: &AppHandle, on: bool) -> Result<(), String> {
-    let launcher = app.autolaunch();
-    let result = if on { launcher.enable() } else { launcher.disable() };
-    result.map_err(|e| format!("Couldn't change the start-up setting: {e}"))
+/// Whether this process may write the start-up entry (`HKCU\...\Run\Hikae`). A test
+/// profile (`HIKAE_PROFILE_DIR`) shares the registry with the real install, and a debug
+/// build's exe path would replace the installed one, so neither ever writes it.
+pub fn registry_writes_allowed(profile_override: bool, debug: bool) -> bool {
+    !profile_override && !debug
+}
+
+/// [`registry_writes_allowed`] for this process, decided once at start-up (managed state).
+pub struct RegistryWrites(pub bool);
+
+/// Calls `write` only when registry writes are allowed. `Ok(false)` = skipped.
+fn write_autostart_if_allowed(
+    allowed: bool,
+    on: bool,
+    write: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<bool, String> {
+    if !allowed {
+        log::info!("autostart change not applied (test profile or debug build)");
+        return Ok(false);
+    }
+    write(on).map_err(|e| format!("Couldn't change the start-up setting: {e}"))?;
+    Ok(true)
+}
+
+/// Enables or disables the start-up entry; every caller goes through here, so test
+/// profiles and debug builds never write it (the `autostart` setting is still kept).
+/// `Ok(false)` when the write was skipped.
+fn apply_autostart(app: &AppHandle, on: bool) -> Result<bool, String> {
+    let allowed = app.try_state::<RegistryWrites>().is_some_and(|w| w.0);
+    write_autostart_if_allowed(allowed, on, |on| {
+        let launcher = app.autolaunch();
+        let result = if on { launcher.enable() } else { launcher.disable() };
+        result.map_err(|e| e.to_string())
+    })
 }
 
 /// What the start-up registry entry must become, or `None` to leave it alone.
 /// `registered` is `None` when the current state could not be read. A wanted entry that
 /// already exists is rewritten so a stale path (an older install location) is refreshed.
-/// Debug builds never touch the registry: their exe path would replace the real one.
-pub(crate) fn autostart_fix(wanted: bool, registered: Option<bool>, release_build: bool) -> Option<bool> {
-    if !release_build {
-        return None;
-    }
+pub(crate) fn autostart_fix(wanted: bool, registered: Option<bool>) -> Option<bool> {
     match (wanted, registered?) {
         (true, _) => Some(true),
         (false, true) => Some(false),
@@ -172,16 +198,17 @@ pub(crate) fn autostart_fix(wanted: bool, registered: Option<bool>, release_buil
     }
 }
 
-/// Brings the Run entry in line with the `autostart` setting. Callers must skip this for
-/// test profiles (`HIKAE_PROFILE_DIR`) and before the welcome screen is done.
+/// Brings the Run entry in line with the `autostart` setting. Callers must skip this
+/// before the welcome screen is done (it decides the entry then).
 pub fn reconcile_autostart(app: &AppHandle) {
     let wanted = app.state::<SettingsState>().settings.read().unwrap().autostart;
     let registered = app.autolaunch().is_enabled().ok();
-    let Some(target) = autostart_fix(wanted, registered, !cfg!(debug_assertions)) else {
+    let Some(target) = autostart_fix(wanted, registered) else {
         return;
     };
     match apply_autostart(app, target) {
-        Ok(()) => log::info!("autostart reconciled: {}", if target { "on" } else { "off" }),
+        Ok(true) => log::info!("autostart reconciled: {}", if target { "on" } else { "off" }),
+        Ok(false) => {}
         Err(e) => log::warn!("{e}"),
     }
 }
@@ -286,7 +313,8 @@ pub fn acknowledge(app: &AppHandle, fetch_link_meta: bool, autostart: bool) {
         }
         g.clone()
     };
-    // Always applied: on a first run the Run entry does not exist yet.
+    // Always applied (where registry writes are allowed): on a first run the Run entry
+    // does not exist yet.
     if let Err(e) = apply_autostart(app, autostart) {
         log::warn!("{e}");
     }
@@ -428,7 +456,10 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SettingsEffects, UiInfo, autostart_fix, img_response, keep_popup_pos, settings_effects};
+    use super::{
+        SettingsEffects, UiInfo, autostart_fix, img_response, keep_popup_pos, registry_writes_allowed,
+        settings_effects, write_autostart_if_allowed,
+    };
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
@@ -447,13 +478,43 @@ mod tests {
     }
 
     #[test]
+    fn registry_writes_only_from_a_release_build_on_the_real_profile() {
+        assert!(registry_writes_allowed(false, false));
+        assert!(!registry_writes_allowed(true, false), "test profile");
+        assert!(!registry_writes_allowed(false, true), "debug build");
+        assert!(!registry_writes_allowed(true, true));
+    }
+
+    #[test]
+    fn autostart_never_writes_the_registry_from_a_test_profile_or_debug_build() {
+        use std::cell::Cell;
+        for (profile_override, debug) in [(true, false), (false, true), (true, true)] {
+            for on in [true, false] {
+                let writes = Cell::new(0);
+                let allowed = registry_writes_allowed(profile_override, debug);
+                let result = write_autostart_if_allowed(allowed, on, |_| {
+                    writes.set(writes.get() + 1);
+                    Ok(())
+                });
+                assert_eq!(result, Ok(false), "override={profile_override} debug={debug} on={on}");
+                assert_eq!(writes.get(), 0, "override={profile_override} debug={debug} on={on}");
+            }
+        }
+        let written = Cell::new(None);
+        let allowed = registry_writes_allowed(false, false);
+        assert_eq!(write_autostart_if_allowed(allowed, true, |on| { written.set(Some(on)); Ok(()) }), Ok(true));
+        assert_eq!(written.get(), Some(true));
+        let err = write_autostart_if_allowed(true, false, |_| Err("denied".into())).unwrap_err();
+        assert!(err.contains("denied"), "{err}");
+    }
+
+    #[test]
     fn autostart_fix_cases() {
-        assert_eq!(autostart_fix(true, Some(false), true), Some(true));
-        assert_eq!(autostart_fix(false, Some(true), true), Some(false));
-        assert_eq!(autostart_fix(true, Some(true), true), Some(true));
-        assert_eq!(autostart_fix(false, Some(false), true), None);
-        assert_eq!(autostart_fix(true, None, true), None);
-        assert_eq!(autostart_fix(true, Some(false), false), None);
+        assert_eq!(autostart_fix(true, Some(false)), Some(true));
+        assert_eq!(autostart_fix(false, Some(true)), Some(false));
+        assert_eq!(autostart_fix(true, Some(true)), Some(true));
+        assert_eq!(autostart_fix(false, Some(false)), None);
+        assert_eq!(autostart_fix(true, None), None);
     }
 
     fn png() -> Vec<u8> {
