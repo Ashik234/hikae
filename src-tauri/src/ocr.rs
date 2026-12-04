@@ -148,8 +148,10 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
                         continue;
                     }
                     BackfillStep::Waited => BACKFILL_WAIT_MS,
-                    BackfillStep::Processed(id) => {
-                        emit(id);
+                    BackfillStep::Processed { id, text_changed } => {
+                        if text_changed {
+                            emit(id);
+                        }
                         BACKFILL_GAP_MS
                     }
                 }
@@ -246,8 +248,9 @@ pub(crate) enum BackfillStep {
     Done,
     /// The popup is open; try again later.
     Waited,
-    /// One image was re-scanned.
-    Processed(i64),
+    /// One image was re-scanned (or skipped as broken). `text_changed`: its OCR text
+    /// differs from before, so the list needs a refresh; new boxes alone don't.
+    Processed { id: i64, text_changed: bool },
 }
 
 /// Re-OCRs the next recent screenshot that has no word boxes yet.
@@ -286,25 +289,32 @@ fn backfill_step_with(
             log::warn!("ocr backfill: marking id={id} failed: {e}");
         }
         log::warn!("ocr backfill skipped id={id}: {why}");
-        BackfillStep::Processed(id)
+        BackfillStep::Processed { id, text_changed: false }
     };
     let r = match load(id) {
         Ok(Some(Payload::Image { png, .. })) => ocr(&png),
         Ok(Some(Payload::Text(_))) => return give_up("not an image"),
-        Ok(None) => return BackfillStep::Processed(id),
+        // Deleted meanwhile; the deletion refreshed the list itself.
+        Ok(None) => return BackfillStep::Processed { id, text_changed: false },
         Err(e) => return give_up(&format!("loading image failed: {e}")),
     };
     if r.status == "unavailable" {
         return BackfillStep::Done;
     }
     let status = r.status.clone();
+    // Only new text needs a list refresh (search hits, previews); new boxes alone don't.
+    // An unreadable old text counts as changed, so the list is never left stale.
+    let text_changed = r.words.is_some() && store.ocr_text(id).map_or(true, |old| old.as_deref() != Some(&r.text));
     let stored = if r.words.is_some() { store.set_ocr(id, r, crate::now_ms()) } else { store.mark_words_attempted(id) };
     match stored {
         Ok(()) => log::info!("ocr backfill id={id} status={status}"),
-        Err(e) if e.is_constraint() => log::debug!("ocr backfill dropped id={id}: item gone"),
+        Err(e) if e.is_constraint() => {
+            log::debug!("ocr backfill dropped id={id}: item gone");
+            return BackfillStep::Processed { id, text_changed: false };
+        }
         Err(e) => return give_up(&format!("storing failed: {e}")),
     }
-    BackfillStep::Processed(id)
+    BackfillStep::Processed { id, text_changed }
 }
 
 #[cfg(test)]
@@ -416,7 +426,7 @@ mod tests {
         let id = image_item(&s, 10, 1);
         ok_no_words(&s, id);
         let ocr = |_: &[u8]| OcrRow { text: String::new(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
-        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed(id));
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id, text_changed: true });
         assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![]));
         assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
         assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Done);
@@ -428,8 +438,40 @@ mod tests {
         let id = image_item(&s, 10, 1);
         ok_no_words(&s, id);
         let ocr = |_: &[u8]| row("failed");
-        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed(id));
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id, text_changed: false });
         assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn backfill_refreshes_the_list_only_when_the_text_changed() {
+        let (_dir, s) = open();
+        let same = image_item(&s, 10, 1);
+        let changed = image_item(&s, 200, 2);
+        ok_no_words(&s, same);
+        ok_no_words(&s, changed);
+        let word = OcrWordBox { t: "old".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0 };
+        // Newest first: `changed` gets new text, then `same` only gains boxes.
+        let texts = RefCell::new(vec!["old", "new"]);
+        let ocr = |_: &[u8]| OcrRow {
+            text: texts.borrow_mut().pop().unwrap().into(),
+            lang: "en".into(),
+            status: "ok".into(),
+            words: Some(vec![word.clone()]),
+        };
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id: changed, text_changed: true });
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id: same, text_changed: false });
+        assert_eq!(s.item_detail(same).unwrap().unwrap().ocr_words, Some(vec![word.clone()]));
+        assert_eq!(s.item_detail(changed).unwrap().unwrap().ocr_text.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn backfill_does_not_refresh_for_an_item_deleted_meanwhile() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        ok_no_words(&s, id);
+        let ocr = |_: &[u8]| -> OcrRow { panic!("nothing to recognize") };
+        let load = |_: i64| Ok(None);
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed { id, text_changed: false });
     }
 
     #[test]
@@ -443,9 +485,9 @@ mod tests {
             if id == broken { Err(crate::store::StoreError::Invalid("boom".into())) } else { s.payload(id) }
         };
         let ocr = |_: &[u8]| OcrRow { text: "new".into(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
-        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed(broken));
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed { id: broken, text_changed: false });
         assert_eq!(s.pending_word_backfill(10, 10).unwrap(), vec![older]);
-        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed(older));
+        assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed { id: older, text_changed: true });
         assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Done);
     }
 }

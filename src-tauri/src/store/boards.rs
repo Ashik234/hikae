@@ -189,6 +189,14 @@ impl Store {
         Ok(())
     }
 
+    /// The stored OCR text of `id`, `None` when it has no `ocr` row (or no text).
+    pub fn ocr_text(&self, id: i64) -> Result<Option<String>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let text: Option<Option<String>> =
+            conn.query_row("SELECT text FROM ocr WHERE item_id = ?1", [id], |r| r.get(0)).optional()?;
+        Ok(text.flatten())
+    }
+
     /// Image items that have no `ocr` row yet, newest first.
     pub fn pending_ocr(&self, limit: u32) -> Result<Vec<i64>, StoreError> {
         let conn = self.conn.lock().unwrap();
