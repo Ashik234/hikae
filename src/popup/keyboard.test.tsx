@@ -259,6 +259,92 @@ test.each(['Enter', ' ', 'Escape', 'ArrowDown'])('ignores %j during IME composit
   expect(usePopupStore.getState().selected).toBe(0);
 });
 
+describe('space while a search is typed (R7)', () => {
+  const word = (t: string) => ({ t, x: 10, y: 10, w: 50, h: 20 });
+  const image = (id: number) => makeItem(id, { kind: 'image', preview: '', imageSize: [200, 100] });
+
+  beforeEach(() => {
+    items = [image(1), image(2), makeItem(3)];
+    details[2] = {
+      summary: items[1],
+      text: null,
+      ocrText: 'Invoice total',
+      ocrStatus: 'ok',
+      ocrWords: [word('Invoice'), word('total')],
+    };
+  });
+
+  const typeQuery = async (q: string) => {
+    await renderPopup();
+    await userEvent.type(screen.getByLabelText('Search'), q);
+    await act(() => usePopupStore.getState().settle());
+  };
+
+  test('space_after_arrow_opens_viewer_with_query', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard('{ArrowDown} ');
+    const s = usePopupStore.getState();
+    expect(s.viewerOpen).toBe(true);
+    expect(s.viewerItemId).toBe(2);
+    expect(s.query).toBe('inv');
+    await screen.findByRole('dialog', { name: 'Image viewer' });
+    // The ZoomLayer gets the query: a box for "Invoice", none for "total".
+    await vi.waitFor(() => expect(document.querySelectorAll('.viewer-hit')).toHaveLength(1));
+  });
+
+  test('space_after_typing_inserts_space', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard(' ');
+    expect(screen.getByLabelText('Search')).toHaveValue('inv ');
+    expect(usePopupStore.getState().query).toBe('inv ');
+    expect(usePopupStore.getState().viewerOpen).toBe(false);
+  });
+
+  test('typing_after_arrow_clears_navigation', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard('{ArrowDown}o ');
+    expect(screen.getByLabelText('Search')).toHaveValue('invo ');
+    expect(usePopupStore.getState().viewerOpen).toBe(false);
+  });
+
+  test('backspace_after_arrow_clears_navigation', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard('{ArrowDown}{Backspace} ');
+    expect(screen.getByLabelText('Search')).toHaveValue('in ');
+    expect(usePopupStore.getState().viewerOpen).toBe(false);
+  });
+
+  test('space_after_arrow_toggles_preview_for_other_kinds', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown} ');
+    expect(usePopupStore.getState().previewOpen).toBe(true);
+    expect(usePopupStore.getState().viewerOpen).toBe(false);
+    await userEvent.keyboard(' ');
+    expect(usePopupStore.getState().previewOpen).toBe(false);
+    expect(usePopupStore.getState().query).toBe('inv');
+  });
+
+  test('footer_hint_names_the_arrow_while_searching', async () => {
+    await renderPopup();
+    const footer = screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' });
+    expect(footer.textContent).toContain('Space preview');
+    expect(footer.textContent).not.toContain('↓Space');
+    await userEvent.type(screen.getByLabelText('Search'), 'inv');
+    expect(screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' }).textContent).toContain('↓Space preview');
+  });
+
+  test('space_after_closing_the_viewer_reopens_it', async () => {
+    await typeQuery('inv');
+    await userEvent.keyboard('{ArrowDown} ');
+    expect(usePopupStore.getState().viewerOpen).toBe(true);
+    await userEvent.keyboard(' ');
+    expect(usePopupStore.getState().viewerOpen).toBe(false);
+    await userEvent.keyboard(' ');
+    expect(usePopupStore.getState().viewerOpen).toBe(true);
+    expect(usePopupStore.getState().query).toBe('inv');
+  });
+});
+
 test('numberHints with scrollTop > 0 skips scrolled-off rows', () => {
   const row = (index: number): VirtualItem =>
     ({ index, start: 4 + index * 52, size: 52, end: 4 + (index + 1) * 52, key: index, lane: 0 }) as VirtualItem;

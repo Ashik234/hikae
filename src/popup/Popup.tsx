@@ -14,7 +14,7 @@ import ImageViewer from './viewer/ImageViewer';
 import '../styles/popup.css';
 import '../styles/viewer.css';
 
-function Footer() {
+function Footer({ searching }: { searching: boolean }) {
   return (
     <footer className="footer" aria-label="Keyboard shortcuts">
       <span>
@@ -24,7 +24,9 @@ function Footer() {
         <kbd>⇧</kbd>
         <kbd>↵</kbd> plain
       </span>
-      <span>
+      {/* While searching, Space types unless the selection was moved with the arrows first. */}
+      <span title={searching ? 'Move with ↑/↓, then press Space' : undefined}>
+        {searching && <kbd>↓</kbd>}
         <kbd>Space</kbd> preview
       </span>
       <span>
@@ -83,7 +85,7 @@ export default function Popup() {
             </div>
           )}
           <ItemList />
-          <Footer />
+          <Footer searching={searching} />
           <Preview />
           <BoardPicker />
           <ContextMenu />

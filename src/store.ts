@@ -29,6 +29,11 @@ export interface PopupState {
   frequent: ItemSummary[];
   boards: Board[];
   selected: number;
+  /**
+   * The selection was moved with ↑/↓ since the query was last edited. While a query is typed,
+   * Space then opens the viewer (or toggles the preview) instead of typing a space.
+   */
+  navigated: boolean;
   zone: Zone;
   previewOpen: boolean;
   /** The large image viewer replaces the list while open. */
@@ -76,6 +81,7 @@ const initial = {
   filter: 'all' as Filter,
   boardId: null as number | null,
   selected: 0,
+  navigated: false,
   zone: 'list' as Zone,
   previewOpen: false,
   viewerOpen: false,
@@ -97,7 +103,7 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   pending: false,
 
   setQuery(q) {
-    set({ query: q, selected: 0, pending: true });
+    set((s) => ({ query: q, selected: 0, pending: true, navigated: s.navigated && q === s.query }));
     clearTimeout(queryTimer);
     queryTimer = setTimeout(() => {
       queryTimer = undefined;

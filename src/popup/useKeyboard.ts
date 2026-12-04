@@ -137,6 +137,16 @@ function handleViewerKey(e: KeyboardEvent) {
   }
 }
 
+/** Keys that change the search text: printable characters, Backspace, Delete and paste. */
+function editsQuery(e: KeyboardEvent): boolean {
+  if (e.key === 'Backspace' || e.key === 'Delete') return true;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && !e.altKey && e.key.toLowerCase() === 'v') return true; // paste
+  if (e.shiftKey && e.key === 'Insert') return true; // paste
+  // Space is excluded: with the flag set it acts on the row; without it, it just types.
+  return e.key.length === 1 && e.key !== ' ' && !ctrl && !e.altKey;
+}
+
 export function handleKeyDown(e: KeyboardEvent) {
   // IME composition owns Enter/Space/arrows/Esc; leave them alone.
   if (e.isComposing || e.keyCode === 229) return;
@@ -168,9 +178,12 @@ export function handleKeyDown(e: KeyboardEvent) {
     }
     return f.items[f.selected]?.id;
   };
+  const inInput = e.target instanceof HTMLInputElement;
   // Typing a query in the search box: Space and Delete belong to the text field.
-  const typing = e.target instanceof HTMLInputElement && s.query !== '';
+  const typing = inInput && s.query !== '';
   const plainCtrl = e.ctrlKey && !e.altKey && !e.shiftKey;
+  // Editing the query ends "navigated since the last keystroke" (setQuery clears it too).
+  if (inInput && s.navigated && editsQuery(e)) usePopupStore.setState({ navigated: false });
 
   if (plainCtrl && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
@@ -198,7 +211,10 @@ export function handleKeyDown(e: KeyboardEvent) {
     case 'ArrowDown':
     case 'ArrowUp':
       e.preventDefault();
-      if (zone === 'list') s.move(e.key === 'ArrowDown' ? 1 : -1);
+      if (zone === 'list') {
+        s.move(e.key === 'ArrowDown' ? 1 : -1);
+        usePopupStore.setState({ navigated: true });
+      }
       break;
     case 'ArrowLeft':
     case 'ArrowRight': {
@@ -222,7 +238,9 @@ export function handleKeyDown(e: KeyboardEvent) {
       } else void pasteResolved(freshTarget, e.shiftKey);
       break;
     case ' ':
-      if (typing) break;
+      // While a query is typed, Space types into it unless the selection was just moved
+      // with ↑/↓; then it acts on the selected row as with an empty query.
+      if (typing && !s.navigated) break;
       e.preventDefault();
       // Images open the large viewer; other kinds keep the in-popup preview.
       if (s.previewOpen) usePopupStore.setState({ previewOpen: false });
