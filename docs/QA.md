@@ -365,3 +365,24 @@ Update toggle and the Settings gear. Tick them after installing v0.1.2.
 - [ ] **Gear and Ctrl+,**: the gear at the right end of the popup's top bar and Ctrl+, (in the
       list and in the viewer) open Settings and hide the popup. The footer shows
       "Ctrl , settings".
+
+## v0.1.3 owner checks
+
+Select and copy text in screenshots, plus the small fixes. Tick them after installing v0.1.3.
+
+- [ ] **Select words**: in the viewer with the text panel open (`T`), drag across words on a
+      screenshot; Copy (the floating button or Ctrl+C) pastes only those words.
+- [ ] **Select a line**: double-clicking a word selects its line; double-clicking empty
+      space still zooms.
+- [ ] **Shift+drag pans**: with the image zoomed, Shift+drag moves it even over text.
+- [ ] **Keys**: Ctrl+C copies the selection and Ctrl+A selects all words. Esc clears the
+      selection first, then closes the viewer.
+- [ ] **Panel rows**: hovering a row outlines that line on the image; click and Shift+click
+      select lines; the ⧉ icon copies one line.
+- [ ] **Copy all**: "Copy all" and "Copy selection" work and show "Copied".
+- [ ] **Panel closed**: with the text panel closed, the viewer behaves as in v0.1.2.
+- [ ] **No history item**: copied text does not appear as a new history item.
+- [ ] **Flip**: flipping images while zoomed does not flash the previous zoom.
+- [ ] **Pan clamp**: a panned image cannot be dragged out of view.
+- [ ] **Tray install**: "Install Hikae X.Y.Z" in the tray opens Settings, About first.
+- [ ] **Gear**: the popup's gear button is flat at rest, like the filter chips.

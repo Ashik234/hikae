@@ -9,11 +9,11 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Set `PRAGMA secure_delete = ON`.
 - [ ] The img protocol spawns one OS thread per request; use `spawn_blocking`.
 - [ ] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
-- [ ] Updater: a failed install retries hourly with a full re-download (no backoff).
-- [ ] Tray: "Install Hikae X.Y.Z" gives no visible feedback during the download or on failure. Consider opening About.
+- [x] Updater: a failed install retries hourly with a full re-download (no backoff).
+- [x] Tray: "Install Hikae X.Y.Z" gives no visible feedback during the download or on failure. Consider opening About.
 - [ ] `refresh_tooltip` now also rebuilds the menu on every check and hotkey change. Rename it, or only call `set_menu` when the label changes.
 - [ ] The `open_settings` command never returns Err when the Settings window can't be built, so the popup hides anyway (Ruling R2 covers only IPC failure).
-- [ ] v0.1.2 T2 minors: the gear's tile background vs the flat chips; no test for `openSettings` rejecting; the viewer Ctrl+, test asserts only `viewerOpen`; footer fit with 4 hints at minimum width is unmeasured.
+- [ ] v0.1.2 T2 minors: the gear's tile background vs the flat chips (fixed in v0.1.3); no test for `openSettings` rejecting; the viewer Ctrl+, test asserts only `viewerOpen`; footer fit with 4 hints at minimum width is unmeasured.
 - [ ] Log the WebView2 memory-target warning once, not on every show/hide, on runtimes without `ICoreWebView2_19`.
 - [ ] Blur-path race can leave the visible popup at the Low memory target (performance hint only).
 - [ ] Replace the `profile_paths(Some(d), d, d)` dummy-argument call with an `override_paths(dir)` helper.
@@ -36,10 +36,10 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 
 ## From the v0.1.1 image-viewer review (deferred)
 
-- [ ] Viewer: flipping while zoomed paints the new image at the old zoom and pan for a frame, then animates to fit; the reset is a `useEffect` on `item.id` (`viewer/ZoomLayer.tsx:48`). Reset in a layout effect or key the view by item.
-- [ ] Viewer: panning is unclamped, so a zoomed image can be dragged fully out of view (`viewer/ZoomLayer.tsx:111`).
+- [x] Viewer: flipping while zoomed paints the new image at the old zoom and pan for a frame, then animates to fit; the reset is a `useEffect` on `item.id` (`viewer/ZoomLayer.tsx:48`). Reset in a layout effect or key the view by item.
+- [x] Viewer: panning is unclamped, so a zoomed image can be dragged fully out of view (`viewer/ZoomLayer.tsx:111`).
 - [ ] Popup drag: a drop followed by Space within the 350 ms settle is not saved at all, since viewer mode wins (`popup.rs:119` `DRAG_SETTLE`, `store_captured`).
 - [ ] Pause: a superseded timed-pause thread sleeps out its current chunk (up to an hour) before it notices the newer generation and exits (`tray.rs:278-287`).
 - [ ] Capabilities: `core:window:allow-start-dragging` is granted to every window, Settings and Welcome included, through the shared default capability (`capabilities/default.json`). Give the popup its own capability.
-- [ ] OCR: word boxes are scaled back with the width ratio only, so the y axis can be off by the downscale rounding (`ocr.rs:87`). Scale x/w and y/h separately.
-- [ ] OCR backfill: a re-scan that finds no text overwrites the old OCR text with an empty one, removing it from search (`ocr.rs` `backfill_step_with`, `store/boards.rs:173` `set_ocr`). Keep the old text when the new one is empty.
+- [x] OCR: word boxes are scaled back with the width ratio only, so the y axis can be off by the downscale rounding (`ocr.rs:87`). Scale x/w and y/h separately.
+- [x] OCR backfill: a re-scan that finds no text overwrites the old OCR text with an empty one, removing it from search (`ocr.rs` `backfill_step_with`, `store/boards.rs:173` `set_ocr`). Keep the old text when the new one is empty.

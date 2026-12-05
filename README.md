@@ -38,6 +38,9 @@ encrypted.
   types a space). In the viewer: **←/→** flip, **Home/End** first/last, **+/−**, the wheel
   or a double-click to zoom, **0** fit, **1** 100%, drag to pan, **T** text panel,
   **Enter** / **Shift+Enter** paste the image / its text, **Esc** or **Space** back.
+  With the text panel open, **drag across words** on a screenshot to select them and copy
+  with **Ctrl+C** or the Copy button (**Shift+drag** still pans; double-click a word selects
+  its line).
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
   default), can be paused from the tray, and encrypts its database at rest.

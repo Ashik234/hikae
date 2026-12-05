@@ -4,15 +4,17 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots, OCR and viewer fixes).
 
-## Agreed order towards the public launch (2026-12-05)
+## Next versions (features only, 2026-12-05)
 
-1. **v0.1.3:** select and copy text in screenshots (A3). In progress.
-2. **L1 + L3:** trusted installer (Microsoft Store or open-source signing), plus a demo GIF and landing page.
-3. **I15:** grab text from anywhere on the screen.
-4. **Post** on LinkedIn and Reddit.
-5. **After the post:** I3 (auto-hide secrets) and I2 (clean links). Then L2 (winget), L4 (privacy page) and L5 (feedback). Then the rest by what people ask for.
+1. **v0.1.3:** select and copy text in screenshots (A3). Done.
+2. **I15:** grab text from anywhere on the screen.
+3. **I3:** auto-hide secrets.
+4. **I2:** clean links.
+5. The rest of the ideas, by the owner's choice.
+
+Each version bundles at least 5 items (features, upgrades, bug fixes).
 
 ## Done in v0.1.2 (agreed 2026-12-04, built 2026-12-05)
 
@@ -50,6 +52,9 @@ Small release. Both items are done; the owner checks are in `docs/QA.md`.
 ### A1 — Viewer: done in v0.1.1
 Zoom and pan, ←/→ flip with a thumbnail strip, search hits boxed on the image, info line, `T` text panel.
 
+### A3 — Select and copy text in screenshots: done in v0.1.3
+In the viewer with the text panel open: drag across words to select them, double-click for a line, Shift+drag to pan, Ctrl+C / Ctrl+A, a floating Copy button, and panel rows with hover outline, line select and per-line copy. Copied text does not become a history item. Owner checks are in `docs/QA.md`.
+
 ### A2 — Edit before pasting (its own design; a real mini-editor)
 1. **Quick edit:** crop, and blur or black out regions (passwords, names, emails), then paste the edited image.
    - Decide whether the edit replaces the stored item or pastes a one-off copy.
@@ -85,7 +90,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I18 | **Save image as file** | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
 
-## Launch readiness (for sharing on LinkedIn/Reddit, suggested 2026-12-05)
+## Launch checklist (reference only)
 
 Things that decide whether strangers install it and keep it, more than any single feature.
 
