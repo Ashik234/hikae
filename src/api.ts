@@ -31,6 +31,12 @@ export const deleteItem = (id: number) => invoke<void>('delete_item', { id });
 
 export const pasteItem = (id: number, plain: boolean) =>
   invoke<PasteOutcome>('paste_item', { id, plain });
+
+export type PasteTransform = 'plain' | 'upper' | 'lower' | 'title' | 'trimmed' | 'oneLine' | 'markdownLink';
+
+/** "Paste as…": pastes the item's text changed by `transform`; the stored item is untouched. */
+export const pasteItemAs = (id: number, transform: PasteTransform) =>
+  invoke<PasteOutcome>('paste_item_as', { id, transform });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
 /** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */

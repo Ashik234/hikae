@@ -158,6 +158,19 @@ pub fn paste_item(
         None
     };
     clipboard::write_payload(&clip_content(payload, plain, ocr_text)).map_err(|e| e.to_string())?;
+    finish_paste(app, store, id, now_ms, plain)
+}
+
+/// Pastes `text` (already transformed) as plain text through the same hide, target,
+/// focus and frecency flow as [`paste_item`]. The stored item is not modified; `id` only
+/// receives the frecency bump. Blocking: run it off the UI thread.
+pub fn paste_text(app: &AppHandle, store: &Store, id: i64, text: String, now_ms: i64) -> Result<PasteOutcome, String> {
+    clipboard::write_payload(&Payload::Text(text)).map_err(|e| e.to_string())?;
+    finish_paste(app, store, id, now_ms, true)
+}
+
+/// Shared tail: hide the popup, restore the target, send Ctrl+V, record the use.
+fn finish_paste(app: &AppHandle, store: &Store, id: i64, now_ms: i64, plain: bool) -> Result<PasteOutcome, String> {
     hide_popup_now(app);
     let target = app
         .try_state::<PasteTarget>()

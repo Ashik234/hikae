@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, removeFromBoard } from '../api';
+import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, pasteItemAs, removeFromBoard, type PasteTransform } from '../api';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
@@ -13,6 +13,19 @@ let pasting = false;
 /** Pastes an item; ignored while another paste is in flight (the backend has no guard). */
 export function pasteGuarded(id: number, plain: boolean): Promise<void> {
   return pasteResolved(() => id, plain, false);
+}
+
+/** "Paste as…" with the same in-flight guard as pasteGuarded. */
+export async function pasteAsGuarded(id: number, transform: PasteTransform): Promise<void> {
+  if (pasting) return;
+  pasting = true;
+  try {
+    await pasteItemAs(id, transform);
+  } catch (err) {
+    console.warn('paste as failed', err);
+  } finally {
+    pasting = false;
+  }
 }
 
 /**

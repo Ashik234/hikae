@@ -199,7 +199,7 @@ test('context menu pin calls addToBoard with pinned id', async () => {
   const menu = await screen.findByRole('menu');
   expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
     'Paste',
-    'Paste as plain text',
+    'Paste as ▸',
     'Preview',
     'Add to board…',
     'Pin',
@@ -226,7 +226,7 @@ test('context menu keyboard: arrows, enter, esc; clamped inside popup', async ()
   const menu = await screen.findByRole('menu');
   expect(parseInt(menu.style.left)).toBeLessThanOrEqual(640 - 188);
   expect(parseInt(menu.style.top)).toBeLessThanOrEqual(480 - 6 * 28);
-  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await userEvent.keyboard('{ArrowDown}{Enter}{Enter}');
   expect(called('paste_item')[0].args).toEqual({ id: 1, plain: true });
   fireEvent.contextMenu(screen.getAllByRole('option')[0]);
   await screen.findByRole('menu');

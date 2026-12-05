@@ -17,6 +17,7 @@ use crate::paste::{self, PasteOutcome};
 use crate::popup::{self, HotkeyStatus, UiStatus};
 use crate::settings::{self, FALLBACK_HOTKEY, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
+use crate::transform::{self as text_transform, Transform};
 use crate::tray::{self, PauseInfo};
 use crate::RecoveredFlag;
 
@@ -407,6 +408,32 @@ pub async fn paste_item(
     tauri::async_runtime::spawn_blocking(move || paste::paste_item(&app, &store, id, plain, now_ms()))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// "Paste as…": pastes the item's text transformed by `transform`, as plain text. `Plain`
+/// takes the existing plain paste. The stored item is never modified.
+#[tauri::command]
+pub async fn paste_item_as(
+    app: AppHandle,
+    store: State<'_, Arc<Store>>,
+    id: i64,
+    transform: Transform,
+) -> Result<PasteOutcome, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if transform == Transform::Plain {
+            return paste::paste_item(&app, &store, id, true, now_ms());
+        }
+        let detail = store
+            .item_detail(id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("item {id} not found"))?;
+        let text = detail.text.ok_or_else(|| format!("item {id} has no text"))?;
+        let out = text_transform::apply(transform, &text, detail.summary.title.as_deref());
+        paste::paste_text(&app, &store, id, out, now_ms())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

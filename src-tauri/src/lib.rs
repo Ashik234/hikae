@@ -14,6 +14,7 @@ pub mod popup;
 pub mod privacy;
 pub mod settings;
 pub mod store;
+pub mod transform;
 pub mod tray;
 pub mod updater;
 
@@ -418,6 +419,7 @@ pub fn run() {
             commands::open_settings,
             commands::open_licenses,
             commands::paste_item,
+            commands::paste_item_as,
             commands::hide_popup,
             commands::viewer_mode,
             commands::ui_info,

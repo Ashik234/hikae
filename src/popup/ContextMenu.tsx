@@ -1,20 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
+import type { PasteTransform } from '../api';
 import { usePopupStore } from '../store';
-import { findItem, pasteGuarded, pinToBoard, removeItem } from './useKeyboard';
+import { findItem, pasteAsGuarded, pasteGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
 
 const MENU_W = 188;
+const SUB_W = 168;
 const MENU_ROW_H = 28;
 const MENU_PAD = 8;
 const POPUP_W = 640;
 const POPUP_H = 480;
 const EDGE = 4;
+const PASTE_AS_LABEL = 'Paste as ▸';
 
 interface Entry {
   label: string;
   disabled?: boolean;
   run(): void;
 }
+
+const PASTE_AS: { label: string; transform: PasteTransform }[] = [
+  { label: 'UPPERCASE', transform: 'upper' },
+  { label: 'lowercase', transform: 'lower' },
+  { label: 'Title Case', transform: 'title' },
+  { label: 'Trim whitespace', transform: 'trimmed' },
+  { label: 'Join into one line', transform: 'oneLine' },
+];
 
 const closeMenu = () => usePopupStore.setState({ menu: null });
 
@@ -32,10 +43,24 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const isPinned = !!pinned && !!item?.boardIds.includes(pinned.id);
   const rowIndex = items.findIndex((i) => i.id === menu.id);
   const [active, setActive] = useState(0);
+  const [subOpen, setSubOpen] = useState(false);
+  const [subActive, setSubActive] = useState(0);
+
+  const kind = item?.kind;
+  const canPasteAs = kind === 'text' || kind === 'link' || kind === 'code';
+  const subEntries: Entry[] = canPasteAs
+    ? [
+        { label: 'Plain text', run: () => void pasteGuarded(menu.id, true) },
+        ...PASTE_AS.map((p) => ({ label: p.label, run: () => void pasteAsGuarded(menu.id, p.transform) })),
+        ...(kind === 'link'
+          ? [{ label: 'Markdown link', run: () => void pasteAsGuarded(menu.id, 'markdownLink') }]
+          : []),
+      ]
+    : [];
 
   const entries: Entry[] = [
     { label: 'Paste', run: () => void pasteGuarded(menu.id, false) },
-    { label: 'Paste as plain text', run: () => void pasteGuarded(menu.id, true) },
+    ...(canPasteAs ? [{ label: PASTE_AS_LABEL, run: () => {} }] : []),
     {
       label: 'Preview',
       disabled: rowIndex < 0, // the preview follows the list selection
@@ -45,6 +70,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     { label: isPinned ? 'Unpin' : 'Pin', disabled: !pinned, run: () => void pinToBoard(menu.id, true) },
     { label: 'Delete', run: () => void removeItem(menu.id) },
   ];
+  const subIndex = entries.findIndex((e) => e.label === PASTE_AS_LABEL);
 
   const activate = (entry: Entry | undefined) => {
     if (!entry || entry.disabled) return;
@@ -52,18 +78,34 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     entry.run();
   };
 
-  const latest = useRef({ entries, active });
-  latest.current = { entries, active };
+  const openSub = () => {
+    setSubActive(0);
+    setSubOpen(true);
+  };
+
+  const latest = useRef({ entries, active, subOpen, subEntries, subActive });
+  latest.current = { entries, active, subOpen, subEntries, subActive };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
-      const { entries: list, active: i } = latest.current;
+      const { entries: list, active: i, subOpen: open, subEntries: subs, subActive: si } = latest.current;
+      const hasSub = list[i]?.label === PASTE_AS_LABEL;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        setActive((i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length);
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        if (open) setSubActive((si + step + subs.length) % subs.length);
+        else setActive((i + step + list.length) % list.length);
+      } else if (e.key === 'ArrowRight' && hasSub && !open) {
+        e.preventDefault();
+        openSub();
+      } else if (e.key === 'ArrowLeft' && open) {
+        e.preventDefault();
+        setSubOpen(false);
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        activate(list[i]);
+        if (open) activate(subs[si]);
+        else if (hasSub) openSub();
+        else activate(list[i]);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -74,6 +116,9 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const height = entries.length * MENU_ROW_H + MENU_PAD;
   const left = Math.max(EDGE, Math.min(menu.x, POPUP_W - MENU_W - EDGE));
   const top = Math.max(EDGE, Math.min(menu.y, POPUP_H - height - EDGE));
+  const subHeight = subEntries.length * MENU_ROW_H + MENU_PAD;
+  const subLeft = left + MENU_W + SUB_W + EDGE <= POPUP_W ? left + MENU_W - 2 : left - SUB_W + 2;
+  const subTop = Math.max(EDGE, Math.min(top + 4 + subIndex * MENU_ROW_H, POPUP_H - subHeight - EDGE));
 
   return (
     <div className="overlay-scrim" onMouseDown={closeMenu} onContextMenu={(e) => e.preventDefault()}>
@@ -89,15 +134,42 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
             key={entry.label}
             role="menuitem"
             aria-disabled={entry.disabled || undefined}
+            aria-haspopup={i === subIndex ? 'menu' : undefined}
             data-active={i === active}
             className="ctx-item"
-            onMouseEnter={() => setActive(i)}
-            onClick={() => activate(entry)}
+            onMouseEnter={() => {
+              setActive(i);
+              if (i === subIndex) openSub();
+              else setSubOpen(false);
+            }}
+            onClick={() => (i === subIndex ? openSub() : activate(entry))}
           >
             {entry.label}
           </li>
         ))}
       </ul>
+      {subOpen && subEntries.length > 0 && (
+        <ul
+          className="ctx-menu"
+          role="menu"
+          aria-label="Paste as"
+          style={{ left: subLeft, top: subTop, width: SUB_W }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {subEntries.map((entry, i) => (
+            <li
+              key={entry.label}
+              role="menuitem"
+              data-active={i === subActive}
+              className="ctx-item"
+              onMouseEnter={() => setSubActive(i)}
+              onClick={() => activate(entry)}
+            >
+              {entry.label}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
