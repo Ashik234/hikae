@@ -338,3 +338,16 @@ test('shows_notice_when_save_returns_not_saved_and_keeps_value', async () => {
   expect(toggle).not.toBeChecked();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+test('About shows a failed tray install with the failure message and Install again', async () => {
+  lastResult = {
+    kind: 'installFailed',
+    version: '0.2.0',
+    message: 'The update could not be installed. Try again later.',
+  };
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByText('The update could not be installed. Try again later.')).toBeInTheDocument();
+  expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+});

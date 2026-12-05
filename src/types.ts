@@ -111,5 +111,7 @@ export type UpdateResult =
   | { kind: 'available'; version: string }
   /** Downloading and installing; the app exits and the installer relaunches it. */
   | { kind: 'installing'; version: string }
+  /** An install failed; the update is still pending. */
+  | { kind: 'installFailed'; version: string; message: string }
   | { kind: 'notConfigured'; message: string }
   | { kind: 'error'; message: string };

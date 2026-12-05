@@ -15,6 +15,7 @@ function statusText(s: UpdateResult): string {
     case 'upToDate':
       return 'Hikae is up to date.';
     case 'available':
+    case 'installFailed':
       return `Hikae ${s.version} is available.`;
     case 'installing':
       return `Installing Hikae ${s.version}. Hikae will restart.`;
@@ -99,6 +100,9 @@ export default function About({
     }
   };
 
+  // A failure published by the backend (a tray-started install) shows like one from the button.
+  const shownError = installError ?? (status.kind === 'installFailed' ? status.message : null);
+
   return (
     <section className="settings-section" aria-labelledby="about-title">
       <h2 id="about-title">About</h2>
@@ -138,12 +142,12 @@ export default function About({
       <p className="settings-hint" role="status">
         {statusText(status)}
       </p>
-      {installError && (
+      {shownError && (
         <p className="settings-error" role="alert">
-          {installError}
+          {shownError}
         </p>
       )}
-      {status.kind === 'available' && (
+      {(status.kind === 'available' || status.kind === 'installFailed') && (
         <p>
           <button type="button" className="settings-link" onClick={() => void install(status.version)}>
             Install and restart

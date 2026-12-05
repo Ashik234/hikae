@@ -48,8 +48,23 @@ pub enum UpdateResult {
     Available { version: String },
     /// Downloading and installing; the app exits and the installer relaunches it.
     Installing { version: String },
+    /// An install failed; the update is still pending, so About offers "Install and restart" again.
+    InstallFailed { version: String, message: String },
     NotConfigured { message: String },
     Error { message: String },
+}
+
+const INSTALL_FAILED: &str = "The update could not be installed. Try again later.";
+const INSTALL_BUSY: &str = "The update is already being downloaded. Try again in a minute.";
+
+/// What About shows after a failed install (no detail from the error, which may name paths).
+fn install_failed_result(version: &str) -> UpdateResult {
+    UpdateResult::InstallFailed { version: version.to_string(), message: INSTALL_FAILED.to_string() }
+}
+
+/// What About shows when the install slot is held by an automatic install already running.
+fn install_busy_result(version: &str) -> UpdateResult {
+    UpdateResult::Installing { version: version.to_string() }
 }
 
 impl UpdateResult {
@@ -85,7 +100,9 @@ impl UpdateState {
         *self.install_failed_at.lock().unwrap()
     }
 
-    /// Forgets the install failure when a different version than before was found.
+    /// Forgets the install failure when a different version than before was found. After a failed
+    /// check (`found` None) the stored update is gone, so finding the same version again counts as
+    /// different and clears the stamp too; harmless, because due checks install anyway.
     pub fn note_found(&self, previous: Option<&str>, found: Option<&str>) {
         if found.is_some() && found != previous {
             *self.install_failed_at.lock().unwrap() = None;
@@ -445,14 +462,15 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         return Err("No update is available.".to_string());
     };
     let Some(_slot) = state.begin_install() else {
-        return Err("The update is already being downloaded. Try again in a minute.".to_string());
+        publish(app, install_busy_result(&version));
+        return Err(INSTALL_BUSY.to_string());
     };
     publish(app, UpdateResult::Installing { version: version.clone() });
     let installed = update.download_and_install(|_, _| {}, || {}).await;
     if let Err(e) = installed {
         log::warn!("installing update failed: {e}");
-        publish(app, UpdateResult::Available { version });
-        return Err("The update could not be installed. Try again later.".to_string());
+        publish(app, install_failed_result(&version));
+        return Err(INSTALL_FAILED.to_string());
     }
     app.restart()
 }
@@ -461,7 +479,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         Action, AfterCheck, NOT_CONFIGURED, after_check, scheduled_action, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
-        wake_after_ms, retry_install_allowed,
+        wake_after_ms, retry_install_allowed, install_busy_result, install_failed_result, INSTALL_FAILED, INSTALL_BUSY,
     };
 
     const MINUTE: i64 = 60 * 1000;
@@ -614,6 +632,24 @@ mod tests {
             UpdateResult::from_check(&Err("boom".into())),
             UpdateResult::Error { message: "boom".into() }
         );
+    }
+
+    #[test]
+    fn failed_install_is_published_with_its_message() {
+        assert_eq!(
+            install_failed_result("0.2.0"),
+            UpdateResult::InstallFailed { version: "0.2.0".into(), message: INSTALL_FAILED.into() }
+        );
+        assert_eq!(
+            serde_json::to_value(install_failed_result("0.2.0")).unwrap(),
+            serde_json::json!({ "kind": "installFailed", "version": "0.2.0", "message": INSTALL_FAILED })
+        );
+    }
+
+    #[test]
+    fn busy_install_slot_shows_installing() {
+        assert_eq!(install_busy_result("0.2.0"), UpdateResult::Installing { version: "0.2.0".into() });
+        assert!(INSTALL_BUSY.contains("already"));
     }
 
     #[test]
