@@ -351,3 +351,25 @@ test('About shows a failed tray install with the failure message and Install aga
   expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
 });
+
+test('About: install refused because a download is running shows the busy text, not Installing', async () => {
+  lastResult = { kind: 'available', version: '0.2.0' };
+  const busy = 'The update is already being downloaded. Try again in a minute.';
+  render(<Settings />);
+  await openSection('About');
+  installFails = false;
+  mockIPC(
+    (cmd) => {
+      if (cmd.startsWith('plugin:event')) return 0;
+      if (cmd === 'install_update') return Promise.reject(busy);
+      if (cmd === 'get_settings') return settings;
+      if (cmd === 'last_update_result') return lastResult;
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
+  expect(await screen.findByText(busy)).toBeInTheDocument();
+  expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.queryByText(/Installing Hikae/)).not.toBeInTheDocument();
+});

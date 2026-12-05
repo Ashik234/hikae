@@ -62,10 +62,6 @@ fn install_failed_result(version: &str) -> UpdateResult {
     UpdateResult::InstallFailed { version: version.to_string(), message: INSTALL_FAILED.to_string() }
 }
 
-/// What About shows when the install slot is held by an automatic install already running.
-fn install_busy_result(version: &str) -> UpdateResult {
-    UpdateResult::Installing { version: version.to_string() }
-}
 
 impl UpdateResult {
     fn from_check(r: &Result<Option<UpdateInfo>, String>) -> Self {
@@ -462,7 +458,6 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         return Err("No update is available.".to_string());
     };
     let Some(_slot) = state.begin_install() else {
-        publish(app, install_busy_result(&version));
         return Err(INSTALL_BUSY.to_string());
     };
     publish(app, UpdateResult::Installing { version: version.clone() });
@@ -479,7 +474,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         Action, AfterCheck, NOT_CONFIGURED, after_check, scheduled_action, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
-        wake_after_ms, retry_install_allowed, install_busy_result, install_failed_result, INSTALL_FAILED, INSTALL_BUSY,
+        wake_after_ms, retry_install_allowed, install_failed_result, INSTALL_FAILED,
     };
 
     const MINUTE: i64 = 60 * 1000;
@@ -644,12 +639,6 @@ mod tests {
             serde_json::to_value(install_failed_result("0.2.0")).unwrap(),
             serde_json::json!({ "kind": "installFailed", "version": "0.2.0", "message": INSTALL_FAILED })
         );
-    }
-
-    #[test]
-    fn busy_install_slot_shows_installing() {
-        assert_eq!(install_busy_result("0.2.0"), UpdateResult::Installing { version: "0.2.0".into() });
-        assert!(INSTALL_BUSY.contains("already"));
     }
 
     #[test]
