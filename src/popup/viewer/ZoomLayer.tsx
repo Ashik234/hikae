@@ -75,7 +75,9 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   }, [item.id, item.imageSize, natural]);
 
   const fit = fitScale(img, box);
-  const current: View = view ?? centeredView(img, box, fit);
+  // Clamped where it is derived, so what is painted, what toImage inverts and what a pan starts from agree
+  // (a zoom or a stage resize can leave the stored view off-limits).
+  const current: View = view ? clampPan(view, img, box) : centeredView(img, box, fit);
 
   // A flip starts at fit again.
   useLayoutEffect(() => setViewState(null), [item.id]);

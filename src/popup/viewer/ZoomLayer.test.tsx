@@ -315,3 +315,65 @@ test('unmount_during_copy_creates_no_timer', async () => {
   expect(spy.mock.calls.filter((c) => c[1] === 1200)).toHaveLength(0);
   spy.mockRestore();
 });
+
+const ty = () => Number(/translate\(-?[\d.]+px,\s*(-?[\d.]+)px/.exec(layer().style.transform)![1]);
+
+/** Zoom in twice at the bottom-right corner, then out once at the top-left: the raw zoom maths leaves the view off-limits. */
+async function wheelOffCentre() {
+  const s = stage();
+  fireEvent.wheel(s, { deltaY: -100, clientX: 1000, clientY: 500 });
+  await wait();
+  fireEvent.wheel(s, { deltaY: -100, clientX: 1000, clientY: 500 });
+  await wait();
+  fireEvent.wheel(s, { deltaY: 100, clientX: 0, clientY: 0 });
+  await wait();
+}
+
+test('wheel_zoom_off_centre_then_pan_does_not_jump', async () => {
+  render(<ZoomLayer item={item} detail={null} query="" />);
+  await wheelOffCentre();
+  const [bx, by] = [tx(), ty()];
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 500, clientY: 250 });
+  fireEvent.pointerMove(stage(), { clientX: 501, clientY: 250 });
+  expect(tx()).toBeCloseTo(bx + 1);
+  expect(ty()).toBeCloseTo(by);
+  fireEvent.pointerUp(stage(), { clientX: 501, clientY: 250 });
+});
+
+test('selection_after_pan_picks_right_words', async () => {
+  const words = row(480, 800);
+  load(words);
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  await wheelOffCentre();
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 5, clientY: 5 });
+  fireEvent.pointerMove(stage(), { clientX: 2, clientY: 5 });
+  fireEvent.pointerUp(stage(), { clientX: 2, clientY: 5 });
+  const s = scaleOf();
+  const at = (i: number) => ({ clientX: tx() + (words[i].x + 100) * s, clientY: ty() + (words[i].y + 20) * s });
+  fireEvent.pointerDown(stage(), { button: 0, ...at(1) });
+  fireEvent.pointerMove(stage(), at(2));
+  fireEvent.pointerUp(stage(), at(2));
+  expect(st().viewerSelection).toEqual({ itemId: 1, anchor: 1, focus: 2 });
+});
+
+test('flip_back_restores_fit', () => {
+  const { rerender } = render(<ZoomLayer item={item} detail={null} query="" />);
+  zoomed();
+  expect(scaleOf()).toBeCloseTo(1);
+  rerender(<ZoomLayer item={item2} detail={null} query="" />);
+  rerender(<ZoomLayer item={item} detail={null} query="" />);
+  expect(scaleOf()).toBeCloseTo(0.5);
+});
+
+test('select_drag_across_flip_clears_dragging', () => {
+  load(row());
+  const { rerender } = render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.pointerDown(stage(), { button: 0, ...pt(1) });
+  fireEvent.pointerMove(stage(), pt(3));
+  expect(stage().style.cursor).toBe('text');
+  rerender(<ZoomLayer item={item2} detail={null} query="" />);
+  expect(stage().style.cursor).not.toBe('text');
+  expect(layer().className).not.toContain('dragging');
+  fireEvent.pointerUp(stage(), pt(3));
+  expect(layer().className).not.toContain('dragging');
+});
