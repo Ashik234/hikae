@@ -59,6 +59,7 @@ export interface SavedPos {
 
 export interface Settings {
   hotkey: string;
+  grabHotkey: string;
   autostart: boolean;
   theme: Theme;
   fetchLinkMeta: boolean;
@@ -80,6 +81,7 @@ export interface UiInfo {
   backdrop: 'mica' | 'acrylic' | 'solid';
   hotkey: string | null;
   hotkeyFellBack: boolean;
+  grabHotkey: string | null;
   ocrAvailable: boolean;
   /** The database was unreadable at startup and a new one was started. */
   storeRecovered: boolean;

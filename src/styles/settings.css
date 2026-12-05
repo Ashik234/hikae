@@ -338,3 +338,9 @@ kbd {
   min-width: 96px;
   height: 32px;
 }
+
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}

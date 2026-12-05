@@ -33,7 +33,7 @@ function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
 }
 
 export default function General({ settings, ui, save, refreshUi }: SectionProps) {
-  const [recording, setRecording] = useState(false);
+  const [recordingKey, setRecordingKey] = useState<'hotkey' | 'grabHotkey' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const run = async (patch: Parameters<SectionProps['save']>[0]) => {
@@ -45,28 +45,36 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
     }
   };
 
-  const onRecordKey = async (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (!recording) return;
+  const onRecordKey = async (field: 'hotkey' | 'grabHotkey', e: KeyboardEvent<HTMLButtonElement>) => {
+    if (recordingKey !== field) return;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     if (plain && e.key === 'Tab') {
       // Keyboard users leave the field with (Shift+)Tab: stop recording, let focus move.
-      setRecording(false);
+      setRecordingKey(null);
       return;
     }
     e.preventDefault();
     e.stopPropagation();
     if (plain && e.key === 'Escape') {
-      setRecording(false);
+      setRecordingKey(null);
       return;
     }
     const hotkey = hotkeyFromEvent(e);
     if (!hotkey) return;
-    setRecording(false);
-    await run({ hotkey });
+    setRecordingKey(null);
+    await run({ [field]: hotkey });
+    await refreshUi();
+  };
+
+  const turnOffGrab = async () => {
+    await run({ grabHotkey: '' });
     await refreshUi();
   };
 
   const active = ui?.hotkey ?? null;
+  const recording = recordingKey === 'hotkey';
+  const grabRecording = recordingKey === 'grabHotkey';
+  const grabActive = ui?.grabHotkey ?? null;
 
   return (
     <section className="settings-section" aria-labelledby="general-title">
@@ -95,12 +103,45 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
         <button
           type="button"
           className={recording ? 'settings-button recording' : 'settings-button'}
-          onClick={() => setRecording((r) => !r)}
-          onKeyDown={(e) => void onRecordKey(e)}
-          onBlur={() => setRecording(false)}
+          onClick={() => setRecordingKey((r) => (r === 'hotkey' ? null : 'hotkey'))}
+          onKeyDown={(e) => void onRecordKey('hotkey', e)}
+          onBlur={() => setRecordingKey(null)}
         >
           {recording ? 'Press a shortcut with Ctrl, Alt or Win… (Esc cancels)' : 'Change shortcut'}
         </button>
+      </div>
+
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="settings-label">Grab text shortcut</span>
+          <span className="settings-hint">
+            {grabActive ? (
+              <>
+                Copies text from anywhere on the screen: <kbd>{formatHotkey(grabActive)}</kbd>
+              </>
+            ) : settings.grabHotkey && ui ? (
+              `${formatHotkey(settings.grabHotkey)} is in use by another app. Choose another.`
+            ) : (
+              'Off.'
+            )}
+          </span>
+        </div>
+        <div className="settings-actions">
+          <button
+            type="button"
+            className={grabRecording ? 'settings-button recording' : 'settings-button'}
+            onClick={() => setRecordingKey((r) => (r === 'grabHotkey' ? null : 'grabHotkey'))}
+            onKeyDown={(e) => void onRecordKey('grabHotkey', e)}
+            onBlur={() => setRecordingKey(null)}
+          >
+            {grabRecording ? 'Press a shortcut with Ctrl, Alt or Win… (Esc cancels)' : 'Change grab shortcut'}
+          </button>
+          {settings.grabHotkey && (
+            <button type="button" className="settings-button" onClick={() => void turnOffGrab()}>
+              Turn off
+            </button>
+          )}
+        </div>
       </div>
 
       <label className="settings-row">

@@ -17,6 +17,7 @@ let updateCheck: { info: { version: string; notes: string } | null; error: strin
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
+  grabHotkey: 'Super+Shift+X',
   autostart: true,
   theme: 'system',
   fetchLinkMeta: true,
@@ -36,6 +37,7 @@ const ui: UiInfo = {
   backdrop: 'solid',
   hotkey: 'Super+Alt+V',
   hotkeyFellBack: false,
+  grabHotkey: 'Super+Shift+X',
   ocrAvailable: true,
   storeRecovered: false,
   canSave: true,
@@ -167,6 +169,21 @@ test('hotkey conflict error is shown', async () => {
   await vi.waitFor(() => expect(lastUpdate()?.hotkey).toBe('Control+Alt+K'));
   expect(await screen.findByRole('alert')).toHaveTextContent('both in use by other apps');
   expect(settings.hotkey).toBe('Super+Alt+V');
+});
+
+test('grab_shortcut_row_shows_and_turns_off', async () => {
+  uiInfoResult = { ...ui, grabHotkey: 'Super+Shift+X' };
+  render(<Settings />);
+  expect(await screen.findByText('Grab text shortcut')).toBeInTheDocument();
+  expect(await screen.findByText('Win+Shift+X')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+  await vi.waitFor(() => expect(lastUpdate()?.grabHotkey).toBe(''));
+});
+
+test('grab shortcut in use by another app says so', async () => {
+  uiInfoResult = { ...ui, grabHotkey: null };
+  render(<Settings />);
+  expect(await screen.findByText('Win+Shift+X is in use by another app. Choose another.')).toBeInTheDocument();
 });
 
 test('shift-only and Tab presses are never recorded as the shortcut', async () => {

@@ -64,6 +64,8 @@ pub fn place_popup(anchor: (i32, i32), size: (i32, i32), work: Rect, gap: i32) -
 pub struct HotkeyStatus {
     pub active: Option<String>,
     pub fell_back: bool,
+    /// The grab-text shortcut when it is registered.
+    pub grab_active: Option<String>,
 }
 
 /// Whether `hwnd` (of a window of class `class_name` owned by process `window_pid`) may
@@ -329,7 +331,8 @@ pub fn init(app: &AppHandle) {
     };
     log::info!("popup backdrop: {backdrop}");
     let preferred = app.state::<SettingsState>().settings.read().unwrap().hotkey.clone();
-    let hotkey = register_hotkey(app, &preferred);
+    let grab = app.state::<SettingsState>().settings.read().unwrap().grab_hotkey.clone();
+    let hotkey = register_hotkeys(app, &preferred, &grab, |_| {});
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
 }
 
@@ -370,31 +373,59 @@ fn on_hotkey(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
     }
 }
 
-/// Registers `preferred`, else [`FALLBACK_HOTKEY`], else nothing. Replaces any earlier
-/// registration.
-pub fn register_hotkey(app: &AppHandle, preferred: &str) -> HotkeyStatus {
+/// The grab shortcut to register: none when it is off (empty) or equals the popup key
+/// that is actually active (compared case-insensitively).
+pub fn grab_to_register<'a>(grab: &'a str, popup_active: Option<&str>) -> Option<&'a str> {
+    if grab.is_empty() || popup_active.is_some_and(|p| p.eq_ignore_ascii_case(grab)) {
+        return None;
+    }
+    Some(grab)
+}
+
+/// Registers the popup shortcut (`popup`, else [`FALLBACK_HOTKEY`], else nothing) and then
+/// the grab shortcut `grab` when [`grab_to_register`] allows. Replaces any earlier
+/// registrations. `on_grab` runs when the grab shortcut is pressed.
+pub fn register_hotkeys(app: &AppHandle, popup: &str, grab: &str, on_grab: fn(&AppHandle)) -> HotkeyStatus {
     let shortcuts = app.global_shortcut();
     if let Err(e) = shortcuts.unregister_all() {
         log::warn!("unregistering hotkeys failed: {e}");
     }
-    let try_register = |hotkey: &str| match shortcuts.on_shortcut(hotkey, on_hotkey) {
-        Ok(()) => {
-            log::info!("hotkey registered: {hotkey}");
-            true
-        }
-        Err(e) => {
-            log::warn!("hotkey {hotkey} could not be registered: {e}");
-            false
+    let try_register = |hotkey: &str, grab_key: bool| {
+        let res = if grab_key {
+            shortcuts.on_shortcut(hotkey, move |app, _, event| {
+                if event.state == ShortcutState::Pressed {
+                    on_grab(app);
+                }
+            })
+        } else {
+            shortcuts.on_shortcut(hotkey, on_hotkey)
+        };
+        match res {
+            Ok(()) => {
+                log::info!("hotkey registered: {hotkey}");
+                true
+            }
+            Err(e) => {
+                log::warn!("hotkey {hotkey} could not be registered: {e}");
+                false
+            }
         }
     };
-    if try_register(preferred) {
-        return HotkeyStatus { active: Some(preferred.to_string()), fell_back: false };
+    let mut status = HotkeyStatus::default();
+    if try_register(popup, false) {
+        status.active = Some(popup.to_string());
+    } else if popup != FALLBACK_HOTKEY && try_register(FALLBACK_HOTKEY, false) {
+        status.active = Some(FALLBACK_HOTKEY.to_string());
+        status.fell_back = true;
+    } else {
+        log::warn!("no hotkey registered");
     }
-    if preferred != FALLBACK_HOTKEY && try_register(FALLBACK_HOTKEY) {
-        return HotkeyStatus { active: Some(FALLBACK_HOTKEY.to_string()), fell_back: true };
+    if let Some(g) = grab_to_register(grab, status.active.as_deref())
+        && try_register(g, true)
+    {
+        status.grab_active = Some(g.to_string());
     }
-    log::warn!("no hotkey registered");
-    HotkeyStatus::default()
+    status
 }
 
 /// True while the popup window is shown.
@@ -800,6 +831,18 @@ pub fn apply_backdrop(win: &WebviewWindow) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grab_off_when_equal_to_active_popup_hotkey() {
+        assert_eq!(grab_to_register("Super+Shift+X", Some("super+shift+x")), None);
+    }
+
+    #[test]
+    fn grab_registers_when_different_and_off_when_empty() {
+        assert_eq!(grab_to_register("Super+Shift+X", Some("Super+Alt+V")), Some("Super+Shift+X"));
+        assert_eq!(grab_to_register("Super+Shift+X", None), Some("Super+Shift+X"));
+        assert_eq!(grab_to_register("", Some("Super+Alt+V")), None);
+    }
 
     #[test]
     fn rejects_shell_and_own_windows() {

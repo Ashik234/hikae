@@ -11,6 +11,7 @@ let updateError: string | null;
 
 const settings: Settings = {
   hotkey: 'Super+Alt+V',
+  grabHotkey: 'Super+Shift+X',
   autostart: true,
   theme: 'system',
   fetchLinkMeta: true,

@@ -59,6 +59,13 @@ pub struct Settings {
     pub popup_pos: Option<SavedPos>,
     /// Install a found update by itself when no Hikae window is open.
     pub auto_install_updates: bool,
+    /// Shortcut that grabs text from the screen. Empty = off.
+    #[serde(default = "default_grab_hotkey")]
+    pub grab_hotkey: String,
+}
+
+fn default_grab_hotkey() -> String {
+    "Super+Shift+X".to_string()
 }
 
 impl Default for Settings {
@@ -80,6 +87,7 @@ impl Default for Settings {
             popup_placement: PopupPlacement::Cursor,
             popup_pos: None,
             auto_install_updates: true,
+            grab_hotkey: default_grab_hotkey(),
         }
     }
 }
@@ -122,6 +130,12 @@ pub fn validate_hotkey(hotkey: &str) -> Result<(), String> {
 pub fn sanitize(old: &Settings, mut new: Settings) -> Result<Settings, String> {
     if new.hotkey != old.hotkey {
         validate_hotkey(&new.hotkey)?;
+    }
+    if new.grab_hotkey != old.grab_hotkey && !new.grab_hotkey.is_empty() {
+        validate_hotkey(&new.grab_hotkey)?;
+    }
+    if !new.grab_hotkey.is_empty() && new.grab_hotkey.eq_ignore_ascii_case(&new.hotkey) {
+        return Err("That shortcut already opens Hikae.".to_string());
     }
     if new.max_items == Some(0) {
         return Err("Keep at least one item, or choose No limit.".to_string());
@@ -272,6 +286,28 @@ mod tests {
         assert!(Settings::default().auto_install_updates);
         let off: Settings = serde_json::from_str(r#"{"autoInstallUpdates":false}"#).unwrap();
         assert!(!off.auto_install_updates);
+    }
+
+    #[test]
+    fn settings_without_grab_hotkey_load_default() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V"}"#).unwrap();
+        assert_eq!(s.grab_hotkey, "Super+Shift+X");
+        assert_eq!(Settings::default().grab_hotkey, "Super+Shift+X");
+        let off: Settings = serde_json::from_str(r#"{"grabHotkey":""}"#).unwrap();
+        assert_eq!(off.grab_hotkey, "");
+    }
+
+    #[test]
+    fn rejects_grab_equal_to_popup() {
+        let old = Settings::default();
+        let same = Settings { grab_hotkey: "super+alt+v".into(), ..old.clone() };
+        assert_eq!(sanitize(&old, same), Err("That shortcut already opens Hikae.".to_string()));
+        let ok = Settings { grab_hotkey: "Control+Alt+G".into(), ..old.clone() };
+        assert!(sanitize(&old, ok).is_ok());
+        let off = Settings { grab_hotkey: String::new(), ..old.clone() };
+        assert!(sanitize(&old, off).is_ok());
+        let bad = Settings { grab_hotkey: "Shift+A".into(), ..old.clone() };
+        assert!(sanitize(&old, bad).is_err());
     }
 
     #[test]

@@ -157,7 +157,7 @@ pub struct SettingsEffects {
 
 pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
     SettingsEffects {
-        hotkey: old.hotkey != new.hotkey,
+        hotkey: old.hotkey != new.hotkey || old.grab_hotkey != new.grab_hotkey,
         autostart: (old.autostart != new.autostart).then_some(new.autostart),
         prune: old.max_items != new.max_items || old.max_age_days != new.max_age_days,
         kick_links: !old.fetch_link_meta && new.fetch_link_meta,
@@ -227,6 +227,14 @@ pub fn reconcile_autostart(app: &AppHandle) {
     }
 }
 
+/// The popup and grab shortcuts a settings value asks for.
+fn hotkeys_for(s: &Settings) -> (String, String) {
+    (s.hotkey.clone(), s.grab_hotkey.clone())
+}
+
+/// Stands in for the grab action until it is wired up.
+fn grab_noop(_: &AppHandle) {}
+
 fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
     *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
 }
@@ -256,9 +264,11 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
     let fx = settings_effects(&old, &new);
 
     if fx.hotkey {
-        let status = popup::register_hotkey(app, &new.hotkey);
+        let (popup_key, grab_key) = hotkeys_for(&new);
+        let status = popup::register_hotkeys(app, &popup_key, &grab_key, grab_noop);
         if status.active.is_none() {
-            set_hotkey_status(app, popup::register_hotkey(app, &old.hotkey));
+            let (old_popup, old_grab) = hotkeys_for(&old);
+            set_hotkey_status(app, popup::register_hotkeys(app, &old_popup, &old_grab, grab_noop));
             return Err(format!(
                 "{} and the fallback {} are both in use by other apps. Pick another shortcut.",
                 tray::display_hotkey(&new.hotkey),
@@ -430,6 +440,8 @@ pub struct UiInfo {
     pub backdrop: String,
     pub hotkey: Option<String>,
     pub hotkey_fell_back: bool,
+    /// The active grab-text shortcut; `None` when off or taken by another app.
+    pub grab_hotkey: Option<String>,
     pub ocr_available: bool,
     /// The database was unreadable at startup and a new one was started.
     pub store_recovered: bool,
@@ -452,6 +464,7 @@ pub fn ui_info(
         backdrop: status.backdrop.to_string(),
         hotkey: hotkey.active,
         hotkey_fell_back: hotkey.fell_back,
+        grab_hotkey: hotkey.grab_active,
         ocr_available: ocr::ocr_available(),
         store_recovered: recovered.0,
         can_save: settings.can_save,
@@ -478,8 +491,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         SettingsEffects, copy_payload, UiInfo, adopt_backend_fields, autostart_fix, img_response, registry_writes_allowed,
-        settings_effects, write_autostart_if_allowed,
+        settings_effects, write_autostart_if_allowed, hotkeys_for,
     };
+    use crate::popup;
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
@@ -628,6 +642,7 @@ mod tests {
             backdrop: "acrylic".into(),
             hotkey: Some("Super+Alt+V".into()),
             hotkey_fell_back: false,
+            grab_hotkey: Some("Super+Shift+X".into()),
             ocr_available: true,
             store_recovered: false,
             can_save: true,
@@ -640,6 +655,7 @@ mod tests {
                 "backdrop": "acrylic",
                 "hotkey": "Super+Alt+V",
                 "hotkeyFellBack": false,
+                "grabHotkey": "Super+Shift+X",
                 "ocrAvailable": true,
                 "storeRecovered": false,
                 "canSave": true,
@@ -649,9 +665,21 @@ mod tests {
     }
 
     #[test]
+    fn changing_popup_hotkey_keeps_grab_registered() {
+        let s = Settings { hotkey: "Control+Alt+K".into(), ..Settings::default() };
+        let (popup, grab) = hotkeys_for(&s);
+        assert_eq!((popup.as_str(), grab.as_str()), ("Control+Alt+K", "Super+Shift+X"));
+        assert_eq!(popup::grab_to_register(&grab, Some(&popup)), Some("Super+Shift+X"));
+        let off = Settings { grab_hotkey: String::new(), ..s };
+        assert_eq!(popup::grab_to_register(&hotkeys_for(&off).1, Some("Control+Alt+K")), None);
+    }
+
+    #[test]
     fn settings_effects_follow_changes() {
         let old = Settings::default();
         assert_eq!(settings_effects(&old, &old), SettingsEffects::default());
+        let grab = Settings { grab_hotkey: "Control+Alt+G".into(), ..old.clone() };
+        assert!(settings_effects(&old, &grab).hotkey, "a new grab key re-registers the shortcuts");
 
         let new = Settings {
             hotkey: "Control+Alt+K".into(),
