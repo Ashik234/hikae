@@ -71,9 +71,27 @@ pub struct UpdateState {
     /// Set while an update downloads or installs, so the scheduler and a manual install never
     /// overlap. Held through [`InstallGuard`].
     installing: AtomicBool,
+    /// When the scheduler's silent install last failed (ms since the epoch); the scheduler's
+    /// in-between retries wait for the next check cycle after it. Cleared by a new version.
+    install_failed_at: Mutex<Option<i64>>,
 }
 
 impl UpdateState {
+    pub fn record_install_failure(&self, now_ms: i64) {
+        *self.install_failed_at.lock().unwrap() = Some(now_ms);
+    }
+
+    pub fn install_failure(&self) -> Option<i64> {
+        *self.install_failed_at.lock().unwrap()
+    }
+
+    /// Forgets the install failure when a different version than before was found.
+    pub fn note_found(&self, previous: Option<&str>, found: Option<&str>) {
+        if found.is_some() && found != previous {
+            *self.install_failed_at.lock().unwrap() = None;
+        }
+    }
+
     pub fn set_result(&self, r: UpdateResult) {
         *self.result.lock().unwrap() = r;
     }
@@ -100,6 +118,13 @@ impl Drop for InstallGuard<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
     }
+}
+
+/// True when no install failed yet, or the failure is at least one check interval old (or
+/// stamped in the future). Only the scheduler's in-between retries ask; explicit installs and
+/// due checks do not.
+pub fn retry_install_allowed(failed_at_ms: Option<i64>, now_ms: i64) -> bool {
+    should_check(failed_at_ms, now_ms)
 }
 
 /// What the scheduler does with a found update.
@@ -235,7 +260,10 @@ pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
 fn set_found(app: &AppHandle, found: Option<(UpdateInfo, Update)>) {
     let version = found.as_ref().map(|(i, _)| i.version.clone());
     if let Some(state) = app.try_state::<UpdateState>() {
-        *state.found.lock().unwrap() = found;
+        let mut slot = state.found.lock().unwrap();
+        let previous = slot.as_ref().map(|(i, _)| i.version.clone());
+        state.note_found(previous.as_deref(), version.as_deref());
+        *slot = found;
     }
     tray::refresh_tooltip(app);
     let _ = app.emit("update-available", version);
@@ -312,6 +340,7 @@ fn install_when_idle(app: &AppHandle) {
             Ok(bytes) => bytes,
             Err(e) => {
                 log::warn!("downloading update failed: {e}; retrying at the next cycle");
+                state.record_install_failure(crate::now_ms());
                 return;
             }
         }
@@ -331,6 +360,7 @@ fn install_when_idle(app: &AppHandle) {
                 publish(app, UpdateResult::Installing { version: version.clone() });
                 if let Err(e) = update.install(&bytes) {
                     log::warn!("installing update failed: {e}; retrying at the next cycle");
+                    state.record_install_failure(crate::now_ms());
                     publish(app, UpdateResult::Available { version });
                 }
                 return;
@@ -361,8 +391,12 @@ pub fn spawn_scheduler(app: AppHandle) {
                     Ok(None) => log::info!("no update available"),
                     Err(_) => log::warn!("update check failed; retrying at the next cycle"),
                 }
-            } else if auto_install(&app) && pending_version(&app).is_some() {
-                // The setting was turned on while an update waited (or an install failed).
+            } else if auto_install(&app)
+                && pending_version(&app).is_some()
+                && retry_install_allowed(app.state::<UpdateState>().install_failure(), crate::now_ms())
+            {
+                // The setting was turned on while an update waited, or a failed install is
+                // due a retry (not before the next check cycle).
                 install_when_idle(&app);
             }
             sleep_ms(wake_after_ms(last_check(&app), crate::now_ms()));
@@ -392,6 +426,7 @@ pub fn check_from_tray(app: &AppHandle) {
 
 /// Tray "Install Hikae X.Y.Z" (automatic installs off): installs the pending update now.
 pub fn install_from_tray(app: &AppHandle) {
+    tray::open_settings_at(app, Some("about"));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if install(&app).await.is_err() {
@@ -426,11 +461,29 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         Action, AfterCheck, NOT_CONFIGURED, after_check, scheduled_action, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
-        wake_after_ms,
+        wake_after_ms, retry_install_allowed,
     };
 
     const MINUTE: i64 = 60 * 1000;
     const HOUR: i64 = 3600 * 1000;
+
+    #[test]
+    fn retry_after_failed_install_waits_for_next_check() {
+        let t = 5_000;
+        assert!(retry_install_allowed(None, t));
+        assert!(!retry_install_allowed(Some(t), t + HOUR));
+        assert!(retry_install_allowed(Some(t), t + 6 * HOUR));
+    }
+
+    #[test]
+    fn new_version_clears_install_failure() {
+        let s = UpdateState::default();
+        s.record_install_failure(7);
+        s.note_found(Some("0.1.3"), Some("0.1.3"));
+        assert_eq!(s.install_failure(), Some(7));
+        s.note_found(Some("0.1.3"), Some("0.1.4"));
+        assert_eq!(s.install_failure(), None);
+    }
 
     #[test]
     fn should_check_when_never_checked() {
