@@ -50,7 +50,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
 
   const kind = item?.kind;
   const isImage = kind === 'image';
-  const canPasteAs = kind === 'text' || kind === 'link' || kind === 'code';
+  const canPasteAs = !!kind && !isImage;
   const subEntries: Entry[] = canPasteAs
     ? [
         { label: 'Plain text', run: () => void pasteGuarded(menu.id, true) },

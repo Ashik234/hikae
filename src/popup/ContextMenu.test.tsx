@@ -76,6 +76,13 @@ test('paste_as_hidden_for_images', () => {
   expect(screen.getByText('Paste')).toBeInTheDocument();
 });
 
+test.each(['json', 'color'] as const)('paste_as_available_for_%s_items', async (kind) => {
+  open(makeItem(1, { kind }));
+  expect(screen.getByText('Paste')).toBeInTheDocument();
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  expect(subLabels()).toEqual(['Plain text', 'UPPERCASE', 'lowercase', 'Title Case', 'Trimmed', 'One line']);
+});
+
 test('markdown_link_only_for_links', async () => {
   open(makeItem(1, { kind: 'link' }));
   await userEvent.hover(screen.getByText('Paste as ▸'));
