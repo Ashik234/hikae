@@ -349,3 +349,19 @@ movable popup. None of these could be fully scripted; tick them after installing
       followed by a click-away within 350 ms still saves the spot; with swapped mouse buttons
       the drag saves; clicking the bar without dragging, then Space or Esc, keeps the
       placement; opening the viewer doesn't change the saved spot.
+
+## v0.1.2 owner checks
+
+Update toggle and the Settings gear. Tick them after installing v0.1.2.
+
+- [ ] **Update to 0.1.2**: the installed v0.1.1 updates itself to 0.1.2 and relaunches with
+      the history intact.
+- [ ] **Toggle default**: Settings, About, Updates shows "Install updates automatically",
+      ticked by default.
+- [ ] **Toggle off**: with it unticked, a later release shows "Update X.Y.Z available" in the
+      tray tooltip and "Install Hikae X.Y.Z" in the tray menu, and does not install by itself;
+      clicking the menu item (or "Install and restart" in About) installs it. Unticking while
+      a downloaded update waits for the popup to close cancels that install.
+- [ ] **Gear and Ctrl+,**: the gear at the right end of the popup's top bar and Ctrl+, (in the
+      list and in the viewer) open Settings and hide the popup. The footer shows
+      "Ctrl , settings".

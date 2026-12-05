@@ -32,6 +32,7 @@ encrypted.
 - **Keyboard first.** ↑/↓ to move, **Enter** to paste into the app you were in,
   **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Delete** to
   remove, **Tab** to move between the shelf, boards and the list, **Esc** to close.
+  The **⚙** button at the right of the top bar (or **Ctrl+,**) opens Settings.
 - **Image viewer.** **Space** opens the selected screenshot large, with the words you
   searched for boxed. While searching, move to it with **↑/↓** first (until then Space
   types a space). In the viewer: **←/→** flip, **Home/End** first/last, **+/−**, the wheel
@@ -63,6 +64,10 @@ that Hikae lives in the tray.
   installs a new version without asking and restarts (a few seconds). While the popup,
   Settings or the welcome window is open it waits, trying again every 10 minutes.
   Tray › Check for updates installs one straight away.
+- **Or updates only when you say so.** Untick **Settings › About › Install updates
+  automatically** and Hikae still checks, but never installs by itself. While an update is
+  waiting, the tray tooltip says "Update X.Y.Z available", the tray menu shows **Install
+  Hikae X.Y.Z**, and About shows **Install and restart**.
 
 ## Using it
 

@@ -4,13 +4,13 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,).
 
-## Next up — v0.1.2 (agreed 2026-12-04, not started)
+## Done in v0.1.2 (agreed 2026-12-04, built 2026-12-05)
 
-Small release. The owner will start it later.
+Small release. Both items are done; the owner checks are in `docs/QA.md`.
 
-### B1 — "Install updates automatically" setting
+### B1 — "Install updates automatically" setting: done in v0.1.2
 - **Why:** updates always install silently today, and there is no way to turn that off. Settings → About only has "Check for updates".
 - **What:**
   - A toggle in Settings → About → Updates, labelled **"Install updates automatically"**, on by default.
@@ -22,7 +22,7 @@ Small release. The owner will start it later.
   - `About.tsx`: the toggle.
   - Tray: the menu item when an update is available.
 
-### B2 — Open Settings from the popup
+### B2 — Open Settings from the popup: done in v0.1.2
 - **Why:** today the only way to reach Settings is the tray icon, which Windows often hides under the "^" overflow.
 - **What:**
   - A ⚙ gear button at the right end of the popup's top bar, after the filter chips. It must not be a drag region.
@@ -74,4 +74,4 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks" section.
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks" and "v0.1.2 owner checks" sections.
