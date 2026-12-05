@@ -61,7 +61,9 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
    release must be the latest non-prerelease one.
 5. Installed copies update themselves within about 6 hours, or at their next start if the
    last check was longer ago. To see it straight away: Tray > Check for updates (or
-   Settings > About > Check for updates) installs it and restarts on `X.Y.Z`.
+   Settings > About > Check for updates). With automatic installs on (the default) that
+   installs it and restarts on `X.Y.Z`; with them off it only shows the update, and
+   Tray > Install Hikae X.Y.Z (or About > Install and restart) installs it.
 
 If a run fails after the tag was pushed, fix the problem, then move the tag
 (`git tag -f vX.Y.Z`, `git push -f origin vX.Y.Z`) and delete any half-made release on

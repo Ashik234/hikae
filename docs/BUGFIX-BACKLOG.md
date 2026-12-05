@@ -9,6 +9,11 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Set `PRAGMA secure_delete = ON`.
 - [ ] The img protocol spawns one OS thread per request; use `spawn_blocking`.
 - [ ] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
+- [ ] Updater: a failed install retries hourly with a full re-download (no backoff).
+- [ ] Tray: "Install Hikae X.Y.Z" gives no visible feedback during the download or on failure. Consider opening About.
+- [ ] `refresh_tooltip` now also rebuilds the menu on every check and hotkey change. Rename it, or only call `set_menu` when the label changes.
+- [ ] The `open_settings` command never returns Err when the Settings window can't be built, so the popup hides anyway (Ruling R2 covers only IPC failure).
+- [ ] v0.1.2 T2 minors: the gear's tile background vs the flat chips; no test for `openSettings` rejecting; the viewer Ctrl+, test asserts only `viewerOpen`; footer fit with 4 hints at minimum width is unmeasured.
 - [ ] Log the WebView2 memory-target warning once, not on every show/hide, on runtimes without `ICoreWebView2_19`.
 - [ ] Blur-path race can leave the visible popup at the Low memory target (performance hint only).
 - [ ] Replace the `profile_paths(Some(d), d, d)` dummy-argument call with an `override_paths(dir)` helper.
