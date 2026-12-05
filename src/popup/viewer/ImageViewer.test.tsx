@@ -72,6 +72,8 @@ beforeEach(() => {
           return copyTextImpl();
         case 'paste_item':
           return 'pasted';
+        case 'save_image_to_downloads':
+          return 'Hikae-2026-12-05-143207.png';
         case 'get_settings':
           return { theme: 'system' };
         case 'ui_info':
@@ -461,4 +463,11 @@ test('copy_all_failure_warns_with_the_error_kind_only', async () => {
   expect(warn).toHaveBeenCalledWith('copy failed', 'denied');
   expect(warn.mock.calls.flat().join(' ')).not.toContain('alpha');
   warn.mockRestore();
+});
+
+test('viewer_has_save_button', async () => {
+  const dialog = await openViewer();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save to Downloads' }));
+  await vi.waitFor(() => expect(called('save_image_to_downloads')[0]?.args).toEqual({ id: 1 }));
+  expect(await screen.findByText('Saved Hikae-2026-12-05-143207.png')).toBeInTheDocument();
 });

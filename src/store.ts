@@ -60,6 +60,10 @@ export interface PopupState {
   menu: { id: number; x: number; y: number } | null;
   /** The context menu's "Paste as" submenu is open (Esc closes it before the menu). */
   menuSubOpen: boolean;
+  /** A short popup note ("Saved …"); `seq` restarts its timer when the same text repeats. */
+  note: { text: string; seq: number } | null;
+  showNote(text: string): void;
+  clearNote(): void;
   /** True from a query/filter/summon change until the matching refresh has landed. */
   pending: boolean;
   setQuery(q: string): void;
@@ -114,6 +118,7 @@ const initial = {
   boardsIndex: 0,
   menu: null as PopupState['menu'],
   menuSubOpen: false,
+  note: null as PopupState['note'],
 };
 
 export const usePopupStore = create<PopupState>((set, get) => ({
@@ -197,6 +202,14 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     set((s) => ({
       selected: Math.max(0, Math.min(s.selected + delta, s.items.length - 1)),
     }));
+  },
+
+  showNote(text) {
+    set((s) => ({ note: { text, seq: (s.note?.seq ?? 0) + 1 } }));
+  },
+
+  clearNote() {
+    set({ note: null });
   },
 
   reset() {

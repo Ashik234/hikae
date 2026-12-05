@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PasteTransform } from '../api';
 import { usePopupStore } from '../store';
+import { copyImageFile, saveImage } from './menuActions';
 import { findItem, pasteAsGuarded, pasteGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
 
@@ -48,6 +49,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const [subActive, setSubActive] = useState(0);
 
   const kind = item?.kind;
+  const isImage = kind === 'image';
   const canPasteAs = kind === 'text' || kind === 'link' || kind === 'code';
   const subEntries: Entry[] = canPasteAs
     ? [
@@ -67,6 +69,12 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
       disabled: rowIndex < 0, // the preview follows the list selection
       run: () => usePopupStore.setState({ selected: rowIndex, previewOpen: true }),
     },
+    ...(isImage
+      ? [
+          { label: 'Save to Downloads', run: () => void saveImage(menu.id) },
+          { label: 'Copy as file', run: () => void copyImageFile(menu.id) },
+        ]
+      : []),
     { label: 'Add to board…', run: () => usePopupStore.setState({ pickerOpen: true, pickerItemId: menu.id }) },
     { label: isPinned ? 'Unpin' : 'Pin', disabled: !pinned, run: () => void pinToBoard(menu.id, true) },
     { label: 'Delete', run: () => void removeItem(menu.id) },

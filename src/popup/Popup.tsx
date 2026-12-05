@@ -6,6 +6,7 @@ import BoardsRow from './BoardsRow';
 import ContextMenu from './ContextMenu';
 import FrequentShelf from './FrequentShelf';
 import ItemList from './ItemList';
+import PopupNote from './PopupNote';
 import Preview from './Preview';
 import SearchBar from './SearchBar';
 import { useDragSave } from './useDragSave';
@@ -94,6 +95,7 @@ export default function Popup() {
           <ContextMenu />
         </>
       )}
+      <PopupNote />
     </div>
   );
 }

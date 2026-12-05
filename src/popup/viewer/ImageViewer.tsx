@@ -3,6 +3,8 @@ import { copyOcrText, imgUrl, itemDetail } from '../../api';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
+import { DownloadIcon } from '../icons';
+import { saveImage } from '../menuActions';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
 import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
@@ -53,6 +55,16 @@ function InfoLine(props: {
         onClick={onTogglePanel}
       >
         <kbd>T</kbd> text
+      </button>
+      <button
+        type="button"
+        className="viewer-button"
+        aria-label="Save to Downloads"
+        title="Save to Downloads"
+        onMouseDown={keepFocus}
+        onClick={() => void saveImage(item.id)}
+      >
+        <DownloadIcon />
       </button>
       <button
         type="button"

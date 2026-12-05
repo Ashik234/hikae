@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::clipboard;
+use crate::export;
 use crate::ingest::Workers;
 use crate::linkmeta;
 use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
@@ -124,6 +125,39 @@ pub fn copy_ocr_text(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String
         Some(text) => clipboard::write_text(&text).map(|_| ()).map_err(|e| e.to_string()),
         None => Err("no OCR text".to_string()),
     }
+}
+
+/// The item's PNG bytes, or an error when it is not an image.
+fn image_png(store: &Store, id: i64) -> Result<Vec<u8>, String> {
+    match store.payload(id) {
+        Ok(Some(Payload::Image { png, .. })) => Ok(png),
+        Ok(_) => Err("not an image".to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Writes the item's PNG into `dir` under a fresh `Hikae-….png` name; returns the path.
+fn write_png_unique(dir: &std::path::Path, png: &[u8]) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = export::unique_path(dir, &export::file_name(export::local_now()));
+    std::fs::write(&path, png).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Saves an image item to the Downloads folder, with no dialog; returns the file name.
+#[tauri::command(async)]
+pub fn save_image_to_downloads(store: State<'_, Arc<Store>>, id: i64) -> Result<String, String> {
+    let png = image_png(&store, id)?;
+    let path = write_png_unique(&export::downloads_dir()?, &png)?;
+    Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+/// Writes an image item to `%TEMP%\Hikae` and puts that file on the clipboard (not recorded as history).
+#[tauri::command(async)]
+pub fn copy_image_as_file(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
+    let png = image_png(&store, id)?;
+    let path = write_png_unique(&export::temp_dir(), &png)?;
+    clipboard::write_file_drop(&path).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The text to copy, or None when there is nothing worth putting on the clipboard.

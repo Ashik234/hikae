@@ -5,15 +5,22 @@ import { usePopupStore } from '../store';
 import { makeItem } from '../test-utils';
 import type { ItemSummary } from '../types';
 import ContextMenu from './ContextMenu';
+import PopupNote from './PopupNote';
 
 type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
+let saveImpl: () => unknown;
 
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 
 function open(item: ItemSummary) {
   usePopupStore.setState({ items: [item], frequent: [], boards: [], menu: { id: item.id, x: 20, y: 20 } });
-  render(<ContextMenu />);
+  render(
+    <>
+      <ContextMenu />
+      <PopupNote />
+    </>,
+  );
 }
 
 const subLabels = () =>
@@ -23,9 +30,11 @@ const subLabels = () =>
 
 beforeEach(() => {
   calls = [];
+  saveImpl = () => 'Hikae-2026-12-05-143207.png';
   usePopupStore.getState().reset();
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd === 'save_image_to_downloads') return saveImpl();
     return cmd === 'paste_item' || cmd === 'paste_item_as' ? 'pasted' : null;
   });
 });
@@ -94,4 +103,49 @@ test('submenu_keyboard', async () => {
   await vi.waitFor(() => expect(called('paste_item_as')).toHaveLength(1));
 
   expect(called('paste_item_as')[0].args).toEqual({ id: 1, transform: 'upper' });
+});
+
+const menuLabels = () => screen.getAllByRole('menuitem').map((m) => m.textContent);
+
+test('image_menu_has_save_and_copy_file', () => {
+  open(makeItem(1, { kind: 'image' }));
+  const labels = menuLabels();
+  const at = labels.indexOf('Preview');
+  expect(labels.slice(at + 1, at + 3)).toEqual(['Save to Downloads', 'Copy as file']);
+});
+
+test('text_menu_has_no_save_or_copy_file', () => {
+  open(makeItem(1));
+  expect(screen.queryByText('Save to Downloads')).not.toBeInTheDocument();
+  expect(screen.queryByText('Copy as file')).not.toBeInTheDocument();
+});
+
+test('save_to_downloads_shows_the_saved_note', async () => {
+  open(makeItem(1, { kind: 'image' }));
+  await userEvent.click(screen.getByText('Save to Downloads'));
+  expect(await screen.findByText('Saved Hikae-2026-12-05-143207.png')).toBeInTheDocument();
+  expect(called('save_image_to_downloads')[0].args).toEqual({ id: 1 });
+});
+
+test('save_failure_shows_the_error_note', async () => {
+  saveImpl = () => {
+    throw 'disk full';
+  };
+  open(makeItem(1, { kind: 'image' }));
+  await userEvent.click(screen.getByText('Save to Downloads'));
+  expect(await screen.findByText('Couldn’t save the image')).toBeInTheDocument();
+});
+
+test('copy_as_file_shows_the_copied_note', async () => {
+  open(makeItem(1, { kind: 'image' }));
+  await userEvent.click(screen.getByText('Copy as file'));
+  expect(await screen.findByText('Copied as file')).toBeInTheDocument();
+  expect(called('copy_image_as_file')[0].args).toEqual({ id: 1 });
+});
+
+test('the_note_clears_itself_after_a_moment', async () => {
+  open(makeItem(1, { kind: 'image' }));
+  await userEvent.click(screen.getByText('Copy as file'));
+  await screen.findByText('Copied as file');
+  await vi.waitFor(() => expect(screen.queryByText('Copied as file')).not.toBeInTheDocument(), { timeout: 3000 });
 });

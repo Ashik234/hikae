@@ -1,10 +1,12 @@
 //! Writing to the clipboard (text, or image as "PNG" + CF_DIB).
 
+use std::path::Path;
 use std::sync::atomic::Ordering;
 
+use windows::core::w;
 use windows::Win32::Foundation::{E_INVALIDARG, GlobalFree, HANDLE};
 use windows::Win32::System::DataExchange::{
-    EmptyClipboard, GetClipboardSequenceNumber, SetClipboardData,
+    EmptyClipboard, GetClipboardSequenceNumber, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
@@ -12,6 +14,9 @@ use super::formats::{CF_DIB, CF_UNICODETEXT, registered};
 use super::{ClipError, LAST_SELF_WRITE_SEQ, OpenGuard, lock_clipboard};
 use crate::imaging;
 use crate::model::Payload;
+
+/// Clipboard format 15 (a list of files).
+const CF_HDROP: u32 = 15;
 
 /// Puts `p` on the clipboard and returns the clipboard sequence number after the write.
 /// An image whose PNG cannot be decoded (within the size limits) is rejected with
@@ -35,6 +40,32 @@ pub fn write_text(s: &str) -> Result<u32, ClipError> {
         .flat_map(u16::to_le_bytes)
         .collect();
     write_formats(&[(CF_UNICODETEXT, &utf16)])
+}
+
+/// Puts the file at `path` on the clipboard the way Explorer does for a copy: `CF_HDROP`
+/// plus "Preferred DropEffect" = `DROPEFFECT_COPY`, so a paste copies rather than moves it.
+pub fn write_file_drop(path: &Path) -> Result<u32, ClipError> {
+    let drop = drop_files_bytes(path);
+    let effect = DROPEFFECT_COPY.to_le_bytes();
+    // SAFETY: a NUL-terminated constant.
+    let effect_fmt = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };
+    write_formats(&[(CF_HDROP, &drop), (effect_fmt, &effect)])
+}
+
+const DROPEFFECT_COPY: u32 = 1;
+
+/// A DROPFILES header (`pFiles` = 20, no point, not non-client, wide) followed by the wide
+/// path, its NUL and the list's final NUL.
+fn drop_files_bytes(path: &Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut b = Vec::new();
+    b.extend_from_slice(&20u32.to_le_bytes()); // pFiles
+    b.extend_from_slice(&[0; 12]); // pt.x, pt.y, fNC
+    b.extend_from_slice(&1u32.to_le_bytes()); // fWide
+    for unit in path.as_os_str().encode_wide().chain([0, 0]) {
+        b.extend_from_slice(&unit.to_le_bytes());
+    }
+    b
 }
 
 /// Replaces the clipboard content with `formats` and records the resulting sequence
@@ -129,6 +160,17 @@ mod tests {
         // SAFETY: plain Win32 query.
         let now = unsafe { GetClipboardSequenceNumber() };
         assert_eq!(LAST_SELF_WRITE_SEQ.load(Ordering::SeqCst), now);
+    }
+
+    #[test]
+    fn drop_files_layout() {
+        let b = drop_files_bytes(Path::new(r"C:\t\a.png"));
+        assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()), 20); // pFiles
+        assert_eq!(&b[4..16], &[0; 12]); // pt, fNC
+        assert_eq!(u32::from_le_bytes(b[16..20].try_into().unwrap()), 1); // fWide
+        let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let expect: Vec<u16> = r"C:\t\a.png".encode_utf16().chain([0, 0]).collect();
+        assert_eq!(wide, expect);
     }
 
     #[test]

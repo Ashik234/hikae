@@ -477,3 +477,23 @@
 .footer kbd + kbd {
   margin-left: -1px;
 }
+
+/* A short confirmation ("Saved …"), above the footer; same look as the viewer note. */
+.popup-note {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: 80%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: 12px;
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

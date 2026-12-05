@@ -2,6 +2,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod crypto;
 pub mod detect;
+pub mod export;
 pub mod frecency;
 pub mod grab;
 pub mod imaging;
@@ -266,6 +267,11 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
 
+    // Copy-as-file leftovers: once per start, off the main thread.
+    std::thread::spawn(|| {
+        export::clean_old(&export::temp_dir(), std::time::SystemTime::now(), export::TEMP_MAX_AGE);
+    });
+
     // Off the main thread: the prune can wait on the store lock or run long.
     {
         let (store, handle) = (store.clone(), app.handle().clone());
@@ -409,6 +415,8 @@ pub fn run() {
             commands::delete_item,
             commands::copy_ocr_text,
             commands::copy_text,
+            commands::save_image_to_downloads,
+            commands::copy_image_as_file,
             commands::get_settings,
             commands::update_settings,
             commands::popup_drag_begin,

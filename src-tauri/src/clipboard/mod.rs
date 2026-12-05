@@ -17,7 +17,7 @@ use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
 pub use owner::owner_exe;
 pub use read::{ClipHeader, RawClip, ReadOutcome, read_clipboard, read_clipboard_gated};
 pub use watcher::spawn_watcher;
-pub use write::{write_payload, write_text};
+pub use write::{write_file_drop, write_payload, write_text};
 
 #[derive(thiserror::Error, Debug)]
 pub enum ClipError {
