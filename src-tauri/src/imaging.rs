@@ -70,6 +70,9 @@ pub fn png_dimensions(b: &[u8]) -> Option<(u32, u32)> {
     }
     let w = u32::from_be_bytes(b.get(16..20)?.try_into().ok()?);
     let h = u32::from_be_bytes(b.get(20..24)?.try_into().ok()?);
+    if w == 0 || h == 0 {
+        return None;
+    }
     Some((w, h))
 }
 
@@ -153,6 +156,15 @@ mod tests {
         b[29..33].copy_from_slice(&crc.to_be_bytes());
         assert_eq!(png_dimensions(&b), Some((100_000, 100_000)));
         assert!(decode_png(&b).is_none());
+    }
+
+    #[test]
+    fn png_zero_size_is_none() {
+        let mut b = png(1, 1);
+        b[16..20].copy_from_slice(&0u32.to_be_bytes());
+        let crc = crc32(&b[12..29]);
+        b[29..33].copy_from_slice(&crc.to_be_bytes());
+        assert_eq!(png_dimensions(&b), None);
     }
 
     #[test]

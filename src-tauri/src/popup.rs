@@ -75,7 +75,7 @@ pub fn is_foreign_target(hwnd: isize, own_pid: u32, class_name: &str, window_pid
     hwnd != 0 && window_pid != own_pid && !SHELL_CLASSES.contains(&class_name)
 }
 
-const SHELL_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+const SHELL_CLASSES: [&str; 4] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"];
 
 /// The window the popup was summoned over; paste returns focus to it.
 pub struct PasteTarget(pub Mutex<Option<isize /*HWND*/>>);
@@ -831,6 +831,12 @@ pub fn apply_backdrop(win: &WebviewWindow) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_is_not_a_paste_target() {
+        assert!(!is_foreign_target(1, 10, "Progman", 20));
+        assert!(!is_foreign_target(1, 10, "WorkerW", 20));
+    }
 
     #[test]
     fn grab_off_when_equal_to_active_popup_hotkey() {

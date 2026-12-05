@@ -62,6 +62,11 @@ fn install_failed_result(version: &str) -> UpdateResult {
     UpdateResult::InstallFailed { version: version.to_string(), message: INSTALL_FAILED.to_string() }
 }
 
+/// What a failed automatic download or install publishes, so About shows it.
+fn background_failure_result(version: &str) -> UpdateResult {
+    install_failed_result(version)
+}
+
 
 impl UpdateResult {
     fn from_check(r: &Result<Option<UpdateInfo>, String>) -> Self {
@@ -354,6 +359,7 @@ fn install_when_idle(app: &AppHandle) {
             Err(e) => {
                 log::warn!("downloading update failed: {e}; retrying at the next cycle");
                 state.record_install_failure(crate::now_ms());
+                publish(app, background_failure_result(&version));
                 return;
             }
         }
@@ -374,7 +380,7 @@ fn install_when_idle(app: &AppHandle) {
                 if let Err(e) = update.install(&bytes) {
                     log::warn!("installing update failed: {e}; retrying at the next cycle");
                     state.record_install_failure(crate::now_ms());
-                    publish(app, UpdateResult::Available { version });
+                    publish(app, background_failure_result(&version));
                 }
                 return;
             }
@@ -474,8 +480,16 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         Action, AfterCheck, NOT_CONFIGURED, after_check, scheduled_action, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
-        wake_after_ms, retry_install_allowed, install_failed_result, INSTALL_FAILED,
+        wake_after_ms, retry_install_allowed, install_failed_result, INSTALL_FAILED, background_failure_result,
     };
+
+    #[test]
+    fn background_failure_is_published_as_install_failed() {
+        assert_eq!(
+            background_failure_result("0.2.0"),
+            UpdateResult::InstallFailed { version: "0.2.0".into(), message: INSTALL_FAILED.into() }
+        );
+    }
 
     const MINUTE: i64 = 60 * 1000;
     const HOUR: i64 = 3600 * 1000;
