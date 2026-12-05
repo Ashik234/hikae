@@ -139,9 +139,7 @@ fn image_png(store: &Store, id: i64) -> Result<Vec<u8>, String> {
 /// Writes the item's PNG into `dir` under a fresh `Hikae-….png` name; returns the path.
 fn write_png_unique(dir: &std::path::Path, png: &[u8]) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = export::unique_path(dir, &export::file_name(export::local_now()));
-    std::fs::write(&path, png).map_err(|e| e.to_string())?;
-    Ok(path)
+    export::write_unique(dir, &export::file_name(export::local_now()), png).map_err(|e| e.to_string())
 }
 
 /// Saves an image item to the Downloads folder, with no dialog; returns the file name.

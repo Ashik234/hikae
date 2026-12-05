@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { copyImageAsFile, saveImageToDownloads } from '../api';
 import { usePopupStore } from '../store';
+import { errorKind } from './viewer/copy';
 
 /** Opens the context menu for an item at the pointer. */
 export function openMenu(e: MouseEvent, id: number) {
@@ -14,7 +15,7 @@ export async function saveImage(id: number): Promise<void> {
   try {
     showNote(`Saved ${await saveImageToDownloads(id)}`);
   } catch (err) {
-    console.warn('save image failed', err);
+    console.warn('save image failed', errorKind(err));
     showNote('Couldn’t save the image');
   }
 }
@@ -26,7 +27,7 @@ export async function copyImageFile(id: number): Promise<void> {
     await copyImageAsFile(id);
     showNote('Copied as file');
   } catch (err) {
-    console.warn('copy as file failed', err);
+    console.warn('copy as file failed', errorKind(err));
     showNote('Couldn’t save the image');
   }
 }

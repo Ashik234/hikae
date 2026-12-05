@@ -143,6 +143,18 @@ test('save_failure_shows_the_error_note', async () => {
   expect(await screen.findByText('Couldn’t save the image')).toBeInTheDocument();
 });
 
+test('save_failure_logs_only_the_error_kind', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  saveImpl = () => {
+    throw new Error('C:\\Users\\someone\\Downloads is read-only');
+  };
+  open(makeItem(1, { kind: 'image' }));
+  await userEvent.click(screen.getByText('Save to Downloads'));
+  await screen.findByText('Couldn’t save the image');
+  expect(warn.mock.calls.flat().map(String).join(' ')).not.toContain('someone');
+  warn.mockRestore();
+});
+
 test('copy_as_file_shows_the_copied_note', async () => {
   open(makeItem(1, { kind: 'image' }));
   await userEvent.click(screen.getByText('Copy as file'));

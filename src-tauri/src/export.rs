@@ -30,17 +30,27 @@ pub fn local_now() -> (i32, u32, u32, u32, u32, u32) {
     )
 }
 
-/// `name` inside `dir`, or `stem-2.png`, `stem-3.png`, ... when that file exists.
-pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    let first = dir.join(name);
-    if !first.exists() {
-        return first;
-    }
+/// Writes `bytes` to `name` inside `dir`, or `stem-2.png`, `stem-3.png`, ... when that name
+/// is taken. The file is created exclusively, so two saves can never overwrite each other.
+pub fn write_unique(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::{ErrorKind, Write};
     let stem = name.strip_suffix(".png").unwrap_or(name);
-    (2u32..)
-        .map(|n| dir.join(format!("{stem}-{n}.png")))
-        .find(|p| !p.exists())
-        .expect("an unused name exists")
+    for n in 1u32.. {
+        let path = if n == 1 { dir.join(name) } else { dir.join(format!("{stem}-{n}.png")) };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes) {
+                    drop(f);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("the name counter does not run out")
 }
 
 /// The user's Downloads folder (`FOLDERID_Downloads`).
@@ -89,13 +99,13 @@ mod tests {
     }
 
     #[test]
-    fn unique_path_adds_suffix() {
+    fn write_unique_never_overwrites() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(unique_path(dir.path(), "a.png"), dir.path().join("a.png"));
-        std::fs::write(dir.path().join("a.png"), b"x").unwrap();
-        assert_eq!(unique_path(dir.path(), "a.png"), dir.path().join("a-2.png"));
-        std::fs::write(dir.path().join("a-2.png"), b"x").unwrap();
-        assert_eq!(unique_path(dir.path(), "a.png"), dir.path().join("a-3.png"));
+        assert_eq!(write_unique(dir.path(), "a.png", b"one").unwrap(), dir.path().join("a.png"));
+        assert_eq!(write_unique(dir.path(), "a.png", b"two").unwrap(), dir.path().join("a-2.png"));
+        assert_eq!(write_unique(dir.path(), "a.png", b"three").unwrap(), dir.path().join("a-3.png"));
+        assert_eq!(std::fs::read(dir.path().join("a.png")).unwrap(), b"one");
+        assert_eq!(std::fs::read(dir.path().join("a-2.png")).unwrap(), b"two");
     }
 
     #[test]
