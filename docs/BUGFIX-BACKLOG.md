@@ -10,6 +10,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] The img protocol spawns one OS thread per request; use `spawn_blocking`.
 - [ ] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
 - [x] Updater: a failed install retries hourly with a full re-download (no backoff).
+- [x] Background update download/install failure is now shown in About (v0.1.3).
 - [x] Tray: "Install Hikae X.Y.Z" gives no visible feedback during the download or on failure. Consider opening About.
 - [ ] `refresh_tooltip` now also rebuilds the menu on every check and hotkey change. Rename it, or only call `set_menu` when the label changes.
 - [ ] The `open_settings` command never returns Err when the Settings window can't be built, so the popup hides anyway (Ruling R2 covers only IPC failure).
@@ -18,7 +19,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Blur-path race can leave the visible popup at the Low memory target (performance hint only).
 - [ ] Replace the `profile_paths(Some(d), d, d)` dummy-argument call with an `override_paths(dir)` helper.
 - [ ] Add "capture → stored ≤ 50 ms" (spec §9) to the QA measurements.
-- [ ] `png_dimensions` returns `Some((0, N))`, so `TooLarge` blocks the DIB fallback next to a malformed PNG (`imaging.rs`, `check_block` in `clipboard/read.rs`). Make zero sizes `None`.
+- [x] `png_dimensions` returns `Some((0, N))`, so `TooLarge` blocks the DIB fallback next to a malformed PNG (`imaging.rs`, `check_block` in `clipboard/read.rs`). Make zero sizes `None`.
 - [ ] The gate precedence test checks rules one at a time; `privacy::decide` checks pause first (gate test in `ingest.rs`). Add a test with several rules matching at once.
 - [ ] The `clipboard_win` huge-header tests cannot tell header rejection from decode failure (`tests/clipboard_win.rs`).
 - [ ] `read_dword` copies the whole privacy-flag block (`clipboard/formats.rs`); read 4 bytes in place.
@@ -28,7 +29,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Migration: a restore error masks the migration error (`store/migrations.rs`); migrating is untimed on large histories and needs about 4x transient disk (add `wal_checkpoint(TRUNCATE)` after migrating); `INDEXED BY idx_items_frecency` hard-fails if a future migration drops the index (`store/search.rs`).
 - [ ] Link rules: standard base64 tokens containing `+` or `/` slip past the opaque-token check (`detect.rs`).
 - [ ] Panic hook: `log::error!` inside the hook could block on the logger lock, and panics before the logger exists go unrecorded (`lib.rs`).
-- [ ] Paste target: the desktop windows `Progman` / `WorkerW` are still accepted (`paste.rs`).
+- [x] Paste target: the desktop windows `Progman` / `WorkerW` are still accepted (`paste.rs`).
 - [ ] Popup: no tests for Enter / Ctrl+N with empty fresh results or N > rows; typing after Enter during the settle uses the Enter-time query; `fresh = true` default parameter in `useKeyboard`; no timeout on `settle()`; a blank list (no message) after a failed refresh; Ctrl+1-9 waits `setTimeout(0)` for row hints (assumes passive effects have flushed).
 - [ ] Preview: the `large_code_renders_plain` inputs assertion is weak; no test for over-cap or malformed JSON.
 - [ ] Search tests: no test asserts a board-scoped *text* search excludes non-board items (the scope test was reworked to unboosted links; only the empty-query board case remains at `store_search.rs:126`).

@@ -4,15 +4,14 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots, OCR and viewer fixes).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes).
 
 ## Next versions (features only, 2026-12-05)
 
-1. **v0.1.3:** select and copy text in screenshots (A3). Done.
-2. **I15:** grab text from anywhere on the screen.
-3. **I3:** auto-hide secrets.
-4. **I2:** clean links.
-5. The rest of the ideas, by the owner's choice.
+1. **v0.1.3:** select and copy text in screenshots (A3), grab text from the screen (I15), Paste as (I1) and save image as file (I18). Done, one combined release.
+2. **I3:** auto-hide secrets.
+3. **I2:** clean links.
+4. The rest of the ideas, by the owner's choice.
 
 Each version bundles at least 5 items (features, upgrades, bug fixes).
 
@@ -70,7 +69,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 
 | # | Idea | What it gives you | Size |
 |---|---|---|---|
-| I1 | **Paste as…** menu | Paste plain, UPPERCASE, lowercase, trimmed, joined on one line, or as a Markdown link. Shift+Enter today is only plain. | S |
+| I1 | **Paste as…** menu (done in v0.1.3) | Paste plain, UPPERCASE, lowercase, trimmed, joined on one line, or as a Markdown link. Shift+Enter today is only plain. | S |
 | I2 | **Clean links on copy** | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
 | I3 | **Auto-expire secrets** | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
 | I4 | **Paste queue** | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
@@ -84,10 +83,10 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I12 | **JSON and code tools** | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
-| I15 | **Grab text from the screen** | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
+| I15 | **Grab text from the screen** (done in v0.1.3) | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
 | I16 | **Append mode** | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
 | I17 | **Copied files** | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
-| I18 | **Save image as file** | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
+| I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
 
 ## Launch checklist (reference only)

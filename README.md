@@ -41,6 +41,17 @@ encrypted.
   With the text panel open, **drag across words** on a screenshot to select them and copy
   with **Ctrl+C** or the Copy button (**Shift+drag** still pans; double-click a word selects
   its line).
+- **Grab text from the screen.** Press **Win+Shift+X** (or Tray › Grab text from screen), drag a
+  box around any text on any monitor, and it is read with the built-in OCR, copied to the
+  clipboard and saved to history. Esc, right-click or switching away cancels. Change the
+  shortcut in **Settings › General › Grab text shortcut**. The screen snapshot lives in memory
+  only.
+- **Paste as…** Right-click a text, link or code item › **Paste as** for Plain text,
+  UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links only) Markdown link. The
+  stored item is not changed.
+- **Save to Downloads / Copy as file.** Right-click a screenshot (or use the viewer's button)
+  to save it as a PNG in Downloads, or copy it as a file to paste into Explorer or an upload
+  box that won't take a pasted image.
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
   default), can be paused from the tray, and encrypts its database at rest.
@@ -82,6 +93,7 @@ that Hikae lives in the tray.
 - If Win+Alt+V is taken by another program, Hikae falls back to **Ctrl+Alt+V** and says so
   in Settings and in the tray tooltip. You can choose any shortcut with Ctrl, Alt or Win in
   **Settings › General**.
+- Press **Win+Shift+X** to grab text from anywhere on the screen (see Features).
 - Right-click the tray icon to pause recording (5 minutes, 1 hour or until resumed), open
   Settings or check for updates.
 - **OCR needs a Windows language with OCR support.** Most installed display languages have

@@ -368,7 +368,7 @@ Update toggle and the Settings gear. Tick them after installing v0.1.2.
 
 ## v0.1.3 owner checks
 
-Select and copy text in screenshots, plus the small fixes. Tick them after installing v0.1.3.
+Select and copy text in screenshots, grab text from the screen, Paste as, saving images, plus the small fixes. Tick them after installing v0.1.3.
 
 - [ ] **Select words**: in the viewer with the text panel open (`T`), drag across words on a
       screenshot; Copy (the floating button or Ctrl+C) pastes only those words.
@@ -386,3 +386,31 @@ Select and copy text in screenshots, plus the small fixes. Tick them after insta
 - [ ] **Pan clamp**: a panned image cannot be dragged out of view.
 - [ ] **Tray install**: "Install Hikae X.Y.Z" in the tray opens Settings, About first.
 - [ ] **Gear**: the popup's gear button is flat at rest, like the filter chips.
+- [ ] **Grab text, one monitor**: Win+Shift+X freezes and dims the screen with the hint "Drag a
+      box around the text · Esc to cancel"; dragging a box over text shows "✓ Copied N words"
+      and the text pastes correctly.
+- [ ] **Grab text, two monitors**: the same on two monitors, including one at 125% or 150%
+      scaling and one placed left of the primary. Dragging onto the other monitor does not
+      cancel.
+- [ ] **Grab cancel**: Esc, right-click and Alt+Tab each cancel without copying anything.
+- [ ] **Grab on a blank area**: shows "No text found" and leaves the clipboard alone.
+- [ ] **Grab while paused**: the text reaches the clipboard, but no history item appears.
+- [ ] **Grab from the tray**: Tray, "Grab text from screen" works.
+- [ ] **Grab shortcut setting**: in Settings, General, "Grab text shortcut", changing it works,
+      "Turn off" disables it, a key held by another app shows "{Key} is in use by another
+      app. Choose another.", and the Hikae shortcut shows "Same as the Hikae shortcut.
+      Choose another." Changing the popup shortcut keeps grab working.
+- [ ] **Grab speed**: the overlay appears quickly after the shortcut (note if it feels slow).
+- [ ] **Paste as**: right-click a text, link or code item, Paste as: Plain text, UPPERCASE,
+      lowercase, Title Case, Trimmed (keeps indentation), One line each paste the expected
+      text; "Markdown link" appears only for links; the stored item is unchanged; Esc closes
+      only the submenu.
+- [ ] **Save to Downloads**: right-click an image, Save to Downloads (and the viewer button):
+      the file appears in Downloads named like `Hikae-2026-12-05-143207.png`, a second save in
+      the same second gets a `-2` suffix, and the note says "Saved …".
+- [ ] **Copy as file**: right-click an image, Copy as file: the note says "Copied as file" and
+      Ctrl+V pastes the file into Explorer and into a browser upload box.
+- [ ] **Update failure shown**: if a background update download or install fails, About shows
+      the failure (check this only if it happens).
+- [ ] **Desktop paste**: with the desktop focused, pasting from the popup does not type
+      anything.
