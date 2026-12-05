@@ -71,6 +71,24 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I12 | **JSON and code tools** | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
+| I15 | **Grab text from the screen** | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
+| I16 | **Append mode** | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
+| I17 | **Copied files** | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
+| I18 | **Save image as file** | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
+| I19 | **Duplicate cleanup** | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
+
+## Launch readiness (for sharing on LinkedIn/Reddit, suggested 2026-12-05)
+
+Things that decide whether strangers install it and keep it, more than any single feature.
+
+| # | Item | Why it matters |
+|---|---|---|
+| L1 | **Trusted installer** | The installer is unsigned, so Windows shows "Windows protected your PC" and many people stop there. Options: publish on the Microsoft Store (free for individuals; the Store signs it), free open-source signing (SignPath Foundation), or Azure Trusted Signing (~US$10/month). |
+| L2 | **winget** | `winget install Hikae` is how many Windows power users (Reddit's audience) install tools. |
+| L3 | **Demo GIF and landing page** | A 20-second GIF in the README (search a screenshot by its text, paste) and a one-page site on GitHub Pages. The post links there. |
+| L4 | **Privacy page** | One short page: everything stays on your PC, encrypted, no telemetry, no account. Reddit will ask. |
+| L5 | **Feedback path** | Issue templates (bug, idea) and a "Send feedback" link in Settings → About. |
+| L6 | **First-run polish** | A 3-step welcome showing the shortcut, search-in-images and boards; checked on a clean Windows 10 and 11 install, high-DPI and two monitors. |
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
