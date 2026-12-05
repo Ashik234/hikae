@@ -186,6 +186,13 @@ test('grab shortcut in use by another app says so', async () => {
   expect(await screen.findByText('Win+Shift+X is in use by another app. Choose another.')).toBeInTheDocument();
 });
 
+test('grab shortcut equal to the active popup key says so', async () => {
+  settings = { ...base, hotkey: 'Super+Alt+V', grabHotkey: 'Control+Alt+V' };
+  uiInfoResult = { ...ui, hotkey: 'Control+Alt+V', hotkeyFellBack: true, grabHotkey: null };
+  render(<Settings />);
+  expect(await screen.findByText('Same as the Hikae shortcut. Choose another.')).toBeInTheDocument();
+});
+
 test('shift-only and Tab presses are never recorded as the shortcut', async () => {
   render(<Settings />);
   const button = await screen.findByRole('button', { name: /Change shortcut/ });

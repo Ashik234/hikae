@@ -374,9 +374,9 @@ fn on_hotkey(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
 }
 
 /// The grab shortcut to register: none when it is off (empty) or equals the popup key
-/// that is actually active (compared case-insensitively).
+/// that is actually active (compared by meaning).
 pub fn grab_to_register<'a>(grab: &'a str, popup_active: Option<&str>) -> Option<&'a str> {
-    if grab.is_empty() || popup_active.is_some_and(|p| p.eq_ignore_ascii_case(grab)) {
+    if grab.is_empty() || popup_active.is_some_and(|p| crate::settings::same_shortcut(p, grab)) {
         return None;
     }
     Some(grab)
@@ -835,6 +835,11 @@ mod tests {
     #[test]
     fn grab_off_when_equal_to_active_popup_hotkey() {
         assert_eq!(grab_to_register("Super+Shift+X", Some("super+shift+x")), None);
+    }
+
+    #[test]
+    fn grab_comparison_ignores_modifier_order() {
+        assert_eq!(grab_to_register("Shift+Super+X", Some("Super+Shift+X")), None);
     }
 
     #[test]

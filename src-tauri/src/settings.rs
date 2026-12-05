@@ -123,6 +123,23 @@ pub fn validate_hotkey(hotkey: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether two shortcut strings mean the same keys (modifier order and case don't matter).
+/// Strings that don't parse are compared as text, ignoring case.
+pub fn same_shortcut(a: &str, b: &str) -> bool {
+    match (a.parse::<Shortcut>(), b.parse::<Shortcut>()) {
+        (Ok(x), Ok(y)) => x.mods == y.mods && x.key == y.key,
+        _ => a.eq_ignore_ascii_case(b),
+    }
+}
+
+/// An old file may hold the same shortcut for both actions; the grab shortcut then goes off.
+fn normalise(mut s: Settings) -> Settings {
+    if !s.grab_hotkey.is_empty() && same_shortcut(&s.grab_hotkey, &s.hotkey) {
+        s.grab_hotkey = String::new();
+    }
+    s
+}
+
 /// Checks settings coming from a window before they are applied: a changed hotkey must
 /// be valid, limits must not be 0 (that would delete everything), and blank ignore-list
 /// entries are dropped. An unchanged hotkey is not re-checked, so a hand-edited file
@@ -134,8 +151,15 @@ pub fn sanitize(old: &Settings, mut new: Settings) -> Result<Settings, String> {
     if new.grab_hotkey != old.grab_hotkey && !new.grab_hotkey.is_empty() {
         validate_hotkey(&new.grab_hotkey)?;
     }
-    if !new.grab_hotkey.is_empty() && new.grab_hotkey.eq_ignore_ascii_case(&new.hotkey) {
-        return Err("That shortcut already opens Hikae.".to_string());
+    // Only a change can introduce a clash; an unchanged pair (e.g. from an old file) never
+    // blocks other changes.
+    if !new.grab_hotkey.is_empty() && same_shortcut(&new.grab_hotkey, &new.hotkey) {
+        if new.grab_hotkey != old.grab_hotkey {
+            return Err("That shortcut already opens Hikae.".to_string());
+        }
+        if new.hotkey != old.hotkey {
+            return Err("That shortcut is used for grab text.".to_string());
+        }
     }
     if new.max_items == Some(0) {
         return Err("Keep at least one item, or choose No limit.".to_string());
@@ -202,7 +226,7 @@ fn load_with(
     // Notepad and PowerShell's `Out-File` save UTF-8 with a byte order mark; serde rejects it.
     let body = bytes.strip_prefix(UTF8_BOM).unwrap_or(&bytes);
     match serde_json::from_slice(body) {
-        Ok(settings) => LoadedSettings { settings, can_save: true, set_aside: None },
+        Ok(settings) => LoadedSettings { settings: normalise(settings), can_save: true, set_aside: None },
         Err(_) => {
             let bad = set_aside_path(path);
             if let Err(e) = fs::rename(path, &bad) {
@@ -308,6 +332,42 @@ mod tests {
         assert!(sanitize(&old, off).is_ok());
         let bad = Settings { grab_hotkey: "Shift+A".into(), ..old.clone() };
         assert!(sanitize(&old, bad).is_err());
+    }
+
+    #[test]
+    fn unchanged_conflicting_pair_does_not_block_other_changes() {
+        let old = Settings { hotkey: "Super+Shift+X".into(), ..Settings::default() };
+        assert_eq!(old.hotkey, old.grab_hotkey);
+        assert!(sanitize(&old, Settings { autostart: false, ..old.clone() }).is_ok());
+    }
+
+    #[test]
+    fn clash_message_follows_the_key_that_changed() {
+        let old = Settings::default();
+        let grab = Settings { grab_hotkey: "Super+Alt+V".into(), ..old.clone() };
+        assert_eq!(sanitize(&old, grab), Err("That shortcut already opens Hikae.".to_string()));
+        let popup = Settings { hotkey: "Super+Shift+X".into(), ..old.clone() };
+        assert_eq!(sanitize(&old, popup), Err("That shortcut is used for grab text.".to_string()));
+    }
+
+    #[test]
+    fn clash_ignores_modifier_order() {
+        assert!(same_shortcut("Shift+Super+X", "Super+Shift+X"));
+        assert!(same_shortcut("super+shift+x", "Super+Shift+X"));
+        assert!(!same_shortcut("Super+Shift+X", "Super+Alt+X"));
+        let old = Settings::default();
+        let new = Settings { grab_hotkey: "Alt+Super+V".into(), ..old.clone() };
+        assert!(sanitize(&old, new).is_err());
+    }
+
+    #[test]
+    fn load_turns_grab_off_when_it_equals_the_popup_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"hotkey":"Shift+Super+X"}"#).unwrap();
+        let s = load(&path).settings;
+        assert_eq!(s.hotkey, "Shift+Super+X");
+        assert_eq!(s.grab_hotkey, "");
     }
 
     #[test]

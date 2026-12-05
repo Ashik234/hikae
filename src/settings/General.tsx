@@ -32,6 +32,18 @@ function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
   );
 }
 
+const hotkeyParts = (h: string) =>
+  h
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .sort()
+    .join('+');
+
+function sameHotkey(a: string, b: string | null) {
+  return b !== null && hotkeyParts(a) === hotkeyParts(b);
+}
+
 export default function General({ settings, ui, save, refreshUi }: SectionProps) {
   const [recordingKey, setRecordingKey] = useState<'hotkey' | 'grabHotkey' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +132,11 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
                 Copies text from anywhere on the screen: <kbd>{formatHotkey(grabActive)}</kbd>
               </>
             ) : settings.grabHotkey && ui ? (
-              `${formatHotkey(settings.grabHotkey)} is in use by another app. Choose another.`
+              sameHotkey(settings.grabHotkey, ui.hotkey) ? (
+                'Same as the Hikae shortcut. Choose another.'
+              ) : (
+                `${formatHotkey(settings.grabHotkey)} is in use by another app. Choose another.`
+              )
             ) : (
               'Off.'
             )}
