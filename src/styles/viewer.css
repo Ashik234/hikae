@@ -218,3 +218,31 @@
   box-sizing: border-box;
   border-radius: 6px;
 }
+
+.viewer-sel {
+  position: absolute;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  pointer-events: none;
+}
+
+.viewer-line-hover {
+  position: absolute;
+  box-sizing: border-box;
+  outline: solid color-mix(in srgb, var(--accent) 70%, transparent);
+  pointer-events: none;
+}
+
+.viewer-copy {
+  position: absolute;
+  width: 88px;
+  white-space: nowrap;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}

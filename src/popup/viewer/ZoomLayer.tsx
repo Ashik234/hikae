@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { imgUrl } from '../../api';
 import { usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
+import { copyWithFeedback } from './copy';
 import { hitBoxes, searchTerms } from './hits';
+import { lineRange, nearestWord, rangeWords, wordAt } from './textModel';
+import { keepFocus } from './ThumbStrip';
 import { centeredView, fitScale, zoomAt, ZOOM_STEP, type View } from './zoom';
 
 export interface ZoomLayerProps {
@@ -14,6 +17,13 @@ export interface ZoomLayerProps {
 }
 
 const EPS = 1e-6;
+/** A word's hit box grows by this many image pixels. */
+const WORD_PAD = 4;
+/** Screen pixels the pointer must travel before a press becomes a selection drag. */
+const DRAG_THRESHOLD = 3;
+const COPY_W = 88;
+const COPY_H = 28;
+const COPIED_MS = 1200;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,6 +44,19 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   const [view, setView] = useState<View | null>(null);
   const [dragging, setDragging] = useState(false);
   const failed = failedId === item.id;
+  const [overWord, setOverWord] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+
+  const panelOpen = usePopupStore((s) => s.viewerPanelOpen);
+  const text = usePopupStore((s) => s.viewerText);
+  const selection = usePopupStore((s) => s.viewerSelection);
+  const hoverLineId = usePopupStore((s) => s.viewerHoverLine);
+  const selectWords = usePopupStore((s) => s.selectWords);
+  const mine = text && text.itemId === item.id && text.words.length > 0 ? text : null;
+  const canSelect = panelOpen && mine !== null;
 
   const img = useMemo(() => {
     if (item.imageSize) return { w: item.imageSize[0], h: item.imageSize[1] };
@@ -93,27 +116,108 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
     zoomBy(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, localPoint(e));
   };
 
+  /** Stage point to image pixels, through the inverse of the view transform. */
+  const toImage = (e: { clientX: number; clientY: number }) => {
+    const p = localPoint(e);
+    return { x: (p.x - current.tx) / current.scale, y: (p.y - current.ty) / current.scale };
+  };
+
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (canSelect && mine) {
+      const w = wordAt(mine.words, toImage(e), WORD_PAD);
+      if (w !== null) {
+        selectWords(lineRange(mine.model, w));
+        return;
+      }
+    }
     if (current.scale <= fit + EPS) zoomBy(1 / current.scale, localPoint(e));
     else setView(null);
   };
 
-  const drag = useRef<{ x: number; y: number; view: View } | null>(null);
+  const drag = useRef<
+    | { kind: 'pan'; x: number; y: number; view: View }
+    | { kind: 'select'; anchor: number; x: number; y: number; moved: boolean }
+    | null
+  >(null);
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || current.scale <= fit + EPS) return;
-    drag.current = { x: e.clientX, y: e.clientY, view: current };
+    if (e.button !== 0) return;
+    if (canSelect && mine && !e.shiftKey) {
+      const w = wordAt(mine.words, toImage(e), WORD_PAD);
+      if (w !== null) {
+        drag.current = { kind: 'select', anchor: w, x: e.clientX, y: e.clientY, moved: false };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        return;
+      }
+      selectWords(null);
+    }
+    if (current.scale <= fit + EPS) return;
+    drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, view: current };
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setDragging(true);
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
-    if (!d) return;
-    setView({ ...d.view, tx: d.view.tx + e.clientX - d.x, ty: d.view.ty + e.clientY - d.y });
+    if (!d) {
+      setOverWord(canSelect && !e.shiftKey && mine !== null && wordAt(mine.words, toImage(e), WORD_PAD) !== null);
+      return;
+    }
+    if (d.kind === 'pan') {
+      setView({ ...d.view, tx: d.view.tx + e.clientX - d.x, ty: d.view.ty + e.clientY - d.y });
+      return;
+    }
+    // The image changed under the drag (a flip): drop it.
+    if (!mine || usePopupStore.getState().viewerItemId !== item.id) {
+      drag.current = null;
+      setSelecting(false);
+      return;
+    }
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_THRESHOLD) return;
+    if (!d.moved) {
+      d.moved = true;
+      setSelecting(true);
+    }
+    const p = toImage(e);
+    const focus = wordAt(mine.words, p, WORD_PAD) ?? nearestWord(mine.words, p);
+    if (focus !== null) selectWords({ anchor: d.anchor, focus });
   };
   const endDrag = () => {
+    const d = drag.current;
+    // A press on a word that never moved is a click: it clears the selection.
+    if (d?.kind === 'select' && !d.moved) selectWords(null);
     drag.current = null;
     setDragging(false);
+    setSelecting(false);
   };
+  // A flip abandons any drag in progress.
+  useEffect(() => {
+    drag.current = null;
+    setSelecting(false);
+  }, [item.id]);
+
+  const onCopy = async () => {
+    const t = usePopupStore.getState().selectedText();
+    if (!t) return;
+    const r = await copyWithFeedback(t);
+    setCopyState(r === 'copied' ? 'copied' : 'failed');
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopyState('idle'), COPIED_MS);
+  };
+
+  const selected = useMemo(
+    () => (mine && selection && selection.itemId === item.id && panelOpen ? rangeWords(mine.model, selection) : []),
+    [mine, selection, item.id, panelOpen],
+  );
+  const hoverBox = panelOpen && mine ? (mine.model.lines[hoverLineId ?? -1]?.box ?? null) : null;
+  let copyPos: { left: number; top: number } | null = null;
+  if (selected.length > 0 && !selecting && mine) {
+    const last = mine.words[selected[selected.length - 1]];
+    const sx = current.tx + (last.x + last.w) * current.scale;
+    const sy = current.ty + (last.y + last.h) * current.scale + 6;
+    copyPos = {
+      left: Math.max(4, Math.min(sx - COPY_W, box.w - COPY_W - 4)),
+      top: Math.max(4, Math.min(sy, box.h - COPY_H - 4)),
+    };
+  }
 
   const hits = useMemo(() => hitBoxes(detail?.ocrWords ?? null, searchTerms(query)), [detail, query]);
   const instant = reducedMotion();
@@ -123,7 +227,16 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
     <div
       ref={stageRef}
       className="viewer-stage"
-      style={{ cursor: current.scale > fit + EPS ? (dragging ? 'grabbing' : 'grab') : undefined }}
+      style={{
+        cursor:
+          canSelect && (overWord || selecting)
+            ? 'text'
+            : current.scale > fit + EPS
+              ? dragging
+                ? 'grabbing'
+                : 'grab'
+              : undefined,
+      }}
       onWheel={onWheel}
       onDoubleClick={onDoubleClick}
       onPointerDown={onPointerDown}
@@ -162,7 +275,36 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
             style={{ left: b.x, top: b.y, width: b.w, height: b.h, outlineWidth: 2 / current.scale }}
           />
         ))}
+        {selected.map((wi) => {
+          const b = mine!.words[wi];
+          return <div key={wi} className="viewer-sel" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />;
+        })}
+        {hoverBox && (
+          <div
+            className="viewer-line-hover"
+            style={{
+              left: hoverBox.x,
+              top: hoverBox.y,
+              width: hoverBox.w,
+              height: hoverBox.h,
+              outlineWidth: 1.5 / current.scale,
+            }}
+          />
+        )}
       </div>
+      {copyPos && (
+        <button
+          type="button"
+          className="viewer-copy"
+          style={copyPos}
+          onMouseDown={keepFocus}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={() => void onCopy()}
+        >
+          {copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Couldn’t copy' : 'Copy'}
+        </button>
+      )}
       {loadedId !== item.id && !failed && (
         <div className="viewer-note" role="status">
           Loading…

@@ -185,8 +185,11 @@ export function handleKeyDown(e: KeyboardEvent) {
         return;
       }
       if (k === 'a') {
-        e.preventDefault();
-        s.selectAllWords();
+        // With no words, leave native select-all alone (e.g. the search box).
+        if (s.viewerText?.itemId === s.viewerItemId && s.viewerText.model.order.length > 0) {
+          e.preventDefault();
+          s.selectAllWords();
+        }
         return;
       }
     }

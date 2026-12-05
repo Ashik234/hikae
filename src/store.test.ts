@@ -117,3 +117,29 @@ describe('overlapping refreshes and settle', () => {
     expect(usePopupStore.getState().pending).toBe(false);
   });
 });
+
+describe('flipViewer selection', () => {
+  const img = (id: number) => ({ ...item(id), kind: 'image' as const, imageSize: [10, 10] as [number, number] });
+  const open = (at: number) => {
+    usePopupStore.setState({ items: [img(1), img(2)] });
+    usePopupStore.getState().openViewer(at);
+    usePopupStore.setState({ viewerSelection: { itemId: at, anchor: 0, focus: 1 } });
+  };
+
+  test('flip_at_the_edge_keeps_the_selection', () => {
+    open(1);
+    usePopupStore.getState().flipViewer(-1);
+    expect(usePopupStore.getState().viewerItemId).toBe(1);
+    expect(usePopupStore.getState().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 1 });
+    open(2);
+    usePopupStore.getState().flipViewer(1);
+    expect(usePopupStore.getState().viewerSelection).toEqual({ itemId: 2, anchor: 0, focus: 1 });
+  });
+
+  test('flip_to_another_image_clears_the_selection', () => {
+    open(1);
+    usePopupStore.getState().flipViewer(1);
+    expect(usePopupStore.getState().viewerItemId).toBe(2);
+    expect(usePopupStore.getState().viewerSelection).toBeNull();
+  });
+});

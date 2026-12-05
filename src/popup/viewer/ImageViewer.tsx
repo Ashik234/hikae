@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail } from '../../api';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
@@ -6,6 +6,7 @@ import type { ItemDetail, ItemSummary } from '../../types';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
 import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
+import { buildTextModel } from './textModel';
 
 /** `1887437` → `1.8 MB`. */
 export function formatBytes(n: number): string {
@@ -153,8 +154,17 @@ export default function ImageViewer() {
     }
   }, [id, items]);
 
+  const current = detail && detail.summary.id === id ? detail : null;
+  const setViewerText = usePopupStore((s) => s.setViewerText);
+  const model = useMemo(
+    () => (current ? buildTextModel(current.ocrText ?? '', current.ocrWords ?? []) : null),
+    [current],
+  );
+  useEffect(() => {
+    if (current && model) setViewerText(current.summary.id, model, current.ocrWords ?? []);
+  }, [current, model, setViewerText]);
+
   if (!item) return null;
-  const current = detail?.summary.id === item.id ? detail : null;
   return (
     <div className="viewer" role="dialog" aria-label="Image viewer">
       <InfoLine

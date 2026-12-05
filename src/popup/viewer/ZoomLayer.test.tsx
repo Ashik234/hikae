@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { usePopupStore } from '../../store';
 import { makeItem } from '../../test-utils';
 import type { ItemDetail, OcrWordBox } from '../../types';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import ZoomLayer from './ZoomLayer';
+import { buildTextModel, lineRange } from './textModel';
 
 const item = makeItem(1, { kind: 'image', preview: '', imageSize: [2000, 1000] });
 const word = (t: string): OcrWordBox => ({ t, x: 100, y: 50, w: 200, h: 40 });
@@ -15,14 +17,39 @@ const detail = (words: OcrWordBox[] | null): ItemDetail => ({
   ocrWords: words,
 });
 
+const item2 = makeItem(2, { kind: 'image', preview: '', imageSize: [2000, 1000] });
+function resetViewer() {
+  usePopupStore.setState({
+    items: [item, item2],
+    viewerOpen: true,
+    viewerItemId: 1,
+    viewerPanelOpen: true,
+    viewerText: null,
+    viewerSelection: null,
+    viewerHoverLine: null,
+  });
+}
+const st = () => usePopupStore.getState();
+/** Five words in a row (image px). Default row sits at the top: screen x 50+125i..150+125i, y 25..45 at fit. */
+const row = (y = 50, x0 = 100, n = 5): OcrWordBox[] =>
+  Array.from({ length: n }, (_, i) => ({ t: `w${i}`, x: x0 + 250 * i, y, w: 200, h: 40 }));
+function load(words: OcrWordBox[]) {
+  act(() => st().setViewerText(1, buildTextModel('', words), words));
+}
+const pt = (i: number) => ({ clientX: 100 + 125 * i, clientY: 35 }); // on word i at fit
+const stage = () => layer().parentElement!;
+const sel = () => layer().querySelectorAll('.viewer-sel');
+
 let proto: typeof Element.prototype.getBoundingClientRect;
 beforeEach(() => {
   proto = Element.prototype.getBoundingClientRect;
   // Stage 1000 x 500: a 2000 x 1000 image fits at 0.5.
   Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 500);
   usePopupStore.setState({ zoomCmd: null });
+  resetViewer();
 });
 afterEach(() => {
+  clearMocks();
   cleanup();
   Element.prototype.getBoundingClientRect = proto;
   vi.unstubAllGlobals();
@@ -77,4 +104,155 @@ test('reduce_motion_disables_transition', () => {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q }));
   render(<ZoomLayer item={item} detail={null} query="" />);
   expect(layer().style.transition).toBe('none');
+});
+
+test('drag_over_words_selects_range', () => {
+  load(row());
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.pointerDown(stage(), { button: 0, ...pt(1) });
+  fireEvent.pointerMove(stage(), pt(3));
+  fireEvent.pointerUp(stage(), pt(3));
+  expect(st().viewerSelection).toEqual({ itemId: 1, anchor: 1, focus: 3 });
+  expect(sel()).toHaveLength(3);
+});
+
+test('click_without_move_clears_and_selects_nothing', () => {
+  load(row());
+  act(() => st().selectWords({ anchor: 0, focus: 2 }));
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.pointerDown(stage(), { button: 0, ...pt(1) });
+  fireEvent.pointerUp(stage(), pt(1));
+  expect(st().viewerSelection).toBeNull();
+});
+
+test('double_click_word_selects_line_and_does_not_zoom', () => {
+  const words = row();
+  load(words);
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  fireEvent.doubleClick(stage(), pt(2));
+  const { anchor, focus } = lineRange(buildTextModel('', words), 2);
+  expect(st().viewerSelection).toEqual({ itemId: 1, anchor, focus });
+  expect(scaleOf()).toBeCloseTo(0.5);
+});
+
+test('double_click_off_word_still_zooms', () => {
+  load(row());
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.doubleClick(stage(), { clientX: 900, clientY: 400 });
+  expect(scaleOf()).toBeCloseTo(1);
+});
+
+// Zoomed to 100%: image (900,500) sits at the stage centre, so the centre-row words are on screen.
+const zoomed = () => act(() => st().zoomViewer('actual'));
+const centreRow = () => row(480, 800); // word 0 at screen x 300..500, y 230..270
+const tx = () => Number(/translate\((-?[\d.]+)px/.exec(layer().style.transform)![1]);
+
+test('pointer_down_off_word_pans_when_zoomed_and_clears', () => {
+  const words = centreRow();
+  load(words);
+  act(() => st().selectWords({ anchor: 0, focus: 1 }));
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  zoomed();
+  const before = tx();
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 5, clientY: 5 });
+  fireEvent.pointerMove(stage(), { clientX: 45, clientY: 5 });
+  fireEvent.pointerUp(stage(), { clientX: 45, clientY: 5 });
+  expect(tx()).toBeCloseTo(before + 40);
+  expect(st().viewerSelection).toBeNull();
+});
+
+test('shift_drag_over_word_pans_and_keeps_selection', () => {
+  const words = centreRow();
+  load(words);
+  act(() => st().selectWords({ anchor: 0, focus: 1 }));
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  zoomed();
+  const before = tx();
+  fireEvent.pointerDown(stage(), { button: 0, shiftKey: true, clientX: 400, clientY: 250 });
+  fireEvent.pointerMove(stage(), { clientX: 440, clientY: 250 });
+  fireEvent.pointerUp(stage(), { clientX: 440, clientY: 250 });
+  expect(tx()).toBeCloseTo(before + 40);
+  expect(st().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 1 });
+});
+
+test('panel_closed_drag_over_word_pans_as_before', () => {
+  const words = centreRow();
+  load(words);
+  act(() => usePopupStore.setState({ viewerPanelOpen: false }));
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  zoomed();
+  const before = tx();
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 400, clientY: 250 });
+  fireEvent.pointerMove(stage(), { clientX: 440, clientY: 250 });
+  fireEvent.pointerUp(stage(), { clientX: 440, clientY: 250 });
+  expect(tx()).toBeCloseTo(before + 40);
+  expect(st().viewerSelection).toBeNull();
+  expect(sel()).toHaveLength(0);
+});
+
+test('renders_only_selected_highlights', () => {
+  const words = Array.from({ length: 2000 }, (_, i) => ({ t: `w${i}`, x: (i % 40) * 40, y: Math.floor(i / 40) * 20, w: 30, h: 15 }));
+  load(words);
+  act(() => st().selectWords({ anchor: 10, focus: 14 }));
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  expect(sel()).toHaveLength(5);
+});
+
+test('copy_button_copies_and_shows_copied', async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => void calls.push({ cmd, args }));
+  load(row());
+  act(() => st().selectWords({ anchor: 0, focus: 1 }));
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  expect(calls.filter((c) => c.cmd === 'copy_text')).toEqual([{ cmd: 'copy_text', args: { text: 'w0 w1' } }]);
+});
+
+test('copy_button_stays_inside_stage', () => {
+  const words: OcrWordBox[] = [{ t: 'corner', x: 1800, y: 940, w: 200, h: 60 }];
+  load(words);
+  act(() => st().selectWords({ anchor: 0, focus: 0 }));
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  const b = screen.getByRole('button', { name: 'Copy' });
+  const left = parseFloat(b.style.left);
+  const top = parseFloat(b.style.top);
+  expect(left).toBeGreaterThanOrEqual(0);
+  expect(left).toBeLessThan(1000);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(top).toBeLessThan(500);
+});
+
+test('flip_during_drag_clears_selection', () => {
+  load(row());
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.pointerDown(stage(), { button: 0, ...pt(1) });
+  fireEvent.pointerMove(stage(), pt(3));
+  expect(sel()).toHaveLength(3);
+  act(() => st().flipViewer(1));
+  fireEvent.pointerMove(stage(), pt(4));
+  fireEvent.pointerUp(stage(), pt(4));
+  expect(sel()).toHaveLength(0);
+  expect(st().viewerSelection).toBeNull();
+});
+
+test('hover_line_outlines_words', () => {
+  load(row());
+  act(() => st().hoverLine(0));
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  const el = layer().querySelector('.viewer-line-hover') as HTMLElement;
+  expect(el).not.toBeNull();
+  expect(el.style.left).toBe('100px');
+  expect(el.style.width).toBe('1200px');
+});
+
+test('panel_closed_shows_no_selection_ui', () => {
+  load(row());
+  act(() => {
+    usePopupStore.setState({ viewerPanelOpen: false });
+    st().selectWords({ anchor: 0, focus: 1 });
+  });
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  expect(sel()).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
 });

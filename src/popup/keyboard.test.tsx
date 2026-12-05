@@ -557,6 +557,14 @@ describe('viewer text selection keys', () => {
     expect(state().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 3 });
   });
 
+  test('ctrl_a_without_words_is_not_swallowed', async () => {
+    await openViewerWithText();
+    act(() => state().setViewerText(1, buildTextModel('', []), []));
+    const ev = key('a', { ctrlKey: true });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(state().viewerSelection).toBeNull();
+  });
+
   test('ctrl_a_with_panel_closed_does_nothing', async () => {
     await openViewerWithText(false);
     key('a', { ctrlKey: true });

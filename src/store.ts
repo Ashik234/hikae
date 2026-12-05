@@ -279,8 +279,11 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   flipViewer(delta) {
     const { items, viewerOpen, viewerItemId } = get();
     if (!viewerOpen || viewerItemId === null) return;
-    set({ viewerSelection: null, viewerHoverLine: null });
     const next = nextImageId(items, viewerItemId, delta);
-    if (next !== null && next !== viewerItemId) get().openViewer(next);
+    // At the first or last image nothing changes, so the selection stays.
+    if (next !== null && next !== viewerItemId) {
+      set({ viewerSelection: null, viewerHoverLine: null });
+      get().openViewer(next);
+    }
   },
 }));
