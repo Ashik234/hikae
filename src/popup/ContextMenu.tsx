@@ -27,7 +27,7 @@ const PASTE_AS: { label: string; transform: PasteTransform }[] = [
   { label: 'One line', transform: 'oneLine' },
 ];
 
-const closeMenu = () => usePopupStore.setState({ menu: null });
+const closeMenu = () => usePopupStore.setState({ menu: null, menuSubOpen: false });
 
 /** Right-click menu for a row or a shelf chip. */
 export default function ContextMenu() {
@@ -43,7 +43,8 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const isPinned = !!pinned && !!item?.boardIds.includes(pinned.id);
   const rowIndex = items.findIndex((i) => i.id === menu.id);
   const [active, setActive] = useState(0);
-  const [subOpen, setSubOpen] = useState(false);
+  const subOpen = usePopupStore((s) => s.menuSubOpen);
+  const setSubOpen = (open: boolean) => usePopupStore.setState({ menuSubOpen: open });
   const [subActive, setSubActive] = useState(0);
 
   const kind = item?.kind;
@@ -82,6 +83,9 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     setSubActive(0);
     setSubOpen(true);
   };
+
+  // Whatever closes the menu, the next one starts with its submenu shut.
+  useEffect(() => () => usePopupStore.setState({ menuSubOpen: false }), []);
 
   const latest = useRef({ entries, active, subOpen, subEntries, subActive });
   latest.current = { entries, active, subOpen, subEntries, subActive };

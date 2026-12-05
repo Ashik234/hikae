@@ -234,6 +234,19 @@ test('context menu keyboard: arrows, enter, esc; clamped inside popup', async ()
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 });
 
+test('esc closes only the Paste as submenu first, then the menu', async () => {
+  await renderPopup();
+  fireEvent.contextMenu(screen.getAllByRole('option')[0]);
+  await screen.findByRole('menu');
+  await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+  expect(screen.getByRole('menu', { name: 'Paste as' })).toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('menu', { name: 'Paste as' })).not.toBeInTheDocument();
+  expect(screen.getByRole('menu', { name: 'Item actions' })).toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});
+
 test('context menu on shelf chip delete calls deleteItem and refreshes', async () => {
   await renderPopup();
   const before = called('frequent_items').length;

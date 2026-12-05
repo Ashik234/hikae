@@ -96,6 +96,7 @@ function onEscape() {
   const s = usePopupStore.getState();
   if (s.previewOpen) usePopupStore.setState({ previewOpen: false });
   else if (s.pickerOpen) usePopupStore.setState({ pickerOpen: false });
+  else if (s.menu && s.menuSubOpen) usePopupStore.setState({ menuSubOpen: false });
   else if (s.menu) usePopupStore.setState({ menu: null });
   else if (s.query !== '') s.setQuery('');
   else void hidePopup().catch((err) => console.warn('hide failed', err));

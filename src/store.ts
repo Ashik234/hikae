@@ -58,6 +58,8 @@ export interface PopupState {
   shelfIndex: number;
   boardsIndex: number;
   menu: { id: number; x: number; y: number } | null;
+  /** The context menu's "Paste as" submenu is open (Esc closes it before the menu). */
+  menuSubOpen: boolean;
   /** True from a query/filter/summon change until the matching refresh has landed. */
   pending: boolean;
   setQuery(q: string): void;
@@ -111,6 +113,7 @@ const initial = {
   shelfIndex: 0,
   boardsIndex: 0,
   menu: null as PopupState['menu'],
+  menuSubOpen: false,
 };
 
 export const usePopupStore = create<PopupState>((set, get) => ({

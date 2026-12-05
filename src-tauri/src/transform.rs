@@ -17,6 +17,11 @@ pub enum Transform {
 
 /// Applies `t` to `text`. `title` is only used by `MarkdownLink` (the link's fetched title).
 pub fn apply(t: Transform, text: &str, title: Option<&str>) -> String {
+    // Whitespace-only text has nothing to reshape: every transform but Plain (identity)
+    // and MarkdownLink (below) gives "".
+    if !matches!(t, Transform::Plain | Transform::MarkdownLink) && text.trim().is_empty() {
+        return String::new();
+    }
     match t {
         Transform::Plain => text.to_string(),
         Transform::Upper => text.to_uppercase(),
@@ -27,7 +32,9 @@ pub fn apply(t: Transform, text: &str, title: Option<&str>) -> String {
         Transform::MarkdownLink => {
             let url = text.trim();
             let label = title.map(str::trim).filter(|t| !t.is_empty()).unwrap_or(url);
-            format!("[{label}]({url})")
+            let label = label.replace('[', "\\[").replace(']', "\\]");
+            let url = url.replace(' ', "%20").replace(')', "%29");
+            if url.is_empty() { String::new() } else { format!("[{label}]({url})") }
         }
     }
 }
@@ -50,12 +57,17 @@ fn title_case(text: &str) -> String {
     out
 }
 
-/// Trims each line, collapses runs of spaces and tabs to one space, keeps at most one
-/// blank line in a row, and trims the ends.
+/// Keeps each line's leading indentation, collapses runs of spaces and tabs between
+/// words to one space, trims line ends, keeps at most one blank line in a row and trims
+/// the whole text (which removes the first line's indentation).
 fn trimmed(text: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     for line in text.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
-        let line = line.split([' ', '\t']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let line = line.trim_end_matches([' ', '\t']);
+        let body = line.trim_start_matches([' ', '\t']);
+        let indent = &line[..line.len() - body.len()];
+        let body = body.split([' ', '\t']).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let line = if body.is_empty() { String::new() } else { format!("{indent}{body}") };
         if line.is_empty() && lines.last().is_some_and(String::is_empty) {
             continue;
         }
@@ -81,7 +93,8 @@ mod tests {
 
     #[test]
     fn trimmed_rules() {
-        assert_eq!(apply(Transform::Trimmed, "  a \t  b  \n\n\n\n c\t \n", None), "a b\n\nc");
+        // Rule R4 keeps each line's indentation, so the single space before "c" stays.
+        assert_eq!(apply(Transform::Trimmed, "  a \t  b  \n\n\n\n c\t \n", None), "a b\n\n c");
     }
 
     #[test]
@@ -100,5 +113,32 @@ mod tests {
         assert_eq!(apply(Transform::Plain, " A ", None), " A ");
         let t: Transform = serde_json::from_str("\"markdownLink\"").unwrap();
         assert_eq!(t, Transform::MarkdownLink);
+    }
+
+    #[test]
+    fn trimmed_keeps_indentation() {
+        assert_eq!(apply(Transform::Trimmed, "a\n    b  c\t\td", None), "a\n    b c d");
+    }
+
+    #[test]
+    fn markdown_link_escapes() {
+        assert_eq!(
+            apply(Transform::MarkdownLink, "https://x.y/a b(c)", Some("A [b]")),
+            r"[A \[b\]](https://x.y/a%20b(c%29)"
+        );
+    }
+
+    #[test]
+    fn empty_and_whitespace_only_text() {
+        use Transform::*;
+        for t in [Plain, Upper, Lower, Title, Trimmed, OneLine] {
+            // Plain is the identity; every other transform reduces whitespace-only text to "".
+            let want = if t == Plain { "  \n " } else { "" };
+            assert_eq!(apply(t, "", None), "");
+            assert_eq!(apply(t, "  \n ", None), want, "{t:?}");
+        }
+        // Markdown link: an empty URL gives an empty string; otherwise the URL form.
+        assert_eq!(apply(MarkdownLink, "", Some("T")), "");
+        assert_eq!(apply(MarkdownLink, "  ", None), "");
     }
 }
