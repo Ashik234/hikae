@@ -35,6 +35,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Search tests: no test asserts a board-scoped *text* search excludes non-board items (the scope test was reworked to unboosted links; only the empty-query board case remains at `store_search.rs:126`).
 - [ ] Settings: `can_save = false` lasts the whole session (the file is not re-read once a lock clears), and `SettingsState::persist` returns `Ok` while saving is blocked, so only `update_settings` reports it; the drag spot, welcome choices, `last_vacuum` and `last_update_check` are dropped silently (`settings.rs:94`).
 - [ ] Flaky test: `store_open::fresh_db_is_latest_with_pinned_board` failed once (2026-12-05) at `tests/common/mod.rs:13` (`Store::open(...).unwrap()` on a fresh temp dir), then passed on every re-run. Probably a transient Windows file lock (antivirus or indexer) on the new db file; capture the error text next time it fails.
+- [ ] Grab: `close` bumps `GENERATION` before taking the session lock, so a `finish` that grabs the lock in between could still copy after Esc; `finish_cleanup`'s `current()` check and `close()` aren't atomic either. Microsecond windows. Fix: bump the generation and take the session under one lock guard (`grab.rs` `close`).
 
 ## From the v0.1.1 image-viewer review (deferred)
 
