@@ -32,3 +32,19 @@ export function zoomAt(
   const py = (at.y - v.ty) / v.scale;
   return { scale, tx: at.x - px * scale, ty: at.y - py * scale };
 }
+
+/**
+ * Keeps a panned view on screen: where the scaled image is larger than `stage` on an axis, no gap may
+ * open between an image edge and the stage edge; where it is smaller, it is centred. Pan only (not zoom).
+ */
+export function clampPan(
+  view: View,
+  img: { w: number; h: number },
+  stage: { w: number; h: number },
+): View {
+  const axis = (t: number, image: number, box: number) => {
+    const size = image * view.scale;
+    return size > box ? Math.min(0, Math.max(box - size, t)) : (box - size) / 2;
+  };
+  return { scale: view.scale, tx: axis(view.tx, img.w, stage.w), ty: axis(view.ty, img.h, stage.h) };
+}

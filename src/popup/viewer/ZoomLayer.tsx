@@ -6,7 +6,7 @@ import { copyWithFeedback } from './copy';
 import { hitBoxes, searchTerms } from './hits';
 import { lineRange, nearestWord, rangeWords, wordAt } from './textModel';
 import { keepFocus } from './ThumbStrip';
-import { centeredView, fitScale, zoomAt, ZOOM_STEP, type View } from './zoom';
+import { centeredView, clampPan, fitScale, zoomAt, ZOOM_STEP, type View } from './zoom';
 
 export interface ZoomLayerProps {
   item: ItemSummary;
@@ -41,14 +41,24 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   const [failedId, setFailedId] = useState<number | null>(null);
   const [natural, setNatural] = useState<{ id: number; w: number; h: number } | null>(null);
   // null = "fit" (follows the stage size); otherwise an explicit view.
-  const [view, setView] = useState<View | null>(null);
+  // Tagged with the item it belongs to, so a flip never paints the previous image's zoom.
+  const [viewState, setViewState] = useState<{ id: number; view: View } | null>(null);
+  const view = viewState?.id === item.id ? viewState.view : null;
+  const setView = (v: View | null) => setViewState(v ? { id: item.id, view: v } : null);
   const [dragging, setDragging] = useState(false);
   const failed = failedId === item.id;
   const [overWord, setOverWord] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(copyTimer.current);
+    };
+  }, []);
 
   const panelOpen = usePopupStore((s) => s.viewerPanelOpen);
   const text = usePopupStore((s) => s.viewerText);
@@ -68,7 +78,7 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   const current: View = view ?? centeredView(img, box, fit);
 
   // A flip starts at fit again.
-  useEffect(() => setView(null), [item.id]);
+  useLayoutEffect(() => setViewState(null), [item.id]);
 
   useLayoutEffect(() => {
     const el = stageRef.current;
@@ -162,7 +172,9 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
       return;
     }
     if (d.kind === 'pan') {
-      setView({ ...d.view, tx: d.view.tx + e.clientX - d.x, ty: d.view.ty + e.clientY - d.y });
+      setView(
+        clampPan({ ...d.view, tx: d.view.tx + e.clientX - d.x, ty: d.view.ty + e.clientY - d.y }, img, box),
+      );
       return;
     }
     // The image changed under the drag (a flip): drop it.
@@ -188,9 +200,12 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
     setDragging(false);
     setSelecting(false);
   };
-  // A flip abandons any drag in progress.
+  // A flip abandons a selection drag; a pan in progress carries on, as it always did.
   useEffect(() => {
-    drag.current = null;
+    if (drag.current?.kind === 'select') {
+      drag.current = null;
+      setDragging(false);
+    }
     setSelecting(false);
   }, [item.id]);
 
@@ -198,6 +213,7 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
     const t = usePopupStore.getState().selectedText();
     if (!t) return;
     const r = await copyWithFeedback(t);
+    if (!mounted.current) return;
     setCopyState(r === 'copied' ? 'copied' : 'failed');
     clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopyState('idle'), COPIED_MS);

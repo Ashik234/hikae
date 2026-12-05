@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { usePopupStore } from '../../store';
@@ -255,4 +256,62 @@ test('panel_closed_shows_no_selection_ui', () => {
   render(<ZoomLayer item={item} detail={detail(row())} query="" />);
   expect(sel()).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+});
+
+test('flip_resets_view_before_paint', () => {
+  const seen: string[] = [];
+  // onRender fires after each commit, so this is the first committed transform for the new item.
+  const onRender = () => seen.push(layer().style.transform);
+  const ui = (it: typeof item) => (
+    <Profiler id="z" onRender={onRender}>
+      <ZoomLayer item={it} detail={null} query="" />
+    </Profiler>
+  );
+  const { rerender } = render(ui(item));
+  zoomed();
+  expect(scaleOf()).toBeCloseTo(1);
+  seen.length = 0;
+  rerender(ui(item2));
+  expect(seen[0]).toMatch(/scale\(0\.5\)/);
+});
+
+test('pan_is_clamped_to_keep_image_visible', () => {
+  render(<ZoomLayer item={item} detail={null} query="" />);
+  zoomed(); // image 2000 x 1000 at 1 in a 1000 x 500 stage: tx in [-1000, 0], ty in [-500, 0]
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 5, clientY: 5 });
+  fireEvent.pointerMove(stage(), { clientX: 5005, clientY: 5005 });
+  expect(tx()).toBeCloseTo(0);
+  expect(layer().style.transform).toMatch(/translate\(0px(, 0px)?\)/);
+  fireEvent.pointerMove(stage(), { clientX: -5000, clientY: -5000 });
+  expect(layer().style.transform).toMatch(/translate\(-1000px, -500px\)/);
+  fireEvent.pointerUp(stage(), { clientX: -5000, clientY: -5000 });
+});
+
+test('flip_keeps_a_pan_in_progress_and_pointer_up_ends_it', () => {
+  const { rerender } = render(<ZoomLayer item={item} detail={null} query="" />);
+  zoomed();
+  fireEvent.pointerDown(stage(), { button: 0, clientX: 500, clientY: 250 });
+  rerender(<ZoomLayer item={item2} detail={null} query="" />);
+  expect(layer().className).toContain('dragging');
+  fireEvent.pointerMove(stage(), { clientX: 540, clientY: 250 });
+  expect(scaleOf()).toBeCloseTo(1); // the pan carried on across the flip, as in v0.1.2
+  expect(layer().className).toContain('dragging');
+  fireEvent.pointerUp(stage(), { clientX: 540, clientY: 250 });
+  expect(layer().className).not.toContain('dragging');
+});
+
+test('unmount_during_copy_creates_no_timer', async () => {
+  let release!: () => void;
+  mockIPC((cmd) => (cmd === 'copy_text' ? new Promise<void>((r) => (release = r)) : undefined));
+  load(row());
+  act(() => st().selectWords({ anchor: 0, focus: 1 }));
+  const { unmount } = render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+  await act(async () => {});
+  unmount();
+  const spy = vi.spyOn(globalThis, 'setTimeout');
+  release();
+  await new Promise<void>((r) => setTimeout(r, 20));
+  expect(spy.mock.calls.filter((c) => c[1] === 1200)).toHaveLength(0);
+  spy.mockRestore();
 });
