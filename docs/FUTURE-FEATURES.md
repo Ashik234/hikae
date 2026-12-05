@@ -6,6 +6,14 @@ When new features are being discussed, start from this list.
 
 **Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,).
 
+## Agreed order towards the public launch (2026-12-05)
+
+1. **v0.1.3:** select and copy text in screenshots (A3). In progress.
+2. **L1 + L3:** trusted installer (Microsoft Store or open-source signing), plus a demo GIF and landing page.
+3. **I15:** grab text from anywhere on the screen.
+4. **Post** on LinkedIn and Reddit.
+5. **After the post:** I3 (auto-hide secrets) and I2 (clean links). Then L2 (winget), L4 (privacy page) and L5 (feedback). Then the rest by what people ask for.
+
 ## Done in v0.1.2 (agreed 2026-12-04, built 2026-12-05)
 
 Small release. Both items are done; the owner checks are in `docs/QA.md`.
