@@ -3,6 +3,7 @@ pub mod commands;
 pub mod crypto;
 pub mod detect;
 pub mod frecency;
+pub mod grab;
 pub mod imaging;
 pub mod ingest;
 pub mod linkmeta;
@@ -260,6 +261,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
         cfg!(debug_assertions),
     )));
     app.manage(PauseState::default());
+    app.manage(grab::GrabSession::default());
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
 

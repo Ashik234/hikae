@@ -118,6 +118,29 @@ pub fn ingest(
     ingest_capped(store, clip, settings, paused, now_ms, MAX_IMAGE_PNG_BYTES)
 }
 
+/// Saves text that did not come from a clipboard copy (for example grabbed from the
+/// screen) like a captured text copy: pause, empty-text, detection, size and dedupe all
+/// apply. The ignored-apps rule does not (there is no source process).
+pub fn ingest_text(
+    store: &Store,
+    text: &str,
+    source_app: &str,
+    settings: &Settings,
+    paused: bool,
+    now_ms: i64,
+) -> Result<IngestOutcome, StoreError> {
+    let clip = RawClip {
+        text: Some(text.to_string()),
+        image: None,
+        flags: crate::privacy::PrivacyFlags::default(),
+        // A bare name has no path separators, so it is kept as the source app as is.
+        source_exe: Some(source_app.to_string()),
+        sequence: 0,
+    };
+    let no_ignores = Settings { ignore_apps: Vec::new(), ..settings.clone() };
+    ingest(store, clip, &no_ignores, paused, now_ms)
+}
+
 /// The image item for `img`: encoded as PNG, at most `max_png` bytes, hashed and
 /// thumbnailed from the pixels already in hand (no decode). `None` if it is too large.
 fn image_item(img: &image::RgbaImage, source_app: Option<String>, max_png: usize) -> Option<PreparedItem> {
@@ -259,6 +282,54 @@ mod tests {
         c.image = Some(img(4, 4));
         let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
         assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }));
+    }
+
+    #[test]
+    fn ingest_text_saves_one_item_with_source() {
+        use crate::model::Filter;
+        use crate::store::SearchQuery;
+        let (_d, s) = store();
+        let out = ingest_text(&s, "quarterly invoice total", "Hikae", &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, kind: ItemKind::Text, .. }), "{out:?}");
+        let q = SearchQuery { text: "invoice".into(), filter: Filter::All, board_id: None, limit: 10 };
+        let found = s.search(&q, 20).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].source_app.as_deref(), Some("Hikae"));
+    }
+
+    #[test]
+    fn ingest_text_while_paused_saves_nothing() {
+        let (_d, s) = store();
+        let out = ingest_text(&s, "paused grab", "Hikae", &Settings::default(), true, 10).unwrap();
+        assert_eq!(out, IngestOutcome::Skipped(SkipReason::Paused));
+        let q = crate::store::SearchQuery {
+            text: "paused".into(),
+            filter: crate::model::Filter::All,
+            board_id: None,
+            limit: 10,
+        };
+        assert!(s.search(&q, 20).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ingest_text_dedupes_like_a_copy() {
+        let (_d, s) = store();
+        let a = ingest_text(&s, "same words here", "Hikae", &Settings::default(), false, 10).unwrap();
+        let b = ingest_text(&s, "same words here", "Hikae", &Settings::default(), false, 20).unwrap();
+        let (IngestOutcome::Stored { id: ia, is_new: true, .. }, IngestOutcome::Stored { id: ib, is_new: false, .. }) =
+            (a, b)
+        else {
+            panic!("expected new then bumped")
+        };
+        assert_eq!(ia, ib);
+    }
+
+    #[test]
+    fn ingest_text_ignores_blank() {
+        let (_d, s) = store();
+        let out = ingest_text(&s, "  
+ ", "Hikae", &Settings::default(), false, 10).unwrap();
+        assert_eq!(out, IngestOutcome::Ignored);
     }
 
     #[test]
