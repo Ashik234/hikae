@@ -8,12 +8,56 @@ When new features are being discussed, start from this list.
 
 ## Next versions (features only, 2026-12-05)
 
-1. **v0.1.3:** select and copy text in screenshots (A3), grab text from the screen (I15), Paste as (I1) and save image as file (I18). Done, one combined release.
-2. **I3:** auto-hide secrets.
-3. **I2:** clean links.
-4. The rest of the ideas, by the owner's choice.
+1. **v0.1.3:** select and copy text in screenshots (A3), grab text from the screen (I15), Paste as (I1), and save image as file (I18). Done; one combined release, merged to `main` but not yet published.
+2. **v0.1.4:** auto-hide secrets (I3) and clean links (I2), plus 4 fixes. See "Next up — v0.1.4" below. The owner starts it on 2026-12-06.
+3. Then the rest of the ideas, in the owner's order.
 
-Each version bundles at least 5 items (features, upgrades, bug fixes).
+Each version bundles at least 5 items: features, upgrades and bug fixes.
+
+## Next up — v0.1.4 (planned 2026-12-05, starts 2026-12-06)
+
+Six items. Each feature still goes through the usual path: brainstorm, then spec, then plan, then build.
+
+### F1 — Auto-hide secrets (I3)
+- **Why:** passwords, API keys and card numbers copied once sit in history forever, in plain view in the list. Win+V can't do anything about this.
+- **What (starting point for the brainstorm):**
+  - **Detect.** Spot likely secrets when they are copied:
+    - API keys and tokens with known prefixes: `ghp_`, `github_pat_`, `sk-`, `AKIA`, `xox[bp]-`, JWT-shaped strings;
+    - long high-entropy strings;
+    - card numbers that pass the Luhn check;
+    - passwords copied from password managers. Those already carry the "don't store" clipboard flags, so they're skipped today. This feature is for the ones that don't.
+  - **Mask.** Show `••••••••` plus a small 🔒 in the list and preview. A deliberate action (hover or click) reveals the text.
+  - **Expire.** Delete them automatically after N minutes. Default 10, settable in Settings › Privacy, with an "Off" option.
+  - **Pasting.** Pasting still works normally while the item exists.
+- **Open questions for the brainstorm:**
+  - Which detectors are on by default? False positives, like a long commit hash, are annoying.
+  - Should a secret skip search and the frequent shelf?
+  - Should "expire" mean delete, or only drop the text and keep a "secret removed" stub?
+  - How does the item get marked as a secret? Probably a new `sensitive` flag on the item, with no new crate.
+- **Touches:** `detect.rs` (new detectors), `ingest.rs` (flag on capture), the store (flag + expiry sweep), the popup cards and preview (masking), and Settings › Privacy.
+
+### F2 — Clean links on copy (I2)
+- **Why:** links are the owner's most-copied thing, and shared links carry tracking junk such as `utm_*`, `fbclid`, `gclid`, `si`, `igshid`, `ref_src` and `spm`.
+- **What (starting point for the brainstorm):**
+  - **Clean on capture.** Remove known tracking parameters when a link is captured. Store the clean link, and keep the original alongside it.
+  - **Per item.** In the right-click menu, "Paste original link" pastes the original. The preview shows "Cleaned 3 trackers".
+  - **Setting.** "Clean tracking from links" in Settings › Privacy, on by default.
+- **Open questions for the brainstorm:**
+  - Should cleaning also rewrite the clipboard right away, so the next Ctrl+V outside Hikae pastes the clean link? Or only when pasting from Hikae?
+  - Should there be a fixed list of parameters only, or per-site rules too (for example YouTube `si`, Amazon `/ref=`)?
+  - Some sites break without certain parameters, so an exception list is needed.
+- **Touches:** `detect.rs` / link handling, `ingest.rs`, the store (original URL), the context menu, the preview and Settings.
+
+### Fixes in this release
+- **X1 — Grab cancel race.** `grab.rs` `close` bumps the generation before taking the session lock, so a `finish` in between could still copy after Esc. Bump and take under one lock. See `docs/BUGFIX-BACKLOG.md`.
+- **X2 — "Copied N words" after a failed clipboard write.** Show an honest note instead, such as "Couldn’t copy the text". Don't save to history if nothing was copied.
+- **X3 — Flaky store-open test.** `store_open::fresh_db_is_latest_with_pinned_board` failed once. Make the test helper report the real error, and retry the open on a transient Windows file lock.
+- **X4 — Popup polish leftovers from v0.1.2/v0.1.3:**
+  - The text-panel rows aren't reachable by keyboard and have a nested button.
+  - The viewer cursor goes stale after a Shift press without moving the mouse.
+  - Pick whichever is cheapest to finish well.
+
+**Release:** v0.1.4. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, update the QA "v0.1.4 owner checks", README and this file.
 
 ## Done in v0.1.2 (agreed 2026-12-04, built 2026-12-05)
 
