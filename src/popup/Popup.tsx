@@ -33,6 +33,9 @@ function Footer({ searching }: { searching: boolean }) {
         <kbd>Ctrl</kbd>
         <kbd>B</kbd> board
       </span>
+      <span>
+        <kbd>Ctrl</kbd> <kbd>,</kbd> settings
+      </span>
     </footer>
   );
 }

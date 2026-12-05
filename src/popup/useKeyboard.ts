@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { addToBoard, deleteItem, hidePopup, listBoards, pasteItem, removeFromBoard } from '../api';
+import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, removeFromBoard } from '../api';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
@@ -65,6 +65,16 @@ export async function removeItem(itemId: number) {
     await usePopupStore.getState().refresh();
   } catch (err) {
     console.warn('delete failed', err);
+  }
+}
+
+/** Opens Settings, then hides the popup. Never throws. */
+export async function openSettingsFromPopup(): Promise<void> {
+  try {
+    await openSettings();
+    await hidePopup();
+  } catch (err) {
+    console.warn('open settings failed', err);
   }
 }
 
@@ -150,6 +160,11 @@ function editsQuery(e: KeyboardEvent): boolean {
 export function handleKeyDown(e: KeyboardEvent) {
   // IME composition owns Enter/Space/arrows/Esc; leave them alone.
   if (e.isComposing || e.keyCode === 229) return;
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key === ',') {
+    e.preventDefault();
+    if (!e.repeat) void openSettingsFromPopup();
+    return;
+  }
   const s = usePopupStore.getState();
   if (s.viewerOpen) {
     handleViewerKey(e);

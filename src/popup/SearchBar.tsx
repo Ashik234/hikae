@@ -2,6 +2,7 @@ import type { Ref } from 'react';
 import { usePopupStore } from '../store';
 import FilterChips from './FilterChips';
 import { LIST_ID } from './ItemList';
+import { openSettingsFromPopup } from './useKeyboard';
 
 /** The 控 seal, the search field and the filter chips. */
 export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement> }) {
@@ -33,6 +34,21 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         onChange={(e) => setQuery(e.target.value)}
       />
       <FilterChips />
+      {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
+      <button
+        type="button"
+        className="gear"
+        aria-label="Settings"
+        title="Settings (Ctrl+,)"
+        tabIndex={-1}
+        onClick={() => void openSettingsFromPopup()}
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" />
+          <circle cx="12" cy="12" r="6.5" />
+        </svg>
+      </button>
     </div>
   );
 }

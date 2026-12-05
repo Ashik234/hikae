@@ -457,3 +457,44 @@ describe('empty state while results load', () => {
     expect(screen.queryByText(EMPTY)).toBeNull();
   });
 });
+
+describe('Settings from the popup (gear and Ctrl+,)', () => {
+  const settled = () => vi.waitFor(() => expect(called('hide_popup')).toHaveLength(1));
+
+  test('gear_opens_settings_and_hides_popup', async () => {
+    await renderPopup();
+    const gear = screen.getByRole('button', { name: 'Settings' });
+    expect(gear.hasAttribute('data-tauri-drag-region')).toBe(false);
+    expect(gear.getAttribute('tabindex')).toBe('-1');
+    await userEvent.click(gear);
+    await settled();
+    expect(calls.map((c) => c.cmd).filter((c) => c === 'open_settings' || c === 'hide_popup')).toEqual([
+      'open_settings',
+      'hide_popup',
+    ]);
+    expect(called('popup_drag_begin')).toHaveLength(0);
+  });
+
+  test('ctrl_comma_opens_settings_from_list', async () => {
+    await renderPopup();
+    await userEvent.keyboard('{Control>},{/Control}');
+    await settled();
+    expect(called('open_settings')).toHaveLength(1);
+    expect(screen.getByLabelText('Search')).toHaveValue('');
+  });
+
+  test('ctrl_comma_opens_settings_from_viewer', async () => {
+    await renderPopup();
+    await act(async () => usePopupStore.setState({ viewerOpen: true, viewerItemId: 1 }));
+    expect(usePopupStore.getState().viewerOpen).toBe(true);
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
+    await settled();
+    expect(called('open_settings')).toHaveLength(1);
+    expect(usePopupStore.getState().viewerOpen).toBe(true);
+  });
+
+  test('footer_shows_settings_hint', async () => {
+    await renderPopup();
+    expect(screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' }).textContent).toContain('Ctrl , settings');
+  });
+});
