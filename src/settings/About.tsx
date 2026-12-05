@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLicenses } from '../api';
 import type { UiInfo, UpdateResult } from '../types';
@@ -35,6 +35,9 @@ export default function About({
 }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const auto = settings?.autoInstallUpdates ?? true;
+  // The check outlives renders; read the setting as it is when the check resolves, not at click time.
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
   const setAuto = async (autoInstallUpdates: boolean) => {
     try {
       await save({ autoInstallUpdates });
@@ -80,7 +83,7 @@ export default function About({
       return;
     }
     if (!info) setStatus({ kind: 'upToDate' });
-    else if (auto) await install(info.version);
+    else if (autoRef.current) await install(info.version);
     else setStatus({ kind: 'available', version: info.version });
   };
   // Also the retry after a failed install.
@@ -109,7 +112,7 @@ export default function About({
         <button
           type="button"
           className="settings-link"
-          disabled={status.kind === 'checking' || status.kind === 'installing'}
+          disabled={!settings || status.kind === 'checking' || status.kind === 'installing'}
           onClick={() => void check()}
         >
           Check for updates

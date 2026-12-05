@@ -21,8 +21,17 @@ pub const SETTINGS_LABEL: &str = "settings";
 pub const WELCOME_LABEL: &str = "welcome";
 
 /// Every id the tray menu can carry (the paused and running menus differ in one slot).
-pub const MENU_IDS: [&str; 8] =
-    ["open", "pause_5", "pause_60", "pause_forever", "resume", "settings", "check_updates", "quit"];
+pub const MENU_IDS: [&str; 9] = [
+    "open",
+    "pause_5",
+    "pause_60",
+    "pause_forever",
+    "resume",
+    "settings",
+    "check_updates",
+    "install_update",
+    "quit",
+];
 
 const ICON_LIGHT: &[u8] = include_bytes!("../icons/tray/tray-light.png");
 const ICON_DARK: &[u8] = include_bytes!("../icons/tray/tray-dark.png");
@@ -37,6 +46,7 @@ pub enum TrayAction {
     Resume,
     Settings,
     CheckUpdates,
+    InstallUpdate,
     Quit,
 }
 
@@ -49,6 +59,7 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
         "resume" => TrayAction::Resume,
         "settings" => TrayAction::Settings,
         "check_updates" => TrayAction::CheckUpdates,
+        "install_update" => TrayAction::InstallUpdate,
         "quit" => TrayAction::Quit,
         _ => return None,
     })
@@ -60,18 +71,14 @@ enum Entry {
     Separator,
 }
 
-/// Label of the update item: "Install Hikae X.Y.Z" while an update waits and automatic
-/// installs are off, else "Check for updates".
-fn update_item_label(pending: Option<&str>, auto: bool) -> String {
+/// The update item as `(menu id, label)`: "Install Hikae X.Y.Z" (id `install_update`) while an
+/// update waits and automatic installs are off, else "Check for updates" (id `check_updates`).
+/// The id is fixed when the menu is built, so a click does what the label said.
+fn update_item(pending: Option<&str>, auto: bool) -> (&'static str, String) {
     match pending {
-        Some(v) if !auto => format!("Install Hikae {v}"),
-        _ => "Check for updates".to_string(),
+        Some(v) if !auto => ("install_update", format!("Install Hikae {v}")),
+        _ => ("check_updates", "Check for updates".to_string()),
     }
-}
-
-/// True when the update item installs the pending update instead of checking.
-fn update_item_installs(app: &AppHandle) -> bool {
-    !auto_install(app) && crate::updater::pending_version(app).is_some()
 }
 
 fn auto_install(app: &AppHandle) -> bool {
@@ -79,7 +86,7 @@ fn auto_install(app: &AppHandle) -> bool {
 }
 
 /// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
-fn menu_entries(paused: bool, update_label: &str) -> Vec<Entry> {
+fn menu_entries(paused: bool, update_item: (&'static str, String)) -> Vec<Entry> {
     use Entry::{Item, Separator};
     let item = |id, label: &str| Item(id, label.to_string());
     vec![
@@ -90,15 +97,15 @@ fn menu_entries(paused: bool, update_label: &str) -> Vec<Entry> {
         if paused { item("resume", "Resume recording") } else { item("pause_forever", "Pause until resumed") },
         Separator,
         item("settings", "Settings"),
-        item("check_updates", update_label),
+        Item(update_item.0, update_item.1),
         Separator,
         item("quit", "Quit Hikae"),
     ]
 }
 
 #[cfg(test)]
-fn menu_ids(paused: bool) -> Vec<&'static str> {
-    menu_entries(paused, "Check for updates")
+fn menu_ids(paused: bool, install: bool) -> Vec<&'static str> {
+    menu_entries(paused, update_item(install.then_some("0.2.0"), false))
         .into_iter()
         .filter_map(|e| match e {
             Entry::Item(id, _) => Some(id),
@@ -191,8 +198,8 @@ fn active_hotkey(app: &AppHandle) -> Option<String> {
 }
 
 fn build_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    let label = update_item_label(crate::updater::pending_version(app).as_deref(), auto_install(app));
-    menu_entries(paused, &label)
+    let item = update_item(crate::updater::pending_version(app).as_deref(), auto_install(app));
+    menu_entries(paused, item)
         .into_iter()
         .fold(MenuBuilder::new(app), |b, e| match e {
             Entry::Item(id, label) => b.text(id, label),
@@ -226,8 +233,8 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
-        Some(TrayAction::CheckUpdates) if update_item_installs(app) => crate::updater::install_from_tray(app),
         Some(TrayAction::CheckUpdates) => crate::updater::check_from_tray(app),
+        Some(TrayAction::InstallUpdate) => crate::updater::install_from_tray(app),
         Some(TrayAction::Quit) => app.exit(0),
         None => {}
     }
@@ -450,8 +457,8 @@ mod tests {
     #[test]
     fn tray_menu_ids_are_unique() {
         let mut seen_all = HashSet::new();
-        for paused in [false, true] {
-            let ids = menu_ids(paused);
+        for (paused, install) in [(false, false), (true, false), (false, true), (true, true)] {
+            let ids = menu_ids(paused, install);
             let unique: HashSet<_> = ids.iter().copied().collect();
             assert_eq!(unique.len(), ids.len(), "duplicate id (paused={paused}): {ids:?}");
             seen_all.extend(unique);
@@ -466,17 +473,22 @@ mod tests {
     }
 
     #[test]
-    fn update_item_label_follows_pending_and_setting() {
-        assert_eq!(update_item_label(None, false), "Check for updates");
-        assert_eq!(update_item_label(None, true), "Check for updates");
-        assert_eq!(update_item_label(Some("0.2.0"), true), "Check for updates");
-        assert_eq!(update_item_label(Some("0.2.0"), false), "Install Hikae 0.2.0");
+    fn update_item_id_and_label_move_together() {
+        let check = ("check_updates", "Check for updates".to_string());
+        assert_eq!(update_item(None, false), check);
+        assert_eq!(update_item(None, true), check);
+        assert_eq!(update_item(Some("0.2.0"), true), check);
+        assert_eq!(update_item(Some("0.2.0"), false), ("install_update", "Install Hikae 0.2.0".to_string()));
+        assert_eq!(action_for("install_update"), Some(TrayAction::InstallUpdate));
+        assert_eq!(action_for("check_updates"), Some(TrayAction::CheckUpdates));
+        assert!(menu_ids(false, true).contains(&"install_update") && !menu_ids(false, true).contains(&"check_updates"));
+        assert!(menu_ids(false, false).contains(&"check_updates") && !menu_ids(false, false).contains(&"install_update"));
     }
 
     #[test]
     fn tray_menu_swaps_pause_forever_for_resume() {
-        assert!(menu_ids(false).contains(&"pause_forever") && !menu_ids(false).contains(&"resume"));
-        assert!(menu_ids(true).contains(&"resume") && !menu_ids(true).contains(&"pause_forever"));
+        assert!(menu_ids(false, false).contains(&"pause_forever") && !menu_ids(false, false).contains(&"resume"));
+        assert!(menu_ids(true, false).contains(&"resume") && !menu_ids(true, false).contains(&"pause_forever"));
     }
 
     #[test]

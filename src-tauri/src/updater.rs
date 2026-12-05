@@ -297,6 +297,9 @@ fn pending(app: &AppHandle) -> Option<(String, Update)> {
 /// pending), or the download or install failed (retried at the next cycle). A
 /// successful install does not return on Windows: the installer relaunches the app.
 fn install_when_idle(app: &AppHandle) {
+    if !auto_install(app) {
+        return;
+    }
     let state = app.state::<UpdateState>();
     let Some((version, update)) = pending(app) else {
         return;

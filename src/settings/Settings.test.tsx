@@ -11,6 +11,8 @@ let updateError: string | null;
 let uiInfoResult: UiInfo;
 let lastResult: unknown;
 let installFails = false;
+let checkGate: Promise<void> | null;
+let settingsGate: Promise<void> | null;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
 
 const base: SettingsModel = {
@@ -52,13 +54,16 @@ beforeEach(() => {
   uiInfoResult = ui;
   lastResult = { kind: 'idle' };
   installFails = false;
+  checkGate = null;
+  settingsGate = null;
   updateCheck = { info: null, error: null };
   mockIPC(
-    (cmd, args) => {
+    async (cmd, args) => {
       if (cmd.startsWith('plugin:event')) return 0;
       calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
       switch (cmd) {
         case 'get_settings':
+          if (settingsGate) await settingsGate;
           return settings;
         case 'ui_info':
           return uiInfoResult;
@@ -67,6 +72,7 @@ beforeEach(() => {
           settings = (args as { settings: SettingsModel }).settings;
           return settings;
         case 'check_update':
+          if (checkGate) await checkGate;
           if (updateCheck.error) return Promise.reject(updateCheck.error);
           return updateCheck.info;
         case 'install_update':
@@ -286,6 +292,32 @@ test('About: with automatic installs off a check only reports the update', async
   expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
   expect(called('install_update')).toHaveLength(0);
   expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+});
+
+test('About: unticking automatic installs while a check runs keeps the update from installing', async () => {
+  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
+  let release!: () => void;
+  checkGate = new Promise<void>((r) => (release = r));
+  render(<Settings />);
+  await openSection('About');
+  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  await vi.waitFor(() => expect(toggle).toBeChecked());
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(toggle).not.toBeChecked());
+  release();
+  expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(called('install_update')).toHaveLength(0);
+});
+
+test('About: Check for updates waits for the settings to load', async () => {
+  let release!: () => void;
+  settingsGate = new Promise<void>((r) => (release = r));
+  render(<Settings />);
+  await openSection('About');
+  expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
+  release();
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled());
 });
 
 const NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
