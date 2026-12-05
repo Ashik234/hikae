@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLicenses } from '../api';
 import type { UiInfo, UpdateResult } from '../types';
+import type { SectionProps } from './Settings';
 
 export const OCR_HINT = 'Add a language with OCR support in Settings → Time & language → Language';
 
@@ -23,7 +24,26 @@ function statusText(s: UpdateResult): string {
   }
 }
 
-export default function About({ ui }: { ui: UiInfo | null }) {
+export default function About({
+  ui,
+  settings,
+  save,
+}: {
+  ui: UiInfo | null;
+  settings: SectionProps['settings'] | null;
+  save: SectionProps['save'];
+}) {
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const auto = settings?.autoInstallUpdates ?? true;
+  const setAuto = async (autoInstallUpdates: boolean) => {
+    try {
+      await save({ autoInstallUpdates });
+      setSaveError(null);
+    } catch (e) {
+      setSaveError(String(e));
+    }
+  };
+
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
     void getVersion().then(setVersion).catch(console.error);
@@ -48,7 +68,7 @@ export default function About({ ui }: { ui: UiInfo | null }) {
     };
   }, []);
 
-  // A found update installs right away (silent updates, spec section 8).
+  // With automatic installs on, a found update installs right away; off, it only shows up.
   const check = async () => {
     setInstallError(null);
     setStatus({ kind: 'checking' });
@@ -59,8 +79,9 @@ export default function About({ ui }: { ui: UiInfo | null }) {
       setStatus({ kind: 'error', message: String(e) });
       return;
     }
-    if (info) await install(info.version);
-    else setStatus({ kind: 'upToDate' });
+    if (!info) setStatus({ kind: 'upToDate' });
+    else if (auto) await install(info.version);
+    else setStatus({ kind: 'available', version: info.version });
   };
   // Also the retry after a failed install.
   const install = async (version: string) => {
@@ -94,6 +115,23 @@ export default function About({ ui }: { ui: UiInfo | null }) {
           Check for updates
         </button>
       </p>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Install updates automatically</span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          checked={auto}
+          disabled={!settings}
+          onChange={(e) => void setAuto(e.target.checked)}
+        />
+      </label>
+      {saveError && (
+        <p className="settings-error" role="alert">
+          {saveError}
+        </p>
+      )}
       <p className="settings-hint" role="status">
         {statusText(status)}
       </p>

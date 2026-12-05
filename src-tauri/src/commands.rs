@@ -273,6 +273,10 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
             Err(e) => log::warn!("prune failed: {e}"),
         }
     }
+    if old.auto_install_updates != new.auto_install_updates {
+        // The tray's update item reads "Install Hikae X.Y.Z" only while installs are manual.
+        tray::refresh_tooltip(app);
+    }
     if fx.kick_links {
         linkmeta::kick(&app.state::<Workers>().link_tx);
     }

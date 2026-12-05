@@ -126,6 +126,29 @@ pub fn next_action(configured: bool, busy: bool, found: bool) -> Action {
     }
 }
 
+/// What to do with the result of a check, given the "Install updates automatically"
+/// setting and whether the user asked for the check.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum AfterCheck {
+    /// No update found.
+    Nothing,
+    /// Only record it: the tray, tooltip and About show it and the user installs it.
+    Notify,
+    /// Download now, install once no Hikae window is open.
+    InstallWhenIdle,
+    /// Install right away (the user asked for the check).
+    InstallNow,
+}
+
+pub fn after_check(auto: bool, manual: bool, found: bool) -> AfterCheck {
+    match (found, auto, manual) {
+        (false, _, _) => AfterCheck::Nothing,
+        (true, false, _) => AfterCheck::Notify,
+        (true, true, false) => AfterCheck::InstallWhenIdle,
+        (true, true, true) => AfterCheck::InstallNow,
+    }
+}
+
 /// Busy while any Hikae window (popup, Settings, Welcome) is visible: a relaunch would drop
 /// what the user is doing there.
 pub fn is_busy(window_visible: impl IntoIterator<Item = bool>) -> bool {
@@ -156,6 +179,10 @@ pub fn pending_version(app: &AppHandle) -> Option<String> {
     let state = app.try_state::<UpdateState>()?;
     let found = state.found.lock().ok()?;
     found.as_ref().map(|(i, _)| i.version.clone())
+}
+
+fn auto_install(app: &AppHandle) -> bool {
+    app.state::<SettingsState>().settings.read().unwrap().auto_install_updates
 }
 
 fn is_configured(app: &AppHandle) -> bool {
@@ -315,11 +342,17 @@ pub fn spawn_scheduler(app: AppHandle) {
                 match tauri::async_runtime::block_on(check(&app)) {
                     Ok(Some(info)) => {
                         log::info!("update {} is available", info.version);
-                        install_when_idle(&app);
+                        match after_check(auto_install(&app), false, true) {
+                            AfterCheck::InstallWhenIdle => install_when_idle(&app),
+                            _ => log::info!("automatic installs are off; leaving it for the user"),
+                        }
                     }
                     Ok(None) => log::info!("no update available"),
                     Err(_) => log::warn!("update check failed; retrying at the next cycle"),
                 }
+            } else if auto_install(&app) && pending_version(&app).is_some() {
+                // The setting was turned on while an update waited (or an install failed).
+                install_when_idle(&app);
             }
             sleep_ms(wake_after_ms(last_check(&app), crate::now_ms()));
         }
@@ -329,8 +362,8 @@ pub fn spawn_scheduler(app: AppHandle) {
     }
 }
 
-/// Tray "Check for updates": opens Settings > About, runs a check and installs a found
-/// update right away. About shows the stored result (on load, and live through
+/// Tray "Check for updates": opens Settings > About, runs a check and, with automatic
+/// installs on, installs a found update right away (off: it only shows it). About shows the stored result (on load, and live through
 /// `update-checked`).
 pub fn check_from_tray(app: &AppHandle) {
     tray::open_settings_at(app, Some("about"));
@@ -338,8 +371,19 @@ pub fn check_from_tray(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         stamp_check(&app);
         if let Ok(Some(_)) = check(&app).await
+            && after_check(auto_install(&app), true, true) == AfterCheck::InstallNow
             && install(&app).await.is_err()
         {
+            log::warn!("update from the tray failed");
+        }
+    });
+}
+
+/// Tray "Install Hikae X.Y.Z" (automatic installs off): installs the pending update now.
+pub fn install_from_tray(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if install(&app).await.is_err() {
             log::warn!("update from the tray failed");
         }
     });
@@ -370,7 +414,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Action, NOT_CONFIGURED, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
+        Action, AfterCheck, NOT_CONFIGURED, after_check, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
         wake_after_ms,
     };
 
@@ -412,6 +456,29 @@ mod tests {
         for (configured, busy, found, want) in table {
             assert_eq!(next_action(configured, busy, found), want, "{configured} {busy} {found}");
         }
+    }
+
+    #[test]
+    fn after_check_table() {
+        // (auto, manual, found) -> result
+        let table = [
+            (true, false, false, AfterCheck::Nothing),
+            (false, true, false, AfterCheck::Nothing),
+            (false, false, true, AfterCheck::Notify),
+            (false, true, true, AfterCheck::Notify),
+            (true, false, true, AfterCheck::InstallWhenIdle),
+            (true, true, true, AfterCheck::InstallNow),
+        ];
+        for (auto, manual, found, want) in table {
+            assert_eq!(after_check(auto, manual, found), want, "{auto} {manual} {found}");
+        }
+    }
+
+    #[test]
+    fn auto_off_never_installs() {
+        // Covers the manual entry points too (tray, About): they decide through after_check.
+        assert_eq!(after_check(false, false, true), AfterCheck::Notify);
+        assert_eq!(after_check(false, true, true), AfterCheck::Notify);
     }
 
     #[test]

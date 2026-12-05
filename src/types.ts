@@ -71,6 +71,7 @@ export interface Settings {
   lastVacuum: number | null;
   popupPlacement: PopupPlacement;
   popupPos: SavedPos | null;
+  autoInstallUpdates: boolean;
 }
 
 export interface UiInfo {

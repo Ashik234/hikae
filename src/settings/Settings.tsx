@@ -122,7 +122,7 @@ export default function Settings() {
         {props && section === 'general' && <General {...props} />}
         {props && section === 'privacy' && <Privacy {...props} />}
         {section === 'boards' && <Boards />}
-        {section === 'about' && <About ui={ui} />}
+        {section === 'about' && <About ui={ui} settings={settings} save={save} />}
       </main>
     </div>
   );

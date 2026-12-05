@@ -23,6 +23,7 @@ const base: SettingsModel = {
   maxAgeDays: 30,
   welcomeDone: true,
   lastUpdateCheck: null,
+  autoInstallUpdates: true,
   lastVacuum: null,
   popupPlacement: 'remembered',
   popupPos: { x: 10, y: 20, monitor: '\\.\DISPLAY1' },
@@ -249,6 +250,41 @@ test('About keeps Install available after an install failure', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
   expect(await screen.findByText('The update could not be installed. Try again later.')).toBeInTheDocument();
   expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
+});
+
+test('auto_install_toggle_saves_setting', async () => {
+  render(<Settings />);
+  await openSection('About');
+  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  await vi.waitFor(() => expect(toggle).toBeChecked());
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, autoInstallUpdates: false }));
+  await vi.waitFor(() => expect(toggle).not.toBeChecked());
+});
+
+test('auto_install_toggle_keeps_value_and_shows_notice_when_not_saved', async () => {
+  updateError = 'not-saved';
+  render(<Settings />);
+  await openSection('About');
+  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  await vi.waitFor(() => expect(toggle).toBeChecked());
+  await userEvent.click(toggle);
+  expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+  expect(toggle).not.toBeChecked();
+});
+
+test('About: with automatic installs off a check only reports the update', async () => {
+  settings = { ...base, autoInstallUpdates: false };
+  updateCheck = { info: { version: '0.2.0', notes: '' }, error: null };
+  render(<Settings />);
+  await openSection('About');
+  await vi.waitFor(() =>
+    expect(screen.getByRole('checkbox', { name: 'Install updates automatically' })).not.toBeChecked(),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
+  expect(called('install_update')).toHaveLength(0);
   expect(screen.getByRole('button', { name: 'Install and restart' })).toBeInTheDocument();
 });
 

@@ -19,6 +19,7 @@ const settings: Settings = {
   maxAgeDays: 30,
   welcomeDone: false,
   lastUpdateCheck: null,
+  autoInstallUpdates: true,
   lastVacuum: null,
   popupPlacement: 'cursor',
   popupPos: null,

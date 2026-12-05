@@ -57,6 +57,8 @@ pub struct Settings {
     pub last_vacuum: Option<i64>,
     pub popup_placement: PopupPlacement,
     pub popup_pos: Option<SavedPos>,
+    /// Install a found update by itself when no Hikae window is open.
+    pub auto_install_updates: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +79,7 @@ impl Default for Settings {
             last_vacuum: None,
             popup_placement: PopupPlacement::Cursor,
             popup_pos: None,
+            auto_install_updates: true,
         }
     }
 }
@@ -260,6 +263,15 @@ mod tests {
         assert_eq!(s.last_update_check, None);
         assert_eq!(s.last_vacuum, None);
         assert_eq!(FALLBACK_HOTKEY, "Control+Alt+V");
+    }
+
+    #[test]
+    fn settings_without_auto_install_load_as_on() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V"}"#).unwrap();
+        assert!(s.auto_install_updates);
+        assert!(Settings::default().auto_install_updates);
+        let off: Settings = serde_json::from_str(r#"{"autoInstallUpdates":false}"#).unwrap();
+        assert!(!off.auto_install_updates);
     }
 
     #[test]

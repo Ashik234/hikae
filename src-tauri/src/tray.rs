@@ -54,32 +54,51 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Entry {
-    Item(&'static str, &'static str),
+    Item(&'static str, String),
     Separator,
 }
 
+/// Label of the update item: "Install Hikae X.Y.Z" while an update waits and automatic
+/// installs are off, else "Check for updates".
+fn update_item_label(pending: Option<&str>, auto: bool) -> String {
+    match pending {
+        Some(v) if !auto => format!("Install Hikae {v}"),
+        _ => "Check for updates".to_string(),
+    }
+}
+
+/// True when the update item installs the pending update instead of checking.
+fn update_item_installs(app: &AppHandle) -> bool {
+    !auto_install(app) && crate::updater::pending_version(app).is_some()
+}
+
+fn auto_install(app: &AppHandle) -> bool {
+    app.state::<SettingsState>().settings.read().unwrap().auto_install_updates
+}
+
 /// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
-fn menu_entries(paused: bool) -> Vec<Entry> {
+fn menu_entries(paused: bool, update_label: &str) -> Vec<Entry> {
     use Entry::{Item, Separator};
+    let item = |id, label: &str| Item(id, label.to_string());
     vec![
-        Item("open", "Open Hikae"),
+        item("open", "Open Hikae"),
         Separator,
-        Item("pause_5", "Pause 5 min"),
-        Item("pause_60", "Pause 1 hour"),
-        if paused { Item("resume", "Resume recording") } else { Item("pause_forever", "Pause until resumed") },
+        item("pause_5", "Pause 5 min"),
+        item("pause_60", "Pause 1 hour"),
+        if paused { item("resume", "Resume recording") } else { item("pause_forever", "Pause until resumed") },
         Separator,
-        Item("settings", "Settings"),
-        Item("check_updates", "Check for updates"),
+        item("settings", "Settings"),
+        item("check_updates", update_label),
         Separator,
-        Item("quit", "Quit Hikae"),
+        item("quit", "Quit Hikae"),
     ]
 }
 
 #[cfg(test)]
 fn menu_ids(paused: bool) -> Vec<&'static str> {
-    menu_entries(paused)
+    menu_entries(paused, "Check for updates")
         .into_iter()
         .filter_map(|e| match e {
             Entry::Item(id, _) => Some(id),
@@ -172,7 +191,8 @@ fn active_hotkey(app: &AppHandle) -> Option<String> {
 }
 
 fn build_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
-    menu_entries(paused)
+    let label = update_item_label(crate::updater::pending_version(app).as_deref(), auto_install(app));
+    menu_entries(paused, &label)
         .into_iter()
         .fold(MenuBuilder::new(app), |b, e| match e {
             Entry::Item(id, label) => b.text(id, label),
@@ -206,6 +226,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
+        Some(TrayAction::CheckUpdates) if update_item_installs(app) => crate::updater::install_from_tray(app),
         Some(TrayAction::CheckUpdates) => crate::updater::check_from_tray(app),
         Some(TrayAction::Quit) => app.exit(0),
         None => {}
@@ -231,10 +252,19 @@ pub fn set_tray_paused(app: &AppHandle, paused: bool) {
     }
 }
 
-/// Re-reads the hotkey into the tooltip (after a hotkey change).
+/// Re-reads the hotkey and pending update into the tooltip and the update menu item (after a
+/// hotkey change, or when an update is found or cleared).
 pub fn refresh_tooltip(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let paused = pause_info(app).paused;
+        match build_menu(app, paused) {
+            Ok(menu) => {
+                if let Err(e) = tray.set_menu(Some(menu)) {
+                    log::warn!("updating tray menu failed: {e}");
+                }
+            }
+            Err(e) => log::warn!("building tray menu failed: {e}"),
+        }
         if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))) {
             log::warn!("updating tray tooltip failed: {e}");
         }
@@ -433,6 +463,14 @@ mod tests {
             assert!(action_for(id).is_some(), "{id} has no action");
         }
         assert!(action_for("nope").is_none());
+    }
+
+    #[test]
+    fn update_item_label_follows_pending_and_setting() {
+        assert_eq!(update_item_label(None, false), "Check for updates");
+        assert_eq!(update_item_label(None, true), "Check for updates");
+        assert_eq!(update_item_label(Some("0.2.0"), true), "Check for updates");
+        assert_eq!(update_item_label(Some("0.2.0"), false), "Install Hikae 0.2.0");
     }
 
     #[test]
