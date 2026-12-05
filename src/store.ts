@@ -252,10 +252,11 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   },
 
   selectWords(range) {
-    const { viewerItemId } = get();
-    set({
-      viewerSelection: range && viewerItemId !== null ? { itemId: viewerItemId, ...range } : null,
-    });
+    const { viewerItemId, viewerSelection: cur } = get();
+    const next = range && viewerItemId !== null ? { itemId: viewerItemId, ...range } : null;
+    // An unchanged range (a drag over the same word) must not wake every subscriber.
+    if (next && cur && cur.itemId === next.itemId && cur.anchor === next.anchor && cur.focus === next.focus) return;
+    set({ viewerSelection: next });
   },
 
   selectAllWords() {

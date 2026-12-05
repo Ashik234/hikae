@@ -81,6 +81,7 @@ test('groups_paragraphs_by_gap_and_left_edge', () => {
 test('no_word_boxes_gives_text_only_lines', () => {
   const m = buildTextModel('a\nb', []);
   expect(m.lines).toHaveLength(2);
+  expect(m.paragraphs).toEqual([[0, 1]]);
   expect(m.lines[0].words).toEqual([]);
   expect(m.lines[0].box).toBeNull();
   expect(m.lines[1].words).toEqual([]);

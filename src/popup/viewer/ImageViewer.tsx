@@ -6,7 +6,7 @@ import type { ItemDetail, ItemSummary } from '../../types';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
 import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
-import { copyWithFeedback } from './copy';
+import { copyWithFeedback, errorKind } from './copy';
 import { buildTextModel, linesRange, rangeWords } from './textModel';
 
 /** `1887437` → `1.8 MB`. */
@@ -101,7 +101,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   const label = (key: CopyKey, idle: string) =>
     fb?.key !== key ? idle : fb.state === 'copied' ? 'Copied' : 'Couldn’t copy';
 
-  if (!detail?.ocrText) {
+  if (!detail?.ocrText?.trim()) {
     return (
       <section className="viewer-ocr" aria-label="Text in image">
         <p className="viewer-ocr-empty">{detail?.ocrStatus ? 'No text found in this image.' : 'Reading text…'}</p>
@@ -196,7 +196,10 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
           onClick={() => {
             void copyOcrText(item.id).then(
               () => flash('all', 'copied'),
-              () => flash('all', 'failed'),
+              (err) => {
+                console.warn('copy failed', errorKind(err));
+                flash('all', 'failed');
+              },
             );
           }}
         >

@@ -194,10 +194,10 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
     const focus = wordAt(mine.words, p, WORD_PAD) ?? nearestWord(mine.words, p);
     if (focus !== null) selectWords({ anchor: d.anchor, focus });
   };
-  const endDrag = () => {
+  const endDrag = (released: boolean) => {
     const d = drag.current;
-    // A press on a word that never moved is a click: it clears the selection.
-    if (d?.kind === 'select' && !d.moved) selectWords(null);
+    // A press on a word that never moved is a click: it clears the selection (a cancelled press is not one).
+    if (released && d?.kind === 'select' && !d.moved) selectWords(null);
     drag.current = null;
     setDragging(false);
     setSelecting(false);
@@ -259,8 +259,8 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
       onDoubleClick={onDoubleClick}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
+      onPointerUp={() => endDrag(true)}
+      onPointerCancel={() => endDrag(false)}
     >
       <div
         data-testid="zoom-layer"

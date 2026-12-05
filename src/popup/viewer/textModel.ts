@@ -155,7 +155,9 @@ export function buildTextModel(ocrText: string, words: OcrWordBox[]): TextModel 
       order.push(wi);
     }
   }
-  return { lines, paragraphs: groupParagraphs(lines), lineOfWord, order, posOfWord };
+  // Without word boxes there is no geometry to split on: the text is one paragraph.
+  const paragraphs = words.length === 0 ? (lines.length > 0 ? [lines.map((l) => l.id)] : []) : groupParagraphs(lines);
+  return { lines, paragraphs, lineOfWord, order, posOfWord };
 }
 
 /** Selected word indexes in reading order (inclusive, direction-independent). */

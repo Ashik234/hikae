@@ -436,3 +436,29 @@ test('copy_failure_shows_couldnt_copy', async () => {
   await vi.waitFor(() => expect(within(panel).getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument());
   warn.mockRestore();
 });
+
+test('whitespace_only_ocr_text_shows_no_text_found', async () => {
+  detailOver = { ocrText: '   ', ocrWords: [] };
+  await openViewer();
+  await userEvent.keyboard('t');
+  const panel = await screen.findByRole('region', { name: 'Text in image' });
+  expect(await within(panel).findByText('No text found in this image.')).toBeInTheDocument();
+});
+
+test('copy_all_failure_warns_with_the_error_kind_only', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const panel = await openPanel();
+  mockIPC(
+    (cmd) => {
+      if (cmd.startsWith('plugin:event')) return 0;
+      if (cmd === 'copy_ocr_text') return Promise.reject('denied');
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+  await userEvent.click(within(panel).getByRole('button', { name: 'Copy all' }));
+  await vi.waitFor(() => expect(within(panel).getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument());
+  expect(warn).toHaveBeenCalledWith('copy failed', 'denied');
+  expect(warn.mock.calls.flat().join(' ')).not.toContain('alpha');
+  warn.mockRestore();
+});

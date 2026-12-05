@@ -105,4 +105,4 @@ Things that decide whether strangers install it and keep it, more than any singl
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks" and "v0.1.2 owner checks" sections.
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks" sections.

@@ -377,3 +377,12 @@ test('select_drag_across_flip_clears_dragging', () => {
   fireEvent.pointerUp(stage(), pt(3));
   expect(layer().className).not.toContain('dragging');
 });
+
+test('pointer_cancel_on_an_unmoved_press_keeps_the_selection', () => {
+  load(row());
+  act(() => st().selectWords({ anchor: 0, focus: 2 }));
+  render(<ZoomLayer item={item} detail={detail(row())} query="" />);
+  fireEvent.pointerDown(stage(), { button: 0, ...pt(1) });
+  fireEvent.pointerCancel(stage(), pt(1));
+  expect(st().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 2 });
+});

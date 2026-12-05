@@ -143,3 +143,15 @@ describe('flipViewer selection', () => {
     expect(usePopupStore.getState().viewerSelection).toBeNull();
   });
 });
+
+test('selectWords_with_an_unchanged_range_does_not_touch_the_store', () => {
+  usePopupStore.setState({ viewerItemId: 1, viewerSelection: null });
+  usePopupStore.getState().selectWords({ anchor: 1, focus: 3 });
+  const stateBefore = usePopupStore.getState();
+  const selBefore = stateBefore.viewerSelection;
+  usePopupStore.getState().selectWords({ anchor: 1, focus: 3 });
+  expect(usePopupStore.getState()).toBe(stateBefore);
+  expect(usePopupStore.getState().viewerSelection).toBe(selBefore);
+  usePopupStore.getState().selectWords({ anchor: 1, focus: 4 });
+  expect(usePopupStore.getState().viewerSelection).toEqual({ itemId: 1, anchor: 1, focus: 4 });
+});
