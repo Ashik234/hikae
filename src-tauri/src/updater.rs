@@ -126,6 +126,13 @@ pub fn next_action(configured: bool, busy: bool, found: bool) -> Action {
     }
 }
 
+/// [`next_action`] for the scheduler's own install, which also needs automatic installs
+/// still on: turning the setting off drops a waiting install (the update stays pending).
+/// Explicit installs (tray item, About, manual check) use [`install`] and ignore the setting.
+pub fn scheduled_action(configured: bool, auto: bool, busy: bool, found: bool) -> Action {
+    next_action(configured, busy, found && auto)
+}
+
 /// What to do with the result of a check, given the "Install updates automatically"
 /// setting and whether the user asked for the check.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -286,7 +293,8 @@ fn pending(app: &AppHandle) -> Option<(String, Update)> {
 /// exits the app), so a window opened during the download is never closed under the user;
 /// while one is open it waits 10 minutes and asks again. Returns when there is nothing to
 /// install, another install holds the slot, the update was superseded or forgotten by a
-/// later check, or the download or install failed (retried at the next cycle). A
+/// later check, automatic installs were turned off while it waited (the update stays
+/// pending), or the download or install failed (retried at the next cycle). A
 /// successful install does not return on Windows: the installer relaunches the app.
 fn install_when_idle(app: &AppHandle) {
     let state = app.state::<UpdateState>();
@@ -307,7 +315,7 @@ fn install_when_idle(app: &AppHandle) {
     };
     loop {
         let still_pending = pending_version(app).as_deref() == Some(version.as_str());
-        match next_action(is_configured(app), app_busy(app), still_pending) {
+        match scheduled_action(is_configured(app), auto_install(app), app_busy(app), still_pending) {
             Action::NotConfigured | Action::Nothing => return,
             Action::Defer => {
                 log::info!("update downloaded but a Hikae window is open; trying again in 10 minutes");
@@ -363,8 +371,8 @@ pub fn spawn_scheduler(app: AppHandle) {
 }
 
 /// Tray "Check for updates": opens Settings > About, runs a check and, with automatic
-/// installs on, installs a found update right away (off: it only shows it). About shows the stored result (on load, and live through
-/// `update-checked`).
+/// installs on, installs a found update right away (off: it only shows it). About shows
+/// the stored result (on load, and live through `update-checked`).
 pub fn check_from_tray(app: &AppHandle) {
     tray::open_settings_at(app, Some("about"));
     let app = app.clone();
@@ -414,7 +422,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Action, AfterCheck, NOT_CONFIGURED, after_check, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
+        Action, AfterCheck, NOT_CONFIGURED, after_check, scheduled_action, UpdateInfo, UpdateResult, UpdateState, is_busy, next_action, should_check,
         wake_after_ms,
     };
 
@@ -472,6 +480,19 @@ mod tests {
         for (auto, manual, found, want) in table {
             assert_eq!(after_check(auto, manual, found), want, "{auto} {manual} {found}");
         }
+    }
+
+    #[test]
+    fn scheduled_install_aborts_when_auto_turns_off() {
+        // A downloaded update waiting for the windows to close is dropped (kept pending) once
+        // automatic installs are off, whether or not a window is open.
+        assert_eq!(scheduled_action(true, true, true, true), Action::Defer);
+        assert_eq!(scheduled_action(true, true, false, true), Action::Install);
+        assert_eq!(scheduled_action(true, false, true, true), Action::Nothing);
+        assert_eq!(scheduled_action(true, false, false, true), Action::Nothing);
+        // Explicit installs (tray item, About, manual check) call `install`, not this decision,
+        // so the setting never blocks them; `next_action` itself ignores the setting.
+        assert_eq!(super::next_action(true, false, true), Action::Install);
     }
 
     #[test]
