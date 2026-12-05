@@ -2,7 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** In the image viewer, with the text panel open, let the owner select words on the screenshot (or lines in a readable panel) and copy just those. Ship as v0.1.3.
+**Goal:** In the image viewer, with the text panel open, let the owner select words on the screenshot (or lines in a readable panel) and copy just those. Ship it as v0.1.3, together with fixes from `docs/BUGFIX-BACKLOG.md`. The owner's rule (2026-12-05) is at least 5 items per version.
+
+**Release bundle (v0.1.3):**
+1. **Feature:** select and copy text in screenshots (Tasks 1-4).
+2. **Fix:** OCR word boxes are scaled on both axes, so highlights line up vertically on new scans (Task 5).
+3. **Fix:** an OCR re-scan that finds no text keeps the old text, instead of wiping it from search (Task 5).
+4. **Fix:** flipping to another image no longer flashes the previous zoom for a frame (Task 6).
+5. **Fix:** a zoomed image can't be dragged out of view (Task 6).
+6. **Upgrade:** tray "Install Hikae X.Y.Z" opens Settings > About, so the download and any error are visible (Task 7).
+7. **Fix:** a failed update install doesn't re-download every hour; it waits for the next 6-hourly check (Task 7).
+8. **Polish:** the popup's gear button is flat at rest, like the filter chips (Task 7).
 
 **Architecture:**
 - A pure text model (`textModel.ts`) rebuilds lines and paragraphs from the stored `ocrText` and `ocrWords`, and turns a word range into text.
@@ -303,7 +313,95 @@ The image layer only behaves this way while the panel is open, and only for item
 
 **Step 5: Commit.** `feat(viewer): readable text panel with line copy and linked selection`
 
-### Task 5: v0.1.3 — version and docs
+### Task 5: OCR fixes (word-box scaling, empty re-scan)
+
+**Files:**
+- Modify: `src-tauri/src/ocr.rs`:
+  - `scale_words` (~line 94) and its caller (~line 87)
+  - `backfill_step_with` (~line 267)
+- Modify: `src-tauri/src/store/boards.rs` (`set_ocr` ~line 173), only if the keep-old-text rule fits better there.
+- Test: unit tests in `ocr.rs` and the store tests.
+
+**Interfaces:**
+- Produces: `pub(crate) fn scale_words(words: Vec<OcrWordBox>, fx: f32, fy: f32) -> Vec<OcrWordBox>`.
+  - x/w scale by `fx`; y/h scale by `fy`.
+  - The caller passes `original_width / w` and `original_height / h`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `scale_words_uses_separate_axes`: box `{x:10,y:10,w:10,h:10}` with `fx=2.0`, `fy=3.0` gives `{20,30,20,30}`.
+  - Update `scale_words_maps_back_to_original` to the new signature.
+  - `rescan_with_no_text_keeps_old_text`:
+    - Given: an image item with OCR text "hello".
+    - When: a backfill re-scan returns empty text and no words.
+    - Then: the item's OCR text is still "hello", and searching "hello" still finds it.
+    - The words become `[]`; only the text is kept.
+- [ ] **Step 2: Run the tests and watch them fail.** `cargo test --manifest-path src-tauri/Cargo.toml scale_words` and `... rescan_with_no_text`. Expect a compile error or failed assertions.
+- [ ] **Step 3: Implement.** Existing stored boxes are not recomputed; only new scans and backfills benefit.
+- [ ] **Step 4: Run the tests and watch them pass.** Then full `cargo test` and clippy `--all-targets`.
+- [ ] **Step 5: Commit.** `fix(ocr): scale word boxes per axis and keep old text when a re-scan finds none`
+
+### Task 6: Viewer zoom fixes (flip flash, unclamped pan)
+
+**Files:**
+- Modify: `src/popup/viewer/ZoomLayer.tsx`:
+  - the view reset `useEffect(() => setView(null), [item.id])` (~line 48)
+  - the pan in `onPointerMove` (~line 111)
+- Modify: `src/popup/viewer/zoom.ts` (the new pure clamp).
+- Test: `src/popup/viewer/zoom.test.ts`, `src/popup/viewer/ZoomLayer.test.tsx`
+
+**Interfaces:**
+- Produces: `export function clampPan(view: { scale: number; tx: number; ty: number }, img: { w: number; h: number }, stage: { w: number; h: number }): { scale: number; tx: number; ty: number }` in `zoom.ts`.
+  - On an axis where the scaled image is larger than the stage: clamp so no gap opens between an image edge and the stage edge.
+  - On an axis where it's smaller: centre it.
+  - Use the same `tx`/`ty` convention as the existing view math in `zoom.ts`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `clamp_keeps_large_image_covering_stage`: image 2000x1000 at scale 1, stage 800x600. A `tx` past either edge is clamped, so the image's left edge stays at or left of the stage's left edge, and the same for the right edge.
+  - `clamp_centres_small_axis`: when the scaled height is less than the stage height, `ty` centres it.
+  - `flip_resets_view_before_paint`: render zoomed in on item A, then rerender with item B. The first committed transform for B is the fit view. Assert synchronously after `rerender`, with no flush of passive effects.
+  - `pan_is_clamped_to_keep_image_visible`: a drag of 5000 px leaves the transform within the clamp.
+- [ ] **Step 2: Run the tests and watch them fail.** `npx vitest run src/popup/viewer/zoom.test.ts src/popup/viewer/ZoomLayer.test.tsx`
+- [ ] **Step 3: Implement.**
+  - Reset the view in a `useLayoutEffect` keyed on `item.id`, or key the view state by item id.
+  - Apply `clampPan` in `onPointerMove`.
+  - Only pan is clamped, not zoom-at-point.
+- [ ] **Step 4: Run the tests and watch them pass.** Then full `npm test` and `tsc`.
+- [ ] **Step 5: Commit.** `fix(viewer): reset zoom before painting a flipped image and keep a panned image in view`
+
+### Task 7: Updater and tray upgrades, gear polish
+
+**Files:**
+- Modify: `src-tauri/src/updater.rs`:
+  - `install_from_tray` (~line 394)
+  - `UpdateState`
+  - the scheduler's non-due install
+  - `install_when_idle`'s failure branches
+- Modify: `src/styles/popup.css` (`.gear` ~line 123)
+- Test: unit tests in `updater.rs`
+
+**Interfaces:**
+- Produces: `pub fn retry_install_allowed(failed_at_ms: Option<i64>, now_ms: i64) -> bool`.
+  - True when `failed_at_ms` is `None`, or when at least the existing 6-hour check interval has passed since it.
+  - Reuse the existing interval constant; don't add a new value.
+- `UpdateState` gains an install-failure timestamp:
+  - set when the download or `update.install` fails in `install_when_idle`;
+  - cleared when a new version is found.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `retry_after_failed_install_waits_for_next_check`:
+    - `retry_install_allowed(None, t)` is true.
+    - `Some(t)` at `t + 1h` is false.
+    - `Some(t)` at `t + 6h` is true.
+  - `new_version_clears_install_failure`, through whatever pure helper records "found".
+- [ ] **Step 2: Run the tests and watch them fail.** `cargo test --manifest-path src-tauri/Cargo.toml retry_after_failed_install`
+- [ ] **Step 3: Implement.**
+  - The scheduler's non-due install path (auto on, update pending) also requires `retry_install_allowed`. Due checks install as before.
+  - `install_from_tray` first calls `tray::open_settings_at(app, Some("about"))`, like `check_from_tray`, so About shows "Installing..." or the error.
+  - `.gear`: `background: transparent` at rest, keeping the chip-like hover colour.
+- [ ] **Step 4: Run the tests and watch them pass.** Then full `cargo test`, clippy and `npm test`.
+- [ ] **Step 5: Commit.** `fix(updater): back off after a failed install and show tray installs in About`
+
+### Task 8: v0.1.3 - version and docs
 
 **Files:**
 - Modify:
@@ -322,7 +420,21 @@ The image layer only behaves this way while the panel is open, and only for item
   - "Copy all" works as before.
   - With the panel closed, the viewer behaves as in v0.1.2.
   - Copied text doesn't appear as a new history item.
+  - Also check the Task 5-7 fixes:
+    - A flipped image doesn't flash the old zoom.
+    - A panned image can't leave the view.
+    - Tray "Install Hikae X.Y.Z" opens About.
+    - The gear is flat at rest.
 - **`README.md`**: one bullet under the image viewer about selecting and copying text in screenshots.
+- **`docs/BUGFIX-BACKLOG.md`**: tick off the backlog items fixed in Tasks 5-7. The release bundle at the top of this plan lists them.
+- **`docs/FUTURE-FEATURES.md`**: also replace the "Agreed order towards the public launch" section with a features-only "Next versions" order:
+  1. v0.1.3 (this release)
+  2. I15 grab text from screen
+  3. I3 auto-hide secrets
+  4. I2 clean links
+  5. the rest
+
+  Keep the L1-L6 table, renamed "Launch checklist (reference only)", and remove the "Post on LinkedIn/Reddit" step.
 - **`FUTURE-FEATURES.md`**: add "A3 — Select and copy text in screenshots: done in v0.1.3" under Block A, and update the Shipped line.
 
 **Step 3: Run the full suites.** `cargo test`, clippy, `npm test` and `tsc`. Don't launch the app.
