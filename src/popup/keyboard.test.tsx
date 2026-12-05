@@ -6,6 +6,7 @@ import { usePopupStore } from '../store';
 import { fakeLayout, makeItem } from '../test-utils';
 import type { ItemDetail, ItemSummary } from '../types';
 import { numberHints } from './ItemList';
+import { buildTextModel } from './viewer/textModel';
 import Popup from './Popup';
 
 type Call = { cmd: string; args: Record<string, unknown> };
@@ -496,5 +497,120 @@ describe('Settings from the popup (gear and Ctrl+,)', () => {
   test('footer_shows_settings_hint', async () => {
     await renderPopup();
     expect(screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' }).textContent).toContain('Ctrl , settings');
+  });
+});
+
+describe('viewer text selection keys', () => {
+  const WORDS = [
+    { t: 'Hello', x: 0, y: 0, w: 50, h: 10 },
+    { t: 'world', x: 60, y: 0, w: 50, h: 10 },
+    { t: 'second', x: 0, y: 20, w: 60, h: 10 },
+    { t: 'line', x: 70, y: 20, w: 40, h: 10 },
+  ];
+  const model = () => buildTextModel('Hello world\nsecond line', WORDS);
+  const state = () => usePopupStore.getState();
+
+  const openViewerWithText = async (panel = true) => {
+    items = [makeItem(1, { kind: 'image', preview: '', imageSize: [200, 100] }), makeItem(2, { kind: 'image', preview: '', imageSize: [200, 100] })];
+    await renderPopup();
+    await act(async () => {
+      state().openViewer(1);
+      usePopupStore.setState({ viewerPanelOpen: panel });
+      state().setViewerText(1, model(), WORDS);
+    });
+  };
+  const key = (k: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+    act(() => {
+      window.dispatchEvent(ev);
+    });
+    return ev;
+  };
+
+  test('ctrl_c_copies_selection', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    const ev = key('c', { ctrlKey: true });
+    expect(ev.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(called('copy_text')).toHaveLength(1));
+    expect(called('copy_text')[0].args).toEqual({ text: 'Hello world' });
+  });
+
+  test('ctrl_c_without_selection_is_not_swallowed', async () => {
+    await openViewerWithText();
+    const ev = key('c', { ctrlKey: true });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(called('copy_text')).toHaveLength(0);
+  });
+
+  test('ctrl_c_with_panel_closed_does_nothing', async () => {
+    await openViewerWithText(false);
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    key('c', { ctrlKey: true });
+    expect(called('copy_text')).toHaveLength(0);
+  });
+
+  test('ctrl_a_selects_all_words', async () => {
+    await openViewerWithText();
+    const ev = key('a', { ctrlKey: true });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(state().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 3 });
+  });
+
+  test('ctrl_a_with_panel_closed_does_nothing', async () => {
+    await openViewerWithText(false);
+    key('a', { ctrlKey: true });
+    expect(state().viewerSelection).toBeNull();
+  });
+
+  test('esc_clears_selection_then_closes', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    key('Escape');
+    expect(state().viewerSelection).toBeNull();
+    expect(state().viewerOpen).toBe(true);
+    key('Escape');
+    expect(state().viewerOpen).toBe(false);
+  });
+
+  test('space_closes_viewer_even_with_selection', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    key(' ');
+    expect(state().viewerOpen).toBe(false);
+  });
+
+  test('closing_panel_clears_selection', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    key('T');
+    expect(state().viewerPanelOpen).toBe(false);
+    expect(state().viewerSelection).toBeNull();
+  });
+
+  test('flip_clears_selection', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    key('ArrowRight');
+    expect(state().viewerItemId).toBe(2);
+    expect(state().viewerSelection).toBeNull();
+  });
+
+  test('selected_text_is_null_for_another_item', async () => {
+    await openViewerWithText();
+    act(() => state().selectWords({ anchor: 0, focus: 1 }));
+    expect(state().selectedText()).toBe('Hello world');
+    act(() => usePopupStore.setState({ viewerItemId: 2 }));
+    expect(state().selectedText()).toBeNull();
+  });
+
+  test('footer_shows_selection_hints_only_with_panel_open', async () => {
+    await openViewerWithText();
+    const text = () => screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' }).textContent;
+    expect(text()).toContain('drag text to select');
+    expect(text()).toContain('Shift drag move');
+    expect(text()).toContain('Ctrl C copy');
+    key('T');
+    expect(text()).not.toContain('drag text to select');
   });
 });

@@ -87,6 +87,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
 }
 
 function ViewerFooter() {
+  const panelOpen = usePopupStore((s) => s.viewerPanelOpen);
   return (
     <footer className="footer" aria-label="Keyboard shortcuts">
       <span>
@@ -103,6 +104,17 @@ function ViewerFooter() {
       <span>
         <kbd>T</kbd> text
       </span>
+      {panelOpen && (
+        <>
+          <span>drag text to select</span>
+          <span>
+            <kbd>Shift</kbd> drag move
+          </span>
+          <span>
+            <kbd>Ctrl</kbd> <kbd>C</kbd> copy
+          </span>
+        </>
+      )}
       <span>
         <kbd>Esc</kbd> back
       </span>

@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { frequentItems, listBoards, searchItems, viewerMode } from './api';
-import type { Board, Filter, ItemSummary } from './types';
+import type { TextModel, WordRange } from './popup/viewer/textModel';
+import { rangeText } from './popup/viewer/textModel';
+import type { Board, Filter, ItemSummary, OcrWordBox } from './types';
 
 export type Zone = 'list' | 'shelf' | 'boards';
 
@@ -41,6 +43,12 @@ export interface PopupState {
   viewerItemId: number | null;
   /** The viewer's OCR text panel (T). */
   viewerPanelOpen: boolean;
+  /** The viewed image's text model (set by the text panel). */
+  viewerText: { itemId: number; model: TextModel; words: OcrWordBox[] } | null;
+  /** The selected word range (word indexes), shared by the overlay and the panel. */
+  viewerSelection: { itemId: number; anchor: number; focus: number } | null;
+  /** The line the pointer is over, in the overlay or the panel. */
+  viewerHoverLine: number | null;
   /** Latest zoom key for the viewer's ZoomLayer; `seq` makes repeats distinct. */
   zoomCmd: { kind: ZoomKind; seq: number } | null;
   pickerOpen: boolean;
@@ -69,6 +77,13 @@ export interface PopupState {
   flipViewer(delta: FlipDelta): void;
   toggleViewerPanel(): void;
   zoomViewer(kind: ZoomKind): void;
+  setViewerText(itemId: number, model: TextModel, words: OcrWordBox[]): void;
+  /** Selects `range` on the viewed image, or clears the selection with null. */
+  selectWords(range: WordRange | null): void;
+  selectAllWords(): void;
+  hoverLine(line: number | null): void;
+  /** The selected text, or null when nothing is selected on the viewed image. */
+  selectedText(): string | null;
 }
 
 const QUERY_DEBOUNCE_MS = 30;
@@ -87,6 +102,9 @@ const initial = {
   viewerOpen: false,
   viewerItemId: null as number | null,
   viewerPanelOpen: false,
+  viewerText: null as PopupState['viewerText'],
+  viewerSelection: null as PopupState['viewerSelection'],
+  viewerHoverLine: null as number | null,
   zoomCmd: null as PopupState['zoomCmd'],
   pickerOpen: false,
   pickerItemId: null as number | null,
@@ -189,7 +207,13 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     const { items, viewerOpen } = get();
     const at = items.findIndex((i) => i.id === id);
     if (at < 0 || items[at].kind !== 'image') return;
-    set({ viewerOpen: true, viewerItemId: id, selected: at, previewOpen: false });
+    set((s) => ({
+      viewerOpen: true,
+      viewerItemId: id,
+      selected: at,
+      previewOpen: false,
+      ...(s.viewerItemId !== id ? { viewerSelection: null, viewerHoverLine: null } : {}),
+    }));
     if (!viewerOpen) {
       // On failure the viewer stays in the normal-size popup (spec answer 2).
       viewerMode(true).catch((err) => console.warn('viewer resize failed; showing it in the popup', err));
@@ -204,22 +228,58 @@ export const usePopupStore = create<PopupState>((set, get) => ({
       viewerOpen: false,
       viewerItemId: null,
       viewerPanelOpen: false,
+      viewerText: null,
+      viewerSelection: null,
+      viewerHoverLine: null,
       selected: at >= 0 ? at : Math.max(0, Math.min(s.selected, items.length - 1)),
     }));
     viewerMode(false).catch((err) => console.warn('viewer restore failed', err));
   },
 
   toggleViewerPanel() {
-    set((s) => ({ viewerPanelOpen: !s.viewerPanelOpen }));
+    set((s) => ({
+      viewerPanelOpen: !s.viewerPanelOpen,
+      ...(s.viewerPanelOpen ? { viewerSelection: null, viewerHoverLine: null } : {}),
+    }));
   },
 
   zoomViewer(kind) {
     set((s) => ({ zoomCmd: { kind, seq: (s.zoomCmd?.seq ?? 0) + 1 } }));
   },
 
+  setViewerText(itemId, model, words) {
+    set({ viewerText: { itemId, model, words } });
+  },
+
+  selectWords(range) {
+    const { viewerItemId } = get();
+    set({
+      viewerSelection: range && viewerItemId !== null ? { itemId: viewerItemId, ...range } : null,
+    });
+  },
+
+  selectAllWords() {
+    const { viewerText, viewerItemId } = get();
+    if (!viewerText || viewerText.itemId !== viewerItemId) return;
+    const { order } = viewerText.model;
+    if (order.length === 0) return;
+    get().selectWords({ anchor: order[0], focus: order[order.length - 1] });
+  },
+
+  hoverLine(line) {
+    set({ viewerHoverLine: line });
+  },
+
+  selectedText() {
+    const { viewerSelection: sel, viewerText: t, viewerItemId } = get();
+    if (!sel || !t || sel.itemId !== viewerItemId || t.itemId !== viewerItemId) return null;
+    return rangeText(t.model, t.words, sel);
+  },
+
   flipViewer(delta) {
     const { items, viewerOpen, viewerItemId } = get();
     if (!viewerOpen || viewerItemId === null) return;
+    set({ viewerSelection: null, viewerHoverLine: null });
     const next = nextImageId(items, viewerItemId, delta);
     if (next !== null && next !== viewerItemId) get().openViewer(next);
   },

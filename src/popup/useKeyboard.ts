@@ -4,6 +4,7 @@ import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../stor
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
+import { copyWithFeedback } from './viewer/copy';
 
 const ZONES: Zone[] = ['list', 'shelf', 'boards'];
 
@@ -113,9 +114,14 @@ function handleViewerKey(e: KeyboardEvent) {
       flip('last');
       break;
     case 'Escape':
-    case ' ':
       e.preventDefault();
       // A held key repeats; it must not open the viewer and close it again.
+      if (e.repeat) break;
+      if (s.viewerSelection) s.selectWords(null);
+      else s.closeViewer();
+      break;
+    case ' ':
+      e.preventDefault();
       if (!e.repeat) s.closeViewer();
       break;
     case 't':
@@ -167,6 +173,23 @@ export function handleKeyDown(e: KeyboardEvent) {
   }
   const s = usePopupStore.getState();
   if (s.viewerOpen) {
+    // Text selection keys live here: handleViewerKey ignores every Ctrl combination.
+    if (s.viewerPanelOpen && e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'c') {
+        const text = s.selectedText();
+        if (text) {
+          e.preventDefault();
+          if (!e.repeat) void copyWithFeedback(text);
+        }
+        return;
+      }
+      if (k === 'a') {
+        e.preventDefault();
+        s.selectAllWords();
+        return;
+      }
+    }
     handleViewerKey(e);
     return;
   }

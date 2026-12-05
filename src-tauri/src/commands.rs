@@ -125,6 +125,20 @@ pub fn copy_ocr_text(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String
     }
 }
 
+/// The text to copy, or None when there is nothing worth putting on the clipboard.
+fn copy_payload(text: &str) -> Option<&str> {
+    if text.trim().is_empty() { None } else { Some(text) }
+}
+
+/// Copies text the viewer's selection produced. Written with `write_text`, so it is not recorded as history.
+#[tauri::command(async)]
+pub fn copy_text(text: String) -> Result<(), String> {
+    match copy_payload(&text) {
+        Some(t) => clipboard::write_text(t).map(|_| ()).map_err(|e| e.to_string()),
+        None => Err("nothing to copy".to_string()),
+    }
+}
+
 #[tauri::command]
 pub fn get_settings(state: State<'_, SettingsState>) -> Result<Settings, String> {
     Ok(state.settings.read().map_err(|e| e.to_string())?.clone())
@@ -463,12 +477,19 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        SettingsEffects, UiInfo, adopt_backend_fields, autostart_fix, img_response, registry_writes_allowed,
+        SettingsEffects, copy_payload, UiInfo, adopt_backend_fields, autostart_fix, img_response, registry_writes_allowed,
         settings_effects, write_autostart_if_allowed,
     };
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
     use crate::store::{NewItem, Store};
+
+    #[test]
+    fn copy_payload_rejects_blank() {
+        assert_eq!(copy_payload(""), None);
+        assert_eq!(copy_payload("  \n"), None);
+        assert_eq!(copy_payload("x"), Some("x"));
+    }
 
     #[test]
     fn popup_pos_rule_follows_placement() {

@@ -32,6 +32,7 @@ export const deleteItem = (id: number) => invoke<void>('delete_item', { id });
 export const pasteItem = (id: number, plain: boolean) =>
   invoke<PasteOutcome>('paste_item', { id, plain });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
+export const copyText = (text: string) => invoke<void>('copy_text', { text });
 /** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */
 export const popupDragBegin = () => invoke<void>('popup_drag_begin');
 export const hidePopup = () => invoke<void>('hide_popup');

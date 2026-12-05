@@ -402,6 +402,7 @@ pub fn run() {
             commands::remove_from_board,
             commands::delete_item,
             commands::copy_ocr_text,
+            commands::copy_text,
             commands::get_settings,
             commands::update_settings,
             commands::popup_drag_begin,
