@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail } from '../../api';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
@@ -6,7 +6,8 @@ import type { ItemDetail, ItemSummary } from '../../types';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
 import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
-import { buildTextModel } from './textModel';
+import { copyWithFeedback } from './copy';
+import { buildTextModel, linesRange, rangeWords } from './textModel';
 
 /** `1887437` → `1.8 MB`. */
 export function formatBytes(n: number): string {
@@ -66,23 +67,142 @@ function InfoLine(props: {
   );
 }
 
+const COPIED_MS = 1200;
+type CopyKey = 'selection' | 'all' | `line-${number}`;
+
 function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDetail | null; query: string }) {
+  const vt = usePopupStore((s) => (s.viewerText?.itemId === item.id ? s.viewerText : null));
+  const sel = usePopupStore((s) => (s.viewerSelection?.itemId === item.id ? s.viewerSelection : null));
+  const selectWords = usePopupStore((s) => s.selectWords);
+  const hoverLine = usePopupStore((s) => s.hoverLine);
+  const [fb, setFb] = useState<{ key: CopyKey; state: 'copied' | 'failed' } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+  // The hover outline belongs to the rows; leaving the panel clears it.
+  useEffect(() => () => usePopupStore.getState().hoverLine(null), []);
+
+  const flash = (key: CopyKey, state: 'copied' | 'failed') => {
+    if (!mounted.current) return;
+    setFb({ key, state });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setFb(null), COPIED_MS);
+  };
+  const copy = async (key: CopyKey, text: string) => {
+    const r = await copyWithFeedback(text);
+    flash(key, r);
+  };
+  const label = (key: CopyKey, idle: string) =>
+    fb?.key !== key ? idle : fb.state === 'copied' ? 'Copied' : 'Couldn’t copy';
+
+  if (!detail?.ocrText) {
+    return (
+      <section className="viewer-ocr" aria-label="Text in image">
+        <p className="viewer-ocr-empty">{detail?.ocrStatus ? 'No text found in this image.' : 'Reading text…'}</p>
+      </section>
+    );
+  }
+  if (!vt) {
+    return (
+      <section className="viewer-ocr" aria-label="Text in image">
+        <p className="viewer-ocr-empty">Reading text…</p>
+      </section>
+    );
+  }
+
+  const { model } = vt;
+  const canSelect = model.order.length > 0;
+  const selectedLines = new Set<number>();
+  if (sel) for (const w of rangeWords(model, sel)) selectedLines.add(model.lineOfWord[w]);
+  const terms = searchTerms(query);
+
+  const onRowClick = (lineId: number, shift: boolean) => {
+    if (!canSelect) return;
+    if (shift && sel) {
+      const from = model.lineOfWord[sel.anchor];
+      if (from !== undefined) {
+        const r = linesRange(model, from, lineId);
+        selectWords(lineId < from ? { anchor: r.focus, focus: r.anchor } : r);
+        return;
+      }
+    }
+    selectWords(linesRange(model, lineId, lineId));
+  };
+
   return (
     <section className="viewer-ocr" aria-label="Text in image">
-      {detail?.ocrText ? (
-        <>
-          <pre>
-            {highlightSegments(detail.ocrText, searchTerms(query)).map((seg, i) =>
-              seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
-            )}
-          </pre>
-          <button type="button" onMouseDown={keepFocus} onClick={() => void copyOcrText(item.id)}>
-            Copy text
+      <div className="viewer-ocr-text">
+        {model.paragraphs.map((para, pi) => (
+          <div key={pi} className="viewer-para">
+            {para.map((id) => {
+              const line = model.lines[id];
+              const key: CopyKey = `line-${id}`;
+              return (
+                <div
+                  key={id}
+                  role="button"
+                  className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}`}
+                  onMouseDown={keepFocus}
+                  onMouseEnter={() => canSelect && hoverLine(id)}
+                  onMouseLeave={() => canSelect && hoverLine(null)}
+                  onClick={(e) => onRowClick(id, e.shiftKey)}
+                >
+                  <span className="viewer-row-text">
+                    {highlightSegments(line.text, terms).map((seg, i) =>
+                      seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="viewer-row-copy"
+                    aria-label="Copy line"
+                    onMouseDown={keepFocus}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void copy(key, line.text);
+                    }}
+                  >
+                    {label(key, '⧉')}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="viewer-ocr-actions">
+        {canSelect && (
+          <button
+            type="button"
+            disabled={!sel}
+            onMouseDown={keepFocus}
+            onClick={() => {
+              const t = usePopupStore.getState().selectedText();
+              if (t) void copy('selection', t);
+            }}
+          >
+            {label('selection', 'Copy selection')}
           </button>
-        </>
-      ) : (
-        <p className="viewer-ocr-empty">{detail?.ocrStatus ? 'No text found in this image.' : 'Reading text…'}</p>
-      )}
+        )}
+        <button
+          type="button"
+          onMouseDown={keepFocus}
+          onClick={() => {
+            void copyOcrText(item.id).then(
+              () => flash('all', 'copied'),
+              () => flash('all', 'failed'),
+            );
+          }}
+        >
+          {label('all', 'Copy all')}
+        </button>
+      </div>
     </section>
   );
 }

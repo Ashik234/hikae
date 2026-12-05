@@ -6,6 +6,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import App from '../../App';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
+import { buildTextModel, linesRange } from './textModel';
 import { fakeLayout, makeItem } from '../../test-utils';
 import type { ItemDetail, ItemSummary } from '../../types';
 import Popup from '../Popup';
@@ -31,12 +32,15 @@ const img = (id: number, over: Partial<ItemSummary> = {}) =>
     ...over,
   });
 const text = (id: number) => makeItem(id);
+let detailOver: Partial<ItemDetail> = {};
+let copyTextImpl: () => unknown = () => null;
 const detailOf = (summary: ItemSummary): ItemDetail => ({
   summary,
   text: null,
   ocrText: `ocr of ${summary.id}`,
   ocrStatus: 'ok',
   ocrWords: null,
+  ...detailOver,
 });
 
 beforeEach(() => {
@@ -44,6 +48,8 @@ beforeEach(() => {
   calls = [];
   items = [img(1), text(2), img(3)];
   viewerMode = () => null;
+  detailOver = {};
+  copyTextImpl = () => null;
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [] });
   mockIPC(
@@ -62,6 +68,8 @@ beforeEach(() => {
         }
         case 'viewer_mode':
           return viewerMode();
+        case 'copy_text':
+          return copyTextImpl();
         case 'paste_item':
           return 'pasted';
         case 'get_settings':
@@ -210,7 +218,7 @@ test('t_toggles_ocr_panel_hidden_by_default', async () => {
   await userEvent.keyboard('t');
   const panel = await screen.findByRole('region', { name: 'Text in image' });
   await vi.waitFor(() => expect(panel).toHaveTextContent('ocr of 1'));
-  await userEvent.click(within(panel).getByRole('button', { name: 'Copy text' }));
+  await userEvent.click(within(panel).getByRole('button', { name: 'Copy all' }));
   expect(called('copy_ocr_text')[0].args).toEqual({ id: 1 });
   await userEvent.keyboard('T');
   expect(screen.queryByRole('region', { name: 'Text in image' })).not.toBeInTheDocument();
@@ -315,4 +323,116 @@ test('zoom_keys_and_tab_are_handled_in_viewer', async () => {
   fireEvent.keyDown(window, { key: '0' });
   expect(usePopupStore.getState().zoomCmd).toMatchObject({ kind: 'fit' });
   expect(fireEvent.keyDown(window, { key: 'Tab' })).toBe(false); // default prevented
+});
+
+// ---- text panel ----
+const W = (t: string, x: number, y: number) => ({ t, x, y, w: 30, h: 10 });
+const LINE_WORDS = [
+  W('alpha', 10, 10),
+  W('one', 50, 10),
+  W('beta', 10, 22),
+  W('two', 50, 22),
+  W('gamma', 10, 80),
+  W('three', 50, 80),
+];
+const LINE_TEXT = 'alpha one\nbeta two\ngamma three';
+const model = () => buildTextModel(LINE_TEXT, LINE_WORDS);
+
+const openPanel = async (over: Partial<ItemDetail> = { ocrText: LINE_TEXT, ocrWords: LINE_WORDS }) => {
+  detailOver = over;
+  await openViewer();
+  await userEvent.keyboard('t');
+  const panel = await screen.findByRole('region', { name: 'Text in image' });
+  await within(panel).findAllByRole('button', { name: /./ });
+  await vi.waitFor(() => expect(usePopupStore.getState().viewerText?.itemId).toBe(1));
+  return panel;
+};
+const rows = (panel: HTMLElement) =>
+  Array.from(panel.querySelectorAll<HTMLElement>('[role="button"].viewer-row'));
+
+test('panel_shows_paragraphs_in_ui_font', async () => {
+  const panel = await openPanel();
+  expect(panel.querySelector('pre')).toBeNull();
+  expect(panel.querySelectorAll('.viewer-para')).toHaveLength(2);
+  const r = rows(panel);
+  expect(r.map((x) => x.textContent?.replace('⧉', '').trim())).toEqual(['alpha one', 'beta two', 'gamma three']);
+});
+
+test('row_hover_sets_hover_line', async () => {
+  const panel = await openPanel();
+  fireEvent.mouseEnter(rows(panel)[1]);
+  expect(usePopupStore.getState().viewerHoverLine).toBe(1);
+  fireEvent.mouseLeave(rows(panel)[1]);
+  expect(usePopupStore.getState().viewerHoverLine).toBeNull();
+});
+
+test('row_click_selects_line_shift_click_extends', async () => {
+  const panel = await openPanel();
+  const m = model();
+  fireEvent.click(rows(panel)[0]);
+  expect(usePopupStore.getState().viewerSelection).toMatchObject(linesRange(m, 0, 0));
+  fireEvent.click(rows(panel)[2], { shiftKey: true });
+  expect(usePopupStore.getState().viewerSelection).toMatchObject(linesRange(m, 0, 2));
+  expect(rows(panel).every((x) => x.classList.contains('selected'))).toBe(true);
+});
+
+test('shift_click_without_selection_acts_like_click', async () => {
+  const panel = await openPanel();
+  fireEvent.click(rows(panel)[1], { shiftKey: true });
+  expect(usePopupStore.getState().viewerSelection).toMatchObject(linesRange(model(), 1, 1));
+});
+
+test('row_copy_icon_copies_one_line', async () => {
+  const panel = await openPanel();
+  fireEvent.click(rows(panel)[0]);
+  const before = usePopupStore.getState().viewerSelection;
+  await userEvent.click(within(rows(panel)[1]).getByRole('button', { name: 'Copy line' }));
+  await vi.waitFor(() => expect(called('copy_text')).toHaveLength(1));
+  expect(called('copy_text')[0].args).toEqual({ text: 'beta two' });
+  expect(usePopupStore.getState().viewerSelection).toEqual(before);
+});
+
+test('copy_selection_disabled_without_selection', async () => {
+  const panel = await openPanel();
+  const btn = within(panel).getByRole('button', { name: 'Copy selection' });
+  expect(btn).toBeDisabled();
+  fireEvent.click(rows(panel)[0]);
+  expect(btn).toBeEnabled();
+  await userEvent.click(btn);
+  await vi.waitFor(() => expect(btn).toHaveTextContent('Copied'));
+  expect(called('copy_text')[0].args).toEqual({ text: 'alpha one' });
+});
+
+test('copy_all_unchanged', async () => {
+  const panel = await openPanel();
+  await userEvent.click(within(panel).getByRole('button', { name: 'Copy all' }));
+  expect(called('copy_ocr_text')[0].args).toEqual({ id: 1 });
+  await vi.waitFor(() => expect(within(panel).getByRole('button', { name: 'Copied' })).toBeInTheDocument());
+});
+
+test('no_word_boxes_rows_and_copy_all_only', async () => {
+  const panel = await openPanel({ ocrText: 'one\ntwo', ocrWords: [] });
+  const r = rows(panel);
+  expect(r).toHaveLength(2);
+  fireEvent.click(r[0]);
+  expect(usePopupStore.getState().viewerSelection).toBeNull();
+  expect(within(panel).queryByRole('button', { name: 'Copy selection' })).not.toBeInTheDocument();
+  await userEvent.click(within(r[1]).getByRole('button', { name: 'Copy line' }));
+  await vi.waitFor(() => expect(called('copy_text')[0].args).toEqual({ text: 'two' }));
+});
+
+test('search_hits_still_marked_in_rows', async () => {
+  const panel = await openPanel();
+  act(() => usePopupStore.setState({ query: 'beta' }));
+  await vi.waitFor(() => expect(panel.querySelector('mark')).toHaveTextContent('beta'));
+});
+
+test('copy_failure_shows_couldnt_copy', async () => {
+  copyTextImpl = () => Promise.reject('denied');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const panel = await openPanel();
+  fireEvent.click(rows(panel)[0]);
+  await userEvent.click(within(panel).getByRole('button', { name: 'Copy selection' }));
+  await vi.waitFor(() => expect(within(panel).getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument());
+  warn.mockRestore();
 });
