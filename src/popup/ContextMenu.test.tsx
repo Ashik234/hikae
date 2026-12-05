@@ -43,8 +43,8 @@ test('paste_as_submenu_for_text_items', async () => {
     'UPPERCASE',
     'lowercase',
     'Title Case',
-    'Trim whitespace',
-    'Join into one line',
+    'Trimmed',
+    'One line',
   ]);
   await userEvent.click(screen.getByText('UPPERCASE'));
   await vi.waitFor(() => expect(called('paste_item_as')).toHaveLength(1));
@@ -70,7 +70,15 @@ test('paste_as_hidden_for_images', () => {
 test('markdown_link_only_for_links', async () => {
   open(makeItem(1, { kind: 'link' }));
   await userEvent.hover(screen.getByText('Paste as ▸'));
-  expect(subLabels()).toContain('Markdown link');
+  expect(subLabels()).toEqual([
+    'Plain text',
+    'UPPERCASE',
+    'lowercase',
+    'Title Case',
+    'Trimmed',
+    'One line',
+    'Markdown link',
+  ]);
   await userEvent.click(screen.getByText('Markdown link'));
   await vi.waitFor(() => expect(called('paste_item_as')[0]?.args).toEqual({ id: 1, transform: 'markdownLink' }));
 });

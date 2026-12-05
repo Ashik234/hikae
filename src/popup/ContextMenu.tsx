@@ -23,8 +23,8 @@ const PASTE_AS: { label: string; transform: PasteTransform }[] = [
   { label: 'UPPERCASE', transform: 'upper' },
   { label: 'lowercase', transform: 'lower' },
   { label: 'Title Case', transform: 'title' },
-  { label: 'Trim whitespace', transform: 'trimmed' },
-  { label: 'Join into one line', transform: 'oneLine' },
+  { label: 'Trimmed', transform: 'trimmed' },
+  { label: 'One line', transform: 'oneLine' },
 ];
 
 const closeMenu = () => usePopupStore.setState({ menu: null });
