@@ -57,7 +57,7 @@ pub fn recognize(img: &RgbaImage) -> windows::core::Result<OcrOutcome> {
     let Some(engine) = engine() else {
         return Ok(OcrOutcome::Unavailable);
     };
-    let original_width = img.width();
+    let (original_width, original_height) = img.dimensions();
     let img = downscale_to_fit(img, OcrEngine::MaxImageDimension()?);
     let (w, h) = img.dimensions();
 
@@ -84,20 +84,21 @@ pub fn recognize(img: &RgbaImage) -> windows::core::Result<OcrOutcome> {
             words.push(OcrWordBox { t: word.Text()?.to_string_lossy(), x: r.X, y: r.Y, w: r.Width, h: r.Height });
         }
     }
-    let words = scale_words(words, original_width as f32 / w as f32);
+    let words = scale_words(words, original_width as f32 / w as f32, original_height as f32 / h as f32);
     let lang = engine.RecognizerLanguage()?.LanguageTag()?.to_string_lossy();
     Ok(OcrOutcome::Text { text: lines.join("\n"), lang, words })
 }
 
-/// Maps boxes from the OCR input bitmap back to the original image by `factor`
-/// (original width / OCR input width).
-pub(crate) fn scale_words(mut words: Vec<OcrWordBox>, factor: f32) -> Vec<OcrWordBox> {
-    if factor != 1.0 {
+/// Maps boxes from the OCR input bitmap back to the original image: x and w by `fx`
+/// (original width / OCR input width), y and h by `fy` (the same for heights), since the
+/// downscale rounds each side separately.
+pub(crate) fn scale_words(mut words: Vec<OcrWordBox>, fx: f32, fy: f32) -> Vec<OcrWordBox> {
+    if fx != 1.0 || fy != 1.0 {
         for b in &mut words {
-            b.x *= factor;
-            b.y *= factor;
-            b.w *= factor;
-            b.h *= factor;
+            b.x *= fx;
+            b.y *= fy;
+            b.w *= fx;
+            b.h *= fy;
         }
     }
     words
@@ -304,7 +305,12 @@ fn backfill_step_with(
     let status = r.status.clone();
     // Only new text needs a list refresh (search hits, previews); new boxes alone don't.
     // An unreadable old text counts as changed, so the list is never left stale.
-    let text_changed = r.words.is_some() && store.ocr_text(id).map_or(true, |old| old.as_deref() != Some(&r.text));
+    // An empty re-scan keeps the old text (see `set_ocr`), so it changes nothing visible.
+    let text_changed = r.words.is_some()
+        && store.ocr_text(id).map_or(true, |old| match old.as_deref() {
+            Some(o) if r.text.is_empty() && !o.is_empty() => false,
+            o => o != Some(&r.text),
+        });
     let stored = if r.words.is_some() { store.set_ocr(id, r, crate::now_ms()) } else { store.mark_words_attempted(id) };
     match stored {
         Ok(()) => log::info!("ocr backfill id={id} status={status}"),
@@ -366,8 +372,14 @@ mod tests {
     #[test]
     fn scale_words_maps_back_to_original() {
         let b = |x, y, w, h| OcrWordBox { t: "a".into(), x, y, w, h };
-        assert_eq!(scale_words(vec![b(10.0, 20.0, 30.0, 40.0)], 2.0), vec![b(20.0, 40.0, 60.0, 80.0)]);
-        assert_eq!(scale_words(vec![b(1.0, 2.0, 3.0, 4.0)], 1.0), vec![b(1.0, 2.0, 3.0, 4.0)]);
+        assert_eq!(scale_words(vec![b(10.0, 20.0, 30.0, 40.0)], 2.0, 2.0), vec![b(20.0, 40.0, 60.0, 80.0)]);
+        assert_eq!(scale_words(vec![b(1.0, 2.0, 3.0, 4.0)], 1.0, 1.0), vec![b(1.0, 2.0, 3.0, 4.0)]);
+    }
+
+    #[test]
+    fn scale_words_uses_separate_axes() {
+        let b = |x, y, w, h| OcrWordBox { t: "a".into(), x, y, w, h };
+        assert_eq!(scale_words(vec![b(10.0, 10.0, 10.0, 10.0)], 2.0, 3.0), vec![b(20.0, 30.0, 20.0, 30.0)]);
     }
 
     #[test]
@@ -426,10 +438,24 @@ mod tests {
         let id = image_item(&s, 10, 1);
         ok_no_words(&s, id);
         let ocr = |_: &[u8]| OcrRow { text: String::new(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
-        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id, text_changed: true });
+        assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Processed { id, text_changed: false });
         assert_eq!(s.item_detail(id).unwrap().unwrap().ocr_words, Some(vec![]));
         assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
         assert_eq!(backfill_step(&s, &ocr, &|| false), BackfillStep::Done);
+    }
+
+    #[test]
+    fn rescan_with_no_text_keeps_old_text() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        s.set_ocr(id, OcrRow { text: "hello".into(), lang: "en".into(), status: "ok".into(), words: None }, 1).unwrap();
+        let ocr = |_: &[u8]| OcrRow { text: String::new(), lang: "en".into(), status: "ok".into(), words: Some(vec![]) };
+        backfill_step(&s, &ocr, &|| false);
+        let d = s.item_detail(id).unwrap().unwrap();
+        assert_eq!(d.ocr_text.as_deref(), Some("hello"));
+        assert_eq!(d.ocr_words, Some(vec![]));
+        assert_eq!(search(&s, "hello"), vec![id]);
+        assert!(s.pending_word_backfill(10, 10).unwrap().is_empty());
     }
 
     #[test]

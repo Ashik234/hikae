@@ -177,14 +177,24 @@ impl Store {
         };
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        // A re-scan that finds no text keeps the old text (and its search entry); the first
+        // scan has no old text, so an empty result is still stored as empty.
+        let old: Option<String> = tx
+            .query_row("SELECT text FROM ocr WHERE item_id = ?1", [id], |row| row.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten();
+        let text = match old {
+            Some(o) if r.text.is_empty() && !o.is_empty() => o,
+            _ => r.text.clone(),
+        };
         tx.execute(
             "INSERT INTO ocr(item_id, text, lang, done_at, status, words_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(item_id) DO UPDATE SET text = excluded.text, lang = excluded.lang,
                  done_at = excluded.done_at, status = excluded.status,
                  words_json = COALESCE(excluded.words_json, ocr.words_json)",
-            params![id, r.text, r.lang, now_ms, r.status, words_json],
+            params![id, text, r.lang, now_ms, r.status, words_json],
         )?;
-        tx.execute("UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2", params![r.text, id])?;
+        tx.execute("UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2", params![text, id])?;
         tx.commit()?;
         Ok(())
     }
