@@ -71,7 +71,7 @@ test('mouseup_finishes_and_shows_note', async () => {
   mouse('mousemove', 300, 160);
   mouse('mouseup', 300, 160);
   await vi.waitFor(() => expect(root.textContent).toContain('✓ Copied 8 words'));
-  expect(calls).toEqual([['grab_finish', { monitor: 2, a: [100, 80], b: [300, 160] }]]);
+  expect(calls).toEqual([['grab_finish', { monitor: 2, a: [100, 80], b: [300, 160], inner: [window.innerWidth, window.innerHeight] }]]);
   vi.advanceTimersByTime(1000);
   await vi.waitFor(() => expect(calls.map(([c]) => c)).toEqual(['grab_finish', 'grab_cancel']));
 });

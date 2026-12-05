@@ -109,7 +109,12 @@ export function mount(root: HTMLElement, monitor: number): () => void {
     busy = true;
     root.classList.add('busy');
     try {
-      const text = await invoke<string>('grab_finish', { monitor, a: [a.x, a.y], b: [b.x, b.y] });
+      const text = await invoke<string>('grab_finish', {
+        monitor,
+        a: [a.x, a.y],
+        b: [b.x, b.y],
+        inner: [window.innerWidth, window.innerHeight],
+      });
       if (closing) return;
       showNote(text, boxFrom(a, b));
       setTimeout(cancel, NOTE_MS);

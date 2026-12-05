@@ -5,7 +5,7 @@
 //! dropped by whoever closes the overlays. Recognized text is never logged.
 
 use std::mem::size_of;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,7 +20,7 @@ use tauri::{
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, HDC, HGDIOBJ, HMONITOR, ReleaseDC, SRCCOPY, SelectObject,
+    DeleteDC, DeleteObject, EnumDisplayMonitors, GdiFlush, GetDC, HDC, HGDIOBJ, HMONITOR, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
@@ -30,7 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use crate::ingest::{self, IngestOutcome, PauseState};
+use crate::ingest::{self, IngestOutcome, PauseState, Workers};
+use crate::model::ItemKind;
 use crate::ocr::{self, OcrOutcome};
 use crate::settings::SettingsState;
 use crate::store::Store;
@@ -77,9 +78,61 @@ const MIN_BOX: u32 = 6;
 const UPSCALE_BELOW_H: u32 = 40;
 
 /// Overlay page CSS pixels (monitor-local) to pixels of that monitor's snapshot slice.
-pub fn to_snapshot_px(shot_scale: f64, css_point: (f64, f64)) -> (u32, u32) {
-    let f = |v: f64| (v * shot_scale).round().max(0.0) as u32;
-    (f(css_point.0), f(css_point.1))
+/// `inner` is the page's own `innerWidth`/`innerHeight`, so the mapping follows what the
+/// page really laid out (whatever the OS-reported scale says) and always spans the slice.
+pub fn css_to_px(css: (f64, f64), inner: (f64, f64), px_size: (u32, u32)) -> (u32, u32) {
+    let f = |v: f64, inner: f64, px: u32| {
+        let r = (v / inner * f64::from(px)).round();
+        if r.is_finite() { r.clamp(0.0, f64::from(px)) as u32 } else { 0 }
+    };
+    (f(css.0, inner.0, px_size.0), f(css.1, inner.1, px_size.1))
+}
+
+/// The page's reported inner size when usable, else the slice size divided by the monitor scale.
+fn usable_inner(inner: (f64, f64), px_size: (u32, u32), scale: f64) -> (f64, f64) {
+    let ok = |v: f64| v.is_finite() && v > 0.0;
+    let fallback = |px: u32| f64::from(px) / if ok(scale) { scale } else { 1.0 };
+    (
+        if ok(inner.0) { inner.0 } else { fallback(px_size.0) },
+        if ok(inner.1) { inner.1 } else { fallback(px_size.1) },
+    )
+}
+
+/// Reveal gate: an overlay is shown only once its page has loaded AND it has been placed.
+/// `mark_*` returns true for exactly the call that completes the pair.
+#[derive(Default)]
+pub struct RevealGate(AtomicU8);
+
+impl RevealGate {
+    const LOADED: u8 = 1;
+    const PLACED: u8 = 2;
+    fn mark(&self, bit: u8) -> bool {
+        let prev = self.0.fetch_or(bit, Ordering::SeqCst);
+        prev & bit == 0 && prev | bit == Self::LOADED | Self::PLACED
+    }
+    pub fn mark_loaded(&self) -> bool {
+        self.mark(Self::LOADED)
+    }
+    pub fn mark_placed(&self) -> bool {
+        self.mark(Self::PLACED)
+    }
+}
+
+/// What a late (or failed) overlay build may clean up: the whole session only if this run
+/// still owns it, otherwise just the windows it built itself.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Cleanup {
+    Session,
+    OwnWindows,
+}
+
+pub fn cleanup_scope(still_current: bool) -> Cleanup {
+    if still_current { Cleanup::Session } else { Cleanup::OwnWindows }
+}
+
+/// A finished OCR is used only if its grab is still the current one (Esc cancels).
+pub fn result_wanted(started: u64, now: u64) -> bool {
+    started == now
 }
 
 /// The box between `a` and `b` (any drag direction), clamped to `w` x `h`;
@@ -181,6 +234,8 @@ fn capture_rect(rect: &PhysRect) -> Result<RgbaImage, String> {
                 .map_err(|e| format!("DIB section failed: {e}"))?;
             let old = SelectObject(mem, HGDIOBJ(bmp.0));
             let blt = BitBlt(mem, 0, 0, w, h, Some(screen), rect.x, rect.y, SRCCOPY | CAPTUREBLT);
+            // Make sure the batched blit has landed in the DIB before its bits are read.
+            let _ = GdiFlush();
             let out = if blt.is_ok() && !bits.is_null() {
                 let src = std::slice::from_raw_parts(bits as *const u8, (w as usize) * (h as usize) * 4);
                 let mut rgba = Vec::with_capacity(src.len());
@@ -208,18 +263,21 @@ fn now_ms() -> i64 {
 /// Crops the dragged box (overlay CSS pixels on `monitor`) from the snapshot, reads it,
 /// copies the text and saves it to history. The popup refresh event is the caller's job.
 /// Blocks on OCR; call off the main thread.
-pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64)) -> GrabNote {
-    let crop = {
+pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64), inner: (f64, f64)) -> GrabNote {
+    let (crop, started) = {
         let session = app.state::<GrabSession>();
         let guard = session.lock();
         let Some(shot) = guard.as_ref().and_then(|v| v.iter().find(|s| s.id == monitor)) else {
             return GrabNote::NoText;
         };
         let (iw, ih) = shot.pixels.dimensions();
-        let Some(r) = crop_rect(to_snapshot_px(shot.scale, a), to_snapshot_px(shot.scale, b), iw, ih) else {
+        let inner = usable_inner(inner, (iw, ih), shot.scale);
+        let Some(r) = crop_rect(css_to_px(a, inner, (iw, ih)), css_to_px(b, inner, (iw, ih)), iw, ih) else {
             return GrabNote::NoText;
         };
-        imageops::crop_imm(&shot.pixels, r.x as u32, r.y as u32, r.w, r.h).to_image()
+        // Read while the session lock is held, so a close after this point is seen as newer.
+        let crop = imageops::crop_imm(&shot.pixels, r.x as u32, r.y as u32, r.w, r.h).to_image();
+        (crop, GENERATION.load(Ordering::SeqCst))
     };
     let crop = if crop.height() < UPSCALE_BELOW_H {
         imageops::resize(&crop, crop.width() * 2, crop.height() * 2, FilterType::CatmullRom)
@@ -237,6 +295,9 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64)) -> Gr
             return GrabNote::NoText;
         }
     };
+    if !result_wanted(started, GENERATION.load(Ordering::SeqCst)) {
+        return GrabNote::NoText; // cancelled while reading: no clipboard, no history
+    }
     let text = text.trim().to_string();
     if text.is_empty() {
         return GrabNote::NoText;
@@ -253,8 +314,11 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64)) -> Gr
         let store = app.state::<Arc<Store>>();
         let snapshot = app.state::<SettingsState>().settings.read().unwrap().clone();
         match ingest::ingest_text(&store, &text, "Hikae", &snapshot, paused, now) {
-            Ok(IngestOutcome::Stored { id, is_new, .. }) => {
+            Ok(IngestOutcome::Stored { id, is_new, kind }) => {
                 log::info!("grab stored id={id} new={is_new}");
+                if is_new && kind == ItemKind::Link {
+                    let _ = app.state::<Workers>().link_tx.send(id);
+                }
                 if is_new && let Err(e) = store.prune(snapshot.max_items, snapshot.max_age_days, now) {
                     log::warn!("prune failed: {e}");
                 }
@@ -421,19 +485,23 @@ fn open_overlays(app: &AppHandle, generation: u64) {
         *session = Some(shots);
     }
     log::info!("grab started on {} monitor(s)", rects.len());
+    let mut built: Vec<WebviewWindow> = Vec::new();
     for (i, (id, rect)) in rects.into_iter().enumerate() {
         if !current(generation) {
             break;
         }
-        if let Err(e) = open_overlay(app, id, rect, i == 0) {
-            log::warn!("opening grab overlay {id} failed: {e}");
-            close(app);
-            return;
+        match open_overlay(app, id, rect, i == 0) {
+            Ok(win) => built.push(win),
+            Err(e) => {
+                log::warn!("opening grab overlay {id} failed: {e}");
+                finish_cleanup(app, generation, &built);
+                return;
+            }
         }
     }
     // A close that raced the window builds may have missed the newest windows.
     if !current(generation) {
-        close(app);
+        finish_cleanup(app, generation, &built);
         return;
     }
     // One-shot safety net: if no overlay ever loaded, nothing on screen could cancel the
@@ -445,11 +513,26 @@ fn open_overlays(app: &AppHandle, generation: u64) {
     }
 }
 
+/// Cleans up after a failed or late build: the whole session if this grab is still current,
+/// otherwise only the windows this run built (a newer grab's session and windows stay).
+fn finish_cleanup(app: &AppHandle, generation: u64, built: &[WebviewWindow]) {
+    match cleanup_scope(current(generation)) {
+        Cleanup::Session => close(app),
+        Cleanup::OwnWindows => {
+            for win in built {
+                let _ = win.destroy();
+            }
+        }
+    }
+}
+
 /// One borderless, always-on-top overlay covering `rect` (physical pixels) exactly. It is
 /// created hidden on a black background and shown once its page (and snapshot) has loaded.
-fn open_overlay(app: &AppHandle, id: u32, rect: PhysRect, take_focus: bool) -> tauri::Result<()> {
+fn open_overlay(app: &AppHandle, id: u32, rect: PhysRect, take_focus: bool) -> tauri::Result<WebviewWindow> {
     let label = format!("{LABEL_PREFIX}{id}");
     let url = WebviewUrl::App(format!("grab.html?m={id}").into());
+    let gate = Arc::new(RevealGate::default());
+    let page_gate = gate.clone();
     let win = WebviewWindowBuilder::new(app, &label, url)
         .title("Hikae grab text")
         .visible(false)
@@ -463,14 +546,22 @@ fn open_overlay(app: &AppHandle, id: u32, rect: PhysRect, take_focus: bool) -> t
         .focused(take_focus)
         .background_color(OVERLAY_BG)
         .on_page_load(move |win, payload| {
-            if payload.event() == PageLoadEvent::Finished {
+            if payload.event() == PageLoadEvent::Finished && page_gate.mark_loaded() {
                 reveal(&win, take_focus);
             }
         })
         .build()?;
     // Physical pixels: moved first (a move onto a monitor with another scale rescales the
     // window), then sized, then offset by any invisible frame so the page covers `rect`.
-    crate::popup::place_window(&win, (rect.x, rect.y), PhysicalSize::new(rect.w, rect.h))
+    if let Err(e) = crate::popup::place_window(&win, (rect.x, rect.y), PhysicalSize::new(rect.w, rect.h)) {
+        let _ = win.destroy();
+        return Err(e);
+    }
+    // Shown only now if the page already loaded; otherwise the page load shows it.
+    if gate.mark_placed() {
+        reveal(&win, take_focus);
+    }
+    Ok(win)
 }
 
 /// Shows a loaded overlay; the first one also takes the foreground so Esc reaches it.
@@ -522,9 +613,15 @@ pub fn close(app: &AppHandle) {
 
 /// Reads the dragged box and returns the note to show. OCR runs on a blocking thread.
 #[tauri::command]
-pub async fn grab_finish(app: AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64)) -> String {
+pub async fn grab_finish(
+    app: AppHandle,
+    monitor: u32,
+    a: (f64, f64),
+    b: (f64, f64),
+    inner: (f64, f64),
+) -> String {
     let handle = app.clone();
-    let note = tauri::async_runtime::spawn_blocking(move || finish(&handle, monitor, a, b))
+    let note = tauri::async_runtime::spawn_blocking(move || finish(&handle, monitor, a, b, inner))
         .await
         .unwrap_or(GrabNote::NoText);
     if let GrabNote::Copied(_) = note {
@@ -567,8 +664,24 @@ mod tests {
 
     #[test]
     fn maps_point_at_100_and_150_percent() {
-        assert_eq!(to_snapshot_px(1.5, (100.0, 40.0)), (150, 60));
-        assert_eq!(to_snapshot_px(1.0, (100.0, 40.0)), (100, 40));
+        // 1920x1080 slice at 100%, and 2880x1620 at 150% (page is 1920x1080 CSS px).
+        assert_eq!(css_to_px((100.0, 40.0), (1920.0, 1080.0), (1920, 1080)), (100, 40));
+        assert_eq!(css_to_px((100.0, 40.0), (1920.0, 1080.0), (2880, 1620)), (150, 60));
+    }
+
+    #[test]
+    fn mapping_follows_inner_size_not_scale() {
+        // The OS says 150% but the page laid out at 2560 CSS px over 2880 px (112.5%).
+        assert_eq!(css_to_px((1280.0, 720.0), (2560.0, 1440.0), (2880, 1620)), (1440, 810));
+        // The far edge always lands on the slice's last pixel edge, and never past it.
+        assert_eq!(css_to_px((2560.0, 1440.0), (2560.0, 1440.0), (2880, 1620)), (2880, 1620));
+        assert_eq!(css_to_px((9999.0, -5.0), (2560.0, 1440.0), (2880, 1620)), (2880, 0));
+    }
+
+    #[test]
+    fn unusable_inner_falls_back_to_scale() {
+        assert_eq!(usable_inner((0.0, f64::NAN), (2880, 1620), 1.5), (1920.0, 1080.0));
+        assert_eq!(usable_inner((1000.0, 500.0), (2880, 1620), 1.5), (1000.0, 500.0));
     }
 
     #[test]
@@ -576,7 +689,32 @@ mod tests {
         // Slices are monitor-local: the monitor's own origin never enters the mapping.
         let shot_rect = PhysRect { x: -1920, y: 0, w: 1920, h: 1080 };
         assert!(shot_rect.x < 0);
-        assert_eq!(to_snapshot_px(1.25, (10.0, 10.0)), (13, 13));
+        assert_eq!(css_to_px((10.0, 10.0), (1536.0, 864.0), (1920, 1080)), (13, 13));
+    }
+
+    #[test]
+    fn reveal_needs_both_loaded_and_placed() {
+        let g = RevealGate::default();
+        assert!(!g.mark_loaded());
+        assert!(g.mark_placed());
+        let g = RevealGate::default();
+        assert!(!g.mark_placed());
+        assert!(g.mark_loaded());
+        // Only one caller ever completes the pair.
+        assert!(!g.mark_loaded());
+        assert!(!g.mark_placed());
+    }
+
+    #[test]
+    fn cancelled_grab_result_is_dropped() {
+        assert!(result_wanted(4, 4));
+        assert!(!result_wanted(4, 5));
+    }
+
+    #[test]
+    fn late_cleanup_leaves_a_newer_session_alone() {
+        assert_eq!(cleanup_scope(true), Cleanup::Session);
+        assert_eq!(cleanup_scope(false), Cleanup::OwnWindows);
     }
 
     #[test]
