@@ -33,6 +33,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Preview: the `large_code_renders_plain` inputs assertion is weak; no test for over-cap or malformed JSON.
 - [ ] Search tests: no test asserts a board-scoped *text* search excludes non-board items (the scope test was reworked to unboosted links; only the empty-query board case remains at `store_search.rs:126`).
 - [ ] Settings: `can_save = false` lasts the whole session (the file is not re-read once a lock clears), and `SettingsState::persist` returns `Ok` while saving is blocked, so only `update_settings` reports it; the drag spot, welcome choices, `last_vacuum` and `last_update_check` are dropped silently (`settings.rs:94`).
+- [ ] Flaky test: `store_open::fresh_db_is_latest_with_pinned_board` failed once (2026-12-05) at `tests/common/mod.rs:13` (`Store::open(...).unwrap()` on a fresh temp dir), then passed on every re-run. Probably a transient Windows file lock (antivirus or indexer) on the new db file; capture the error text next time it fails.
 
 ## From the v0.1.1 image-viewer review (deferred)
 
