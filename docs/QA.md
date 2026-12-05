@@ -397,11 +397,24 @@ Select and copy text in screenshots, grab text from the screen, Paste as, saving
 - [ ] **Grab while paused**: the text reaches the clipboard, but no history item appears.
 - [ ] **Grab from the tray**: Tray, "Grab text from screen" works.
 - [ ] **Grab shortcut setting**: in Settings, General, "Grab text shortcut", changing it works,
-      "Turn off" disables it, a key held by another app shows "{Key} is in use by another
-      app. Choose another.", and the Hikae shortcut shows "Same as the Hikae shortcut.
-      Choose another." Changing the popup shortcut keeps grab working.
+      "Turn off" disables it, and a key held by another app shows "{Key} is in use by another
+      app. Choose another." Recording the popup key as the grab key is refused with "That
+      shortcut already opens Hikae." The hint "Same as the Hikae shortcut. Choose another."
+      appears only when grab equals the popup's fallback key while that fallback is active.
+      Changing the popup shortcut keeps grab working.
 - [ ] **Grab speed**: the overlay appears quickly after the shortcut (note if it feels slow).
-- [ ] **Paste as**: right-click a text, link or code item, Paste as: Plain text, UPPERCASE,
+- [ ] **Grab no flash**: the overlay shows no flash, with no black or white frame and no window
+      at the wrong place, and all monitors freeze together.
+- [ ] **Grab sharpness**: the frozen image is sharp and aligned 1:1 with the real screen.
+- [ ] **Grab mixed monitors**: the box lands on the text on a second monitor with different
+      scaling, and on a monitor placed above the primary.
+- [ ] **Grab monitor edge**: a drag stops at the monitor edge.
+- [ ] **Grab with the popup open**: with the popup open, Win+Shift+X leaves the popup out of
+      the snapshot.
+- [ ] **Grab shortcut repeated**: pressing the shortcut again while the overlay is open does
+      nothing.
+- [ ] **Grab Esc while reading**: Esc while it is reading cancels without copying.
+- [ ] **Paste as**: right-click a text, link, code, JSON or colour item, Paste as: Plain text, UPPERCASE,
       lowercase, Title Case, Trimmed (keeps indentation), One line each paste the expected
       text; "Markdown link" appears only for links; the stored item is unchanged; Esc closes
       only the submenu.
@@ -413,4 +426,4 @@ Select and copy text in screenshots, grab text from the screen, Paste as, saving
 - [ ] **Update failure shown**: if a background update download or install fails, About shows
       the failure (check this only if it happens).
 - [ ] **Desktop paste**: with the desktop focused, pasting from the popup does not type
-      anything.
+      anything, and Ctrl+V pastes the item.
