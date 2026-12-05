@@ -232,9 +232,6 @@ fn hotkeys_for(s: &Settings) -> (String, String) {
     (s.hotkey.clone(), s.grab_hotkey.clone())
 }
 
-/// Stands in for the grab action until it is wired up.
-fn grab_noop(_: &AppHandle) {}
-
 fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
     *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
 }
@@ -265,10 +262,10 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
 
     if fx.hotkey {
         let (popup_key, grab_key) = hotkeys_for(&new);
-        let status = popup::register_hotkeys(app, &popup_key, &grab_key, grab_noop);
+        let status = popup::register_hotkeys(app, &popup_key, &grab_key, crate::grab::start);
         if status.active.is_none() {
             let (old_popup, old_grab) = hotkeys_for(&old);
-            set_hotkey_status(app, popup::register_hotkeys(app, &old_popup, &old_grab, grab_noop));
+            set_hotkey_status(app, popup::register_hotkeys(app, &old_popup, &old_grab, crate::grab::start));
             return Err(format!(
                 "{} and the fallback {} are both in use by other apps. Pick another shortcut.",
                 tray::display_hotkey(&new.hotkey),

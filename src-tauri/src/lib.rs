@@ -377,17 +377,20 @@ pub fn run() {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
             std::thread::spawn(move || {
+                // Grab snapshots are served only while the grab is open, and never cached.
+                let grab = path.starts_with("/grab/");
                 let (status, body) = match app.try_state::<Arc<Store>>() {
+                    _ if grab => grab::slice_response(&app, &path),
                     Some(store) => commands::img_response(&store, &path),
                     None => (500, Vec::new()),
                 };
-                responder.respond(
-                    tauri::http::Response::builder()
-                        .status(status)
-                        .header("Content-Type", "image/png")
-                        .body(body)
-                        .expect("valid response"),
-                );
+                let builder = tauri::http::Response::builder().status(status);
+                let builder = if grab {
+                    builder.header("Content-Type", "image/bmp").header("Cache-Control", "no-store")
+                } else {
+                    builder.header("Content-Type", "image/png")
+                };
+                responder.respond(builder.body(body).expect("valid response"));
             });
         })
         .setup(move |app| setup(app, profile_dir.as_deref()))
@@ -421,6 +424,9 @@ pub fn run() {
             commands::check_update,
             commands::install_update,
             commands::last_update_result,
+            grab::grab_finish,
+            grab::grab_cancel,
+            grab::grab_focus_lost,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -332,7 +332,7 @@ pub fn init(app: &AppHandle) {
     log::info!("popup backdrop: {backdrop}");
     let preferred = app.state::<SettingsState>().settings.read().unwrap().hotkey.clone();
     let grab = app.state::<SettingsState>().settings.read().unwrap().grab_hotkey.clone();
-    let hotkey = register_hotkeys(app, &preferred, &grab, |_| {});
+    let hotkey = register_hotkeys(app, &preferred, &grab, crate::grab::start);
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
 }
 
@@ -577,7 +577,7 @@ fn monitor_at(pt: (i32, i32)) -> Option<(Rect, f64)> {
 }
 
 /// Moves and sizes `win` so its visible client area is `size` at (x, y).
-fn place_window(win: &WebviewWindow, (x, y): (i32, i32), size: PhysicalSize<u32>) -> tauri::Result<()> {
+pub(crate) fn place_window(win: &WebviewWindow, (x, y): (i32, i32), size: PhysicalSize<u32>) -> tauri::Result<()> {
     // Move first so a DPI change on the new monitor cannot rescale the size set after it.
     win.set_position(PhysicalPosition::new(x, y))?;
     win.set_size(size)?;

@@ -21,8 +21,9 @@ pub const SETTINGS_LABEL: &str = "settings";
 pub const WELCOME_LABEL: &str = "welcome";
 
 /// Every id the tray menu can carry (the paused and running menus differ in one slot).
-pub const MENU_IDS: [&str; 9] = [
+pub const MENU_IDS: [&str; 10] = [
     "open",
+    "grab_text",
     "pause_5",
     "pause_60",
     "pause_forever",
@@ -41,6 +42,7 @@ const ICON_PAUSED_DARK: &[u8] = include_bytes!("../icons/tray/tray-paused-dark.p
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrayAction {
     Open,
+    GrabText,
     /// `None` = until resumed.
     Pause(Option<u32>),
     Resume,
@@ -53,6 +55,7 @@ pub enum TrayAction {
 pub fn action_for(id: &str) -> Option<TrayAction> {
     Some(match id {
         "open" => TrayAction::Open,
+        "grab_text" => TrayAction::GrabText,
         "pause_5" => TrayAction::Pause(Some(5)),
         "pause_60" => TrayAction::Pause(Some(60)),
         "pause_forever" => TrayAction::Pause(None),
@@ -91,6 +94,7 @@ fn menu_entries(paused: bool, update_item: (&'static str, String)) -> Vec<Entry>
     let item = |id, label: &str| Item(id, label.to_string());
     vec![
         item("open", "Open Hikae"),
+        item("grab_text", "Grab text from screen"),
         Separator,
         item("pause_5", "Pause 5 min"),
         item("pause_60", "Pause 1 hour"),
@@ -230,6 +234,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match action_for(event.id().as_ref()) {
         Some(TrayAction::Open) => popup::show(app),
+        Some(TrayAction::GrabText) => crate::grab::start(app),
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
@@ -470,6 +475,20 @@ mod tests {
             assert!(action_for(id).is_some(), "{id} has no action");
         }
         assert!(action_for("nope").is_none());
+    }
+
+    #[test]
+    fn tray_grab_text_follows_open() {
+        assert_eq!(&MENU_IDS[..2], &["open", "grab_text"]);
+        for (paused, install) in [(false, false), (true, true)] {
+            assert_eq!(&menu_ids(paused, install)[..2], &["open", "grab_text"]);
+        }
+        assert_eq!(action_for("grab_text"), Some(TrayAction::GrabText));
+        let label = menu_entries(false, update_item(None, false)).into_iter().find_map(|e| match e {
+            Entry::Item("grab_text", label) => Some(label),
+            _ => None,
+        });
+        assert_eq!(label.as_deref(), Some("Grab text from screen"));
     }
 
     #[test]

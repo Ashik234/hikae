@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "grab",
+  "description": "Grab-text overlays: the page only invokes the app's own grab_finish, grab_cancel and grab_focus_lost commands (app commands need no permission here, as this app has no app ACL manifest), so it gets no core permissions",
+  "windows": ["grab-*"],
+  "permissions": []
+}

@@ -1,0 +1,75 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.grab {
+  position: fixed;
+  inset: 0;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+/* The frozen screen at 1:1 physical pixels: CSS size = window size. */
+.grab-shot {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+}
+
+.grab-tint {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+/* The dragged box: an un-tinted hole; its huge shadow tints everything else. */
+.grab-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #5b9dff;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.grab.dragging .grab-tint {
+  display: none;
+}
+
+.grab-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(32, 32, 32, 0.92);
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.grab.dragging .grab-hint,
+.grab.busy .grab-hint {
+  display: none;
+}
+
+.grab-note {
+  position: absolute;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(32, 32, 32, 0.95);
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}

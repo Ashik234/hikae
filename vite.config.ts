@@ -15,6 +15,16 @@ export default defineConfig(() => ({
     globals: true,
   },
 
+  // Two pages: the app (popup, Settings, Welcome) and the grab-text overlay.
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        grab: "grab.html",
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
