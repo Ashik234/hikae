@@ -52,6 +52,14 @@ encrypted.
 - **Save to Downloads / Copy as file.** Right-click a screenshot (or use the viewer's button)
   to save it as a PNG in Downloads, or copy it as a file to paste into Explorer or an upload
   box that won't take a pasted image.
+- **Hides secrets.** API keys, tokens, card numbers and private keys are masked as `••••••••••`
+  with a 🔒 label, left out of search, and deleted after 10 minutes (change it in **Settings ›
+  Privacy › Secrets**). **Show** reveals one in the preview, and pasting works as usual. Boards
+  keep them.
+- **Clean links.** Tracking parameters (`utm_*`, `fbclid`, `si` and more) are removed from
+  copied links, and the original is kept: right-click › **Paste original link**, or **Show
+  original** in the preview. To clean the clipboard too, turn on **Settings › Privacy › Links ›
+  Also clean the clipboard right away**.
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
   default), can be paused from the tray, and encrypts its database at rest.

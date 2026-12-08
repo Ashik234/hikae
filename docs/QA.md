@@ -427,3 +427,45 @@ Select and copy text in screenshots, grab text from the screen, Paste as, saving
       the failure (check this only if it happens).
 - [ ] **Desktop paste**: with the desktop focused, pasting from the popup does not type
       anything, and Ctrl+V pastes the item.
+
+## v0.1.4 owner checks
+
+Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4.
+
+### Secrets
+
+- [ ] **Masked and labelled**: copy a GitHub token (`ghp_` and 36 letters or digits) from a
+      text editor. The list card shows `••••••••••`, the label "🔒 API key" or "🔒 Token",
+      and "deletes in 10 min".
+- [ ] **Show**: in the preview, "Show" reveals the text and "Hide" masks it again.
+- [ ] **Masked again after closing**: reveal a secret with Show, hide the popup, reopen it:
+      it is masked again.
+- [ ] **Pastes normally**: Enter pastes the real text into the app you were in.
+- [ ] **Not searchable**: searching for part of the token does not find it.
+- [ ] **Deleted after 10 minutes**: after 10 minutes the item is gone from the list.
+- [ ] **Board keeps it**: a secret added to a board stays, masked, and does not expire.
+- [ ] **Old items kept**: items copied before the upgrade that look like secrets are masked
+      but not deleted.
+- [ ] **Setting off**: in Settings, Privacy, Secrets, turning off "Hide and delete secrets"
+      makes new copies show and stay as normal items. "Delete after" offers 1 minute, 5
+      minutes, 10 minutes, 30 minutes, 1 hour and Never.
+
+### Links
+
+- [ ] **Clean on capture**: copy a YouTube share link (with `?si=…`). The item shows the clean
+      link, and the preview says "Cleaned 1 tracker".
+- [ ] **Enter pastes it clean**: Enter pastes the clean link.
+- [ ] **Paste original link**: right-click the item, "Paste original link" pastes the original.
+      "Show original" in the preview shows it, and "Show clean link" goes back.
+- [ ] **Clean the clipboard right away**: with "Also clean the clipboard right away" on
+      (Settings, Privacy, Links), copying a tracked link and pressing Ctrl+V outside Hikae
+      pastes the clean link. It is off by default.
+- [ ] **Setting off**: turning off "Clean tracking from links" keeps new links as copied.
+
+### Fixes
+
+- [ ] **Esc while grabbing**: press Esc as soon as you release the box. Nothing is copied.
+- [ ] **Grab copy failure**: if the text can't be copied, the note says "Couldn’t copy the
+      text" and no history item appears (check this only if it happens).
+- [ ] **Shift cursor**: in the viewer, press Shift without moving the mouse. The cursor
+      changes at once.
