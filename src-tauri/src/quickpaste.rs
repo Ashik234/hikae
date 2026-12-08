@@ -1,7 +1,7 @@
 //! Quick paste: global shortcuts (modifiers + 1-9) that paste the Nth item of a board
 //! into the foreground window. Never logs content.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager};
 
@@ -27,6 +27,10 @@ pub fn board_for(setting: Option<i64>, boards: &[Board]) -> Option<i64> {
         .or_else(|| boards.iter().find(|b| b.is_system).map(|b| b.id))
 }
 
+/// Quick pastes run one at a time: two fast presses must not interleave the clipboard
+/// write and Ctrl+V.
+static PASTE_LOCK: Mutex<()> = Mutex::new(());
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -43,6 +47,7 @@ pub fn paste_slot(app: &AppHandle, n: usize) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
+        let _guard = PASTE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let store = app.state::<Arc<Store>>();
         let ids = store
             .list_boards()

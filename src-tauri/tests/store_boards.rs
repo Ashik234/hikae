@@ -1,4 +1,4 @@
-﻿mod common;
+mod common;
 
 use common::temp_store;
 use hikae_lib::model::{ItemKind, Payload};
@@ -104,7 +104,7 @@ fn pending_queues_drain_after_set() {
 }
 
 #[test]
-fn board_item_ids_in_position_order() {
+fn board_item_ids_in_display_order() {
     let t = temp_store();
     let s = &t.store;
     let board = s.create_board("Work").unwrap();
@@ -115,10 +115,9 @@ fn board_item_ids_in_position_order() {
     for id in &ids {
         s.add_to_board(*id, board.id).unwrap();
     }
-    assert_eq!(s.board_item_ids(board.id).unwrap(), ids);
-    // Re-adding the first item moves it to the end.
-    s.remove_from_board(ids[0], board.id).unwrap();
-    s.add_to_board(ids[0], board.id).unwrap();
-    assert_eq!(s.board_item_ids(board.id).unwrap(), vec![ids[1], ids[2], ids[0]]);
+    assert_eq!(s.board_item_ids(board.id).unwrap(), vec![ids[2], ids[1], ids[0]]);
+    // Copying the first item again brings it to the front.
+    s.insert_or_bump(item(ItemKind::Text, "a"), 10).unwrap();
+    assert_eq!(s.board_item_ids(board.id).unwrap(), vec![ids[0], ids[2], ids[1]]);
     assert!(s.board_item_ids(9999).unwrap().is_empty());
 }

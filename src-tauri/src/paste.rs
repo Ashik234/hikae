@@ -13,7 +13,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow};
 
 use crate::clipboard;
 use crate::model::Payload;
@@ -180,13 +180,20 @@ pub fn paste_item_to_foreground(
     id: i64,
     now_ms: i64,
 ) -> Result<PasteOutcome, String> {
+    // SAFETY: plain Win32 queries; a null foreground window yields pid 0.
+    let foreground = unsafe { GetForegroundWindow() };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(foreground, Some(&mut pid)) };
+    if pid == std::process::id() {
+        log::info!("quick paste skipped: hikae foreground (id={id})");
+        return Ok(PasteOutcome::ClipboardOnly);
+    }
     let payload = store
         .payload(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("item {id} not found"))?;
     clipboard::write_payload(&payload).map_err(|e| e.to_string())?;
-    // SAFETY: plain Win32 query.
-    let target = Some(unsafe { GetForegroundWindow() }.0 as isize);
+    let target = Some(foreground.0 as isize);
     let outcome = send_paste(target, QUICK_MODIFIER_TIMEOUT);
     if let Err(e) = store.record_paste(id, now_ms) {
         log::warn!("paste: recording use of id={id} failed: {e}");

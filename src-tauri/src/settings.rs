@@ -89,6 +89,13 @@ pub struct Settings {
     pub quick_paste_keys: QuickPasteKeys,
 }
 
+impl Settings {
+    /// The quick-paste modifier set to register, or `None` when quick paste is off.
+    pub fn quick_keys(&self) -> Option<QuickPasteKeys> {
+        self.quick_paste.then_some(self.quick_paste_keys)
+    }
+}
+
 fn default_grab_hotkey() -> String {
     "Super+Shift+X".to_string()
 }

@@ -338,7 +338,7 @@ pub fn init(app: &AppHandle) {
     let quick = {
         let s = app.state::<SettingsState>();
         let s = s.settings.read().unwrap();
-        s.quick_paste.then_some(s.quick_paste_keys)
+        s.quick_keys()
     };
     let hotkey = register_hotkeys(app, &preferred, &grab, crate::grab::start, quick);
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });

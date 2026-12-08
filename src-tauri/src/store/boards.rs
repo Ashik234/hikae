@@ -23,11 +23,13 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Ids of a board's items in board order.
+    /// Ids of a board's items in the order the popup shows them (most recently copied first).
     pub fn board_item_ids(&self, board_id: i64) -> Result<Vec<i64>, StoreError> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt =
-            conn.prepare("SELECT item_id FROM board_items WHERE board_id = ?1 ORDER BY position, item_id")?;
+        let mut stmt = conn.prepare(
+            "SELECT bi.item_id FROM board_items bi JOIN items i ON i.id = bi.item_id
+             WHERE bi.board_id = ?1 ORDER BY i.last_copied_at DESC, i.id DESC",
+        )?;
         let rows = stmt.query_map([board_id], |r| r.get(0))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
