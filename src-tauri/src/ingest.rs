@@ -206,7 +206,9 @@ fn ingest_capped(
         Some(item) => item,
         None if text_ok => {
             let text = clip.text.expect("checked above");
+            // A link is one line of address: a trailing newline must not make a second item.
             let mut d = detect_text(&text);
+            let text = if d.kind == ItemKind::Link { text.trim().to_string() } else { text };
             // A link is stored without its tracking parameters, unless it turns out to be a
             // secret: that is stored exactly as copied, so the dirty URL never sits in meta.
             let cleaned = if settings.clean_links && d.kind == ItemKind::Link { clean_url(&text) } else { None };
@@ -651,6 +653,28 @@ mod tests {
         };
         assert_eq!(find("zebrapath"), 1);
         assert_eq!(find("qqq"), 0);
+    }
+
+    #[test]
+    fn link_with_trailing_newline_dedupes() {
+        for clean_links in [true, false] {
+            let (_d, s) = store();
+            let st = Settings { clean_links, ..Settings::default() };
+            let first = ingest(&s, text_clip("https://example.com/a\n"), &st, false, 10).unwrap();
+            let second = ingest(&s, text_clip("https://example.com/a"), &st, false, 11).unwrap();
+            assert!(matches!(first, IngestOutcome::Stored { is_new: true, .. }), "{first:?}");
+            assert!(matches!(second, IngestOutcome::Stored { is_new: false, .. }), "{second:?}");
+            let (a, b) = (stored_id(first), stored_id(second));
+            assert_eq!(a, b, "clean_links={clean_links}");
+            assert_eq!(text_of(&s, a), "https://example.com/a");
+        }
+    }
+
+    #[test]
+    fn non_link_text_keeps_its_whitespace() {
+        let (_d, s) = store();
+        let id = stored_id(ingest(&s, text_clip("hello\n"), &Settings::default(), false, 10).unwrap());
+        assert_eq!(text_of(&s, id), "hello\n");
     }
 
     #[test]

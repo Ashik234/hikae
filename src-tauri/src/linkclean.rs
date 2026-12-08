@@ -89,6 +89,8 @@ pub fn clean_url(raw: &str) -> Option<CleanedUrl> {
     if removed == 0 {
         return None;
     }
+    // Something was removed, so stray `&&` / leading `&` left behind go too.
+    let kept: Vec<&str> = kept.into_iter().filter(|p| !p.is_empty()).collect();
     let mut url = base.to_string();
     if !kept.is_empty() {
         url.push('?');
@@ -107,6 +109,17 @@ mod tests {
 
     fn c(raw: &str) -> Option<(String, u32)> {
         clean_url(raw).map(|c| (c.url, c.removed))
+    }
+
+    #[test]
+    fn empty_pairs_dropped_when_something_removed() {
+        assert_eq!(c("https://x.com/p?a=1&&utm_source=x"), Some(("https://x.com/p?a=1".into(), 1)));
+        assert_eq!(c("https://x.com/p?&utm_source=x"), Some(("https://x.com/p".into(), 1)));
+    }
+
+    #[test]
+    fn empty_pairs_kept_when_nothing_removed() {
+        assert_eq!(c("https://x.com/p?a=1&&b=2"), None);
     }
 
     #[test]

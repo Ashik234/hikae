@@ -40,14 +40,15 @@ pub fn detect_secret(text: &str) -> Option<SecretKind> {
 fn has_private_key_header(t: &str) -> bool {
     t.lines().any(|l| {
         let l = l.trim();
-        l.starts_with("-----BEGIN ") && l.contains("PRIVATE KEY-----")
+        l.starts_with("-----BEGIN ") && (l.contains("PRIVATE KEY-----") || l.contains("PRIVATE KEY BLOCK-----"))
     })
 }
 
-/// The label of a `-----BEGIN <label>-----` line whose label ends in "PRIVATE KEY".
+/// The label of a `-----BEGIN <label>-----` line whose label ends in "PRIVATE KEY"
+/// (PEM) or "PRIVATE KEY BLOCK" (PGP).
 fn private_key_label(line: &str) -> Option<&str> {
     let label = line.trim().strip_prefix("-----BEGIN ")?.strip_suffix("-----")?;
-    label.ends_with("PRIVATE KEY").then_some(label)
+    (label.ends_with("PRIVATE KEY") || label.ends_with("PRIVATE KEY BLOCK")).then_some(label)
 }
 
 /// A PEM private key: the text starts with its BEGIN line, or holds a BEGIN line followed
@@ -703,6 +704,27 @@ API_KEY=sk-live_{}
         assert_eq!(detect_secret(&pem(100)), Some(SecretKind::PrivateKey));
         assert_eq!(detect_secret(&format!("\n  {}\n", pem(200))), Some(SecretKind::PrivateKey));
         assert_eq!(detect_secret(&pem(201)), None, "over the PEM cap");
+    }
+
+    fn pgp(lines: usize) -> String {
+        let label = concat!("PGP PRIVATE ", "KEY BLOCK");
+        let mut s = format!("-----BEGIN {label}-----\n");
+        for _ in 0..lines - 2 {
+            s.push_str("lQdGBGPx3oQBEADCwq1nSd9Rk2uXyZ0aBcDeFgHiJkLmNoPqRsTuVwXyZ012345\n");
+        }
+        s.push_str(&format!("-----END {label}-----"));
+        s
+    }
+
+    #[test]
+    fn pgp_private_key_block_is_private_key() {
+        assert_eq!(detect_secret(&pgp(32)), Some(SecretKind::PrivateKey));
+        assert_eq!(detect_secret(&pgp(120)), Some(SecretKind::PrivateKey));
+        let mention = format!(
+            "Export it and the file starts with -----BEGIN {}----- then base64.\nSee the gpg docs.",
+            concat!("PGP PRIVATE ", "KEY BLOCK")
+        );
+        assert_eq!(detect_secret(&mention), None);
     }
 
     #[test]
