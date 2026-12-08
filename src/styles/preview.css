@@ -86,3 +86,18 @@
 .preview-secret-toggle:hover {
   background: var(--hover);
 }
+
+/* "Cleaned N trackers · Show original" under a link's URL */
+.preview-cleaned {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.preview-cleaned-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent, inherit);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -441,3 +441,30 @@ test('About: install refused because a download is running shows the busy text, 
   expect(screen.getByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
   expect(screen.queryByText(/Installing Hikae/)).not.toBeInTheDocument();
 });
+
+test('privacy_links_section', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  expect(await screen.findByRole('heading', { name: 'Links' })).toBeInTheDocument();
+  const clean = screen.getByRole('checkbox', { name: 'Clean tracking from links' });
+  const now = screen.getByRole('checkbox', { name: 'Also clean the clipboard right away' });
+  expect(clean).toBeChecked();
+  expect(now).not.toBeChecked();
+  expect(now).toBeEnabled();
+
+  await userEvent.click(now);
+  await vi.waitFor(() => expect(lastUpdate()?.cleanClipboardLinks).toBe(true));
+  await userEvent.click(clean);
+  await vi.waitFor(() => expect(lastUpdate()?.cleanLinks).toBe(false));
+  await vi.waitFor(() => expect(screen.getByRole('checkbox', { name: 'Also clean the clipboard right away' })).toBeDisabled());
+});
+
+test('privacy_links_not_saved_keeps_value', async () => {
+  updateError = 'not-saved';
+  render(<Settings />);
+  await openSection('Privacy');
+  const clean = await screen.findByRole('checkbox', { name: 'Clean tracking from links' });
+  await userEvent.click(clean);
+  expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
+  expect(clean).not.toBeChecked();
+});

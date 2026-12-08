@@ -66,6 +66,8 @@ export interface PopupState {
   clearNote(): void;
   /** The secret the user pressed "Show" on; cleared when the selection moves or the popup hides. */
   revealedId: number | null;
+  /** The link whose original (untrimmed) URL the preview shows; same lifetime as `revealedId`. */
+  originalShownId: number | null;
   /** Bumped on summon and once a minute while visible, so secret expiry text re-renders. */
   clock: number;
   tick(): void;
@@ -125,6 +127,7 @@ const initial = {
   menuSubOpen: false,
   note: null as PopupState['note'],
   revealedId: null as number | null,
+  originalShownId: null as number | null,
 };
 
 export const usePopupStore = create<PopupState>((set, get) => ({

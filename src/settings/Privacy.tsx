@@ -216,6 +216,37 @@ export default function Privacy({ settings, save }: SectionProps) {
         </select>
       </div>
 
+      <h3>Links</h3>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Clean tracking from links</span>
+          <span className="settings-hint">
+            Removes tracking parameters from copied links. The original stays available to paste.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          aria-label="Clean tracking from links"
+          checked={settings.cleanLinks}
+          onChange={(e) => void run({ cleanLinks: e.target.checked })}
+        />
+      </label>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Also clean the clipboard right away</span>
+          <span className="settings-hint">Replaces the link on the clipboard as soon as it is copied.</span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          aria-label="Also clean the clipboard right away"
+          disabled={!settings.cleanLinks}
+          checked={settings.cleanClipboardLinks}
+          onChange={(e) => void run({ cleanClipboardLinks: e.target.checked })}
+        />
+      </label>
+
       <h3>History</h3>
       <div className="settings-row">
         <label className="settings-label" htmlFor="max-items">

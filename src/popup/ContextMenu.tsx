@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PasteTransform } from '../api';
 import { usePopupStore } from '../store';
 import { copyImageFile, saveImage } from './menuActions';
-import { findItem, pasteAsGuarded, pasteGuarded, pinToBoard, removeItem } from './useKeyboard';
+import { findItem, pasteAsGuarded, pasteGuarded, pasteOriginalGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
 
 const MENU_W = 188;
@@ -64,6 +64,9 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const entries: Entry[] = [
     { label: 'Paste', run: () => void pasteGuarded(menu.id, false) },
     ...(canPasteAs ? [{ label: PASTE_AS_LABEL, run: () => {} }] : []),
+    ...(kind === 'link' && item?.original
+      ? [{ label: 'Paste original link', run: () => void pasteOriginalGuarded(menu.id) }]
+      : []),
     {
       label: 'Preview',
       disabled: rowIndex < 0, // the preview follows the list selection

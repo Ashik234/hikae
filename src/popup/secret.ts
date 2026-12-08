@@ -35,7 +35,7 @@ export function useMinuteClock(): void {
         usePopupStore.getState().tick();
         timer = setInterval(() => usePopupStore.getState().tick(), MINUTE_MS);
       } else {
-        usePopupStore.setState({ revealedId: null });
+        usePopupStore.setState({ revealedId: null, originalShownId: null });
       }
     };
     sync();

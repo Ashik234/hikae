@@ -168,3 +168,41 @@ test('the_note_clears_itself_after_a_moment', async () => {
   await screen.findByText('Copied as file');
   await vi.waitFor(() => expect(screen.queryByText('Copied as file')).not.toBeInTheDocument(), { timeout: 3000 });
 });
+
+test('paste_original_link_entry', async () => {
+  open(makeItem(1, { kind: 'link', original: 'https://a.test/?utm_source=x', cleaned: 1 }));
+  const labels = menuLabels();
+  expect(labels[labels.indexOf('Paste as ▸') + 1]).toBe('Paste original link');
+  await userEvent.click(screen.getByText('Paste original link'));
+  await vi.waitFor(() => expect(called('paste_original_link')).toHaveLength(1));
+  expect(called('paste_original_link')[0].args).toEqual({ id: 1 });
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+});
+
+test('paste_original_link_hidden_without_original', () => {
+  open(makeItem(1, { kind: 'link' }));
+  expect(screen.queryByText('Paste original link')).not.toBeInTheDocument();
+});
+
+test('paste_original_link_hidden_for_non_links', () => {
+  open(makeItem(1, { kind: 'text', original: 'https://a.test/?utm_source=x', cleaned: 1 }));
+  expect(screen.queryByText('Paste original link')).not.toBeInTheDocument();
+});
+
+test('paste_original_link_keyboard', async () => {
+  open(makeItem(1, { kind: 'link', original: 'https://a.test/?utm_source=x', cleaned: 1 }));
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+  await vi.waitFor(() => expect(called('paste_original_link')).toHaveLength(1));
+});
+
+test('paste_original_link_failure_is_only_logged', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  mockIPC((cmd) => {
+    if (cmd === 'paste_original_link') throw 'no original';
+    return null;
+  });
+  open(makeItem(1, { kind: 'link', original: 'https://a.test/?utm_source=x', cleaned: 1 }));
+  await userEvent.click(screen.getByText('Paste original link'));
+  await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+  warn.mockRestore();
+});

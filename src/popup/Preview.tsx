@@ -30,6 +30,7 @@ function CodeBlock({ kind, text }: { kind: ItemKind; text: string }) {
 
 function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
   const text = detail?.text ?? item.preview;
+  const showOriginal = usePopupStore((s) => s.originalShownId === item.id);
   switch (item.kind) {
     case 'image':
       return (
@@ -50,7 +51,20 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
         <div className="preview-link">
           {item.hasFavicon && <img className="favicon" src={imgUrl('favicon', item.id)} alt="" />}
           <div className="preview-link-title">{item.title ?? item.domain ?? item.preview}</div>
-          <div className="preview-link-url">{item.preview.trim()}</div>
+          <div className="preview-link-url">{showOriginal && item.original ? item.original : item.preview.trim()}</div>
+          {item.original !== null && item.cleaned !== null && (
+            <div className="preview-cleaned">
+              Cleaned {item.cleaned} {item.cleaned === 1 ? 'tracker' : 'trackers'} ·{' '}
+              <button
+                type="button"
+                className="preview-cleaned-toggle"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => usePopupStore.setState({ originalShownId: showOriginal ? null : item.id })}
+              >
+                {showOriginal ? 'Show clean link' : 'Show original'}
+              </button>
+            </div>
+          )}
         </div>
       );
     case 'color':
@@ -78,6 +92,7 @@ export default function Preview() {
   // A reveal lasts only for this item while the preview is open.
   useEffect(() => {
     if (usePopupStore.getState().revealedId !== id || !open) usePopupStore.setState({ revealedId: null });
+    if (usePopupStore.getState().originalShownId !== id || !open) usePopupStore.setState({ originalShownId: null });
   }, [id, open]);
 
   useEffect(() => {

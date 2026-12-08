@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, pasteItemAs, removeFromBoard, type PasteTransform } from '../api';
+import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, pasteItemAs, pasteOriginalLink, removeFromBoard, type PasteTransform } from '../api';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
@@ -23,6 +23,19 @@ export async function pasteAsGuarded(id: number, transform: PasteTransform): Pro
     await pasteItemAs(id, transform);
   } catch (err) {
     console.warn('paste as failed', err);
+  } finally {
+    pasting = false;
+  }
+}
+
+/** "Paste original link" with the same in-flight guard as pasteGuarded. */
+export async function pasteOriginalGuarded(id: number): Promise<void> {
+  if (pasting) return;
+  pasting = true;
+  try {
+    await pasteOriginalLink(id);
+  } catch (err) {
+    console.warn('paste original link failed', err);
   } finally {
     pasting = false;
   }
