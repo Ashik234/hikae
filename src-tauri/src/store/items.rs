@@ -61,9 +61,17 @@ pub struct PreparedItem {
     item: NewItem,
     hash: [u8; 32],
     thumb: Option<Vec<u8>>,
+    /// A link stored without its tracking parameters: the URL as copied and how many were removed.
+    origin: Option<(String, u32)>,
 }
 
 impl PreparedItem {
+    /// Records that this link text is the cleaned form of `original` (`cleaned` parameters removed).
+    pub fn with_origin(mut self, original: String, cleaned: u32) -> Self {
+        self.origin = Some((original, cleaned));
+        self
+    }
+
     pub fn kind(&self) -> ItemKind {
         self.item.kind
     }
@@ -85,13 +93,13 @@ impl NewItem {
                 None => (sha256(&[b"I", png]), None),
             },
         };
-        PreparedItem { item: self, hash, thumb }
+        PreparedItem { item: self, hash, thumb, origin: None }
     }
 
     /// [`NewItem::prepare`] for an image whose decoded pixels the caller already holds
     /// (the capture path): nothing is decoded. `rgba` must be the payload's image.
     pub fn prepare_with_rgba(self, rgba: &RgbaImage) -> PreparedItem {
-        PreparedItem { hash: image_hash(rgba), thumb: make_thumb(rgba), item: self }
+        PreparedItem { hash: image_hash(rgba), thumb: make_thumb(rgba), item: self, origin: None }
     }
 }
 
@@ -162,6 +170,20 @@ fn mark_existing_secret(
     }
     conn.execute("UPDATE items SET meta_json = ?1 WHERE id = ?2", params![v.to_string(), id])?;
     conn.execute("UPDATE items_fts SET body = '' WHERE rowid = ?1", [id])?;
+    Ok(())
+}
+
+/// Sets `original` and `cleaned` on an existing item's meta (the latest dirty copy wins).
+fn set_existing_origin(conn: &Connection, id: i64, original: &str, cleaned: u32) -> rusqlite::Result<()> {
+    let meta: Option<String> = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0))?;
+    let mut v = meta
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let obj = v.as_object_mut().expect("an object");
+    obj.insert("original".into(), serde_json::json!(original));
+    obj.insert("cleaned".into(), serde_json::json!(cleaned));
+    conn.execute("UPDATE items SET meta_json = ?1 WHERE id = ?2", params![v.to_string(), id])?;
     Ok(())
 }
 
@@ -303,8 +325,8 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 byte_size,
                 secret,
                 expires_at,
-                original: None,
-                cleaned: None,
+                original: meta_value.as_ref().and_then(|v| v.get("original")?.as_str().map(str::to_string)),
+                cleaned: meta_value.as_ref().and_then(|v| u32::try_from(v.get("cleaned")?.as_u64()?).ok()),
             },
         );
     }
@@ -326,7 +348,7 @@ impl Store {
     /// Inserts a new item, or moves an existing one with the same content to the top
     /// (`last_copied_at`). Copies never change frecency (spec 6.7: only pastes count).
     pub fn insert_prepared(&self, prepared: PreparedItem, now_ms: i64) -> Result<InsertOutcome, StoreError> {
-        let PreparedItem { item, hash, thumb } = prepared;
+        let PreparedItem { item, hash, thumb, origin } = prepared;
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         let existing: Option<i64> = tx
@@ -337,6 +359,9 @@ impl Store {
             if let Some((kind, expires_at)) = item.secret {
                 mark_existing_secret(&tx, id, kind, expires_at)?;
             }
+            if let Some((original, cleaned)) = &origin {
+                set_existing_origin(&tx, id, original, *cleaned)?;
+            }
             tx.commit()?;
             return Ok(InsertOutcome { id, is_new: false });
         }
@@ -344,7 +369,13 @@ impl Store {
         let (text, image, thumb, byte_size, meta, body) = match item.payload {
             Payload::Text(t) => {
                 let (stored, truncated) = truncate_text(&t);
-                let meta = meta_json(item.color.as_deref(), None, truncated, item.secret);
+                let mut meta = meta_json(item.color.as_deref(), None, truncated, item.secret);
+                if let Some((original, cleaned)) = &origin {
+                    let mut v: serde_json::Value = serde_json::from_str(&meta).expect("our own json");
+                    v["original"] = serde_json::json!(original);
+                    v["cleaned"] = serde_json::json!(cleaned);
+                    meta = v.to_string();
+                }
                 let size = stored.len() as i64;
                 let body = if item.secret.is_some() { String::new() } else { stored.clone() };
                 (Some(stored), None, None, size, Some(meta), body)

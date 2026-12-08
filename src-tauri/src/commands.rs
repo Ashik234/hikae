@@ -480,6 +480,27 @@ pub async fn paste_item_as(
     .map_err(|e| e.to_string())?
 }
 
+/// "Paste original link": pastes the link as copied, before its tracking parameters were
+/// removed. An error when the item has no original. The stored item is never modified.
+#[tauri::command]
+pub async fn paste_original_link(
+    app: AppHandle,
+    store: State<'_, Arc<Store>>,
+    id: i64,
+) -> Result<PasteOutcome, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let detail = store
+            .item_detail(id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("item {id} not found"))?;
+        let original = detail.summary.original.ok_or_else(|| format!("item {id} has no original link"))?;
+        paste::paste_text(&app, &store, id, original, now_ms())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn hide_popup(app: AppHandle) {
     popup::hide(&app);

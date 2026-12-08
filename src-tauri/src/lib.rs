@@ -7,6 +7,7 @@ pub mod frecency;
 pub mod grab;
 pub mod imaging;
 pub mod ingest;
+pub mod linkclean;
 pub mod linkmeta;
 pub mod model;
 pub mod ocr;
@@ -99,8 +100,13 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
                 }
             };
             match ingest(&store, clip, &snapshot, paused, now) {
-                Ok(IngestOutcome::Stored { id, is_new, kind, secret }) => {
+                Ok(IngestOutcome::Stored { id, is_new, kind, secret, rewrite }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
+                    if let Some(clean) = rewrite
+                        && let Err(e) = clipboard::write_text(&clean)
+                    {
+                        log::warn!("cleaning the clipboard link failed: {e}");
+                    }
                     if is_new {
                         let workers = app.state::<Workers>();
                         let _ = match kind {
@@ -435,6 +441,7 @@ pub fn run() {
             commands::open_licenses,
             commands::paste_item,
             commands::paste_item_as,
+            commands::paste_original_link,
             commands::hide_popup,
             commands::viewer_mode,
             commands::ui_info,

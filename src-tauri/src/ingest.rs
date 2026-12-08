@@ -8,6 +8,7 @@ use std::sync::mpsc::Sender;
 use crate::clipboard::{ClipHeader, RawClip};
 use crate::detect::{detect_secret, detect_text};
 use crate::imaging;
+use crate::linkclean::clean_url;
 use crate::model::{ItemKind, Payload, SecretKind};
 use crate::privacy::{Decision, SkipReason, decide};
 use crate::settings::Settings;
@@ -43,7 +44,9 @@ const IMAGE_EXTS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IngestOutcome {
     /// `secret`: the item is marked as a secret (never sent to the link-title fetcher).
-    Stored { id: i64, is_new: bool, kind: ItemKind, secret: bool },
+    /// `rewrite`: the clean URL to put back on the clipboard (a link whose trackers were
+    /// removed, with both link settings on).
+    Stored { id: i64, is_new: bool, kind: ItemKind, secret: bool, rewrite: Option<String> },
     Skipped(SkipReason),
     /// Empty or oversized.
     Ignored,
@@ -198,24 +201,48 @@ fn ingest_capped(
         None
     };
     // An image that is too large falls back to the text, if there is any.
+    let mut rewrite = None;
     let prepared = match image {
         Some(item) => item,
         None if text_ok => {
             let text = clip.text.expect("checked above");
-            let d = detect_text(&text);
-            let secret = if settings.hide_secrets {
-                detect_secret(&text).map(|k: SecretKind| (k, secret_expires_at(now_ms, settings.secret_ttl_minutes)))
-            } else {
-                None
+            let mut d = detect_text(&text);
+            // A link is stored without its tracking parameters, unless it turns out to be a
+            // secret: that is stored exactly as copied, so the dirty URL never sits in meta.
+            let cleaned = if settings.clean_links && d.kind == ItemKind::Link { clean_url(&text) } else { None };
+            let detect = |t: &str| {
+                if settings.hide_secrets {
+                    detect_secret(t).map(|k: SecretKind| (k, secret_expires_at(now_ms, settings.secret_ttl_minutes)))
+                } else {
+                    None
+                }
             };
-            NewItem { kind: d.kind, payload: Payload::Text(text), color: d.color, source_app, secret }.prepare()
+            let cleaned = cleaned.filter(|c| detect(&c.url).is_none());
+            let (stored, origin, secret) = match cleaned {
+                Some(c) => {
+                    d = detect_text(&c.url);
+                    if settings.clean_clipboard_links && d.kind == ItemKind::Link {
+                        rewrite = Some(c.url.clone());
+                    }
+                    (c.url, Some((text.trim().to_string(), c.removed)), None)
+                }
+                None => {
+                    let secret = detect(&text);
+                    (text, None, secret)
+                }
+            };
+            let item = NewItem { kind: d.kind, payload: Payload::Text(stored), color: d.color, source_app, secret };
+            match origin {
+                Some((original, removed)) => item.prepare().with_origin(original, removed),
+                None => item.prepare(),
+            }
         }
         None => return Ok(IngestOutcome::Ignored),
     };
     let kind = prepared.kind();
     let secret = prepared.is_secret();
     let out = store.insert_prepared(prepared, now_ms)?;
-    Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind, secret })
+    Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind, secret, rewrite })
 }
 
 #[cfg(test)]
@@ -555,6 +582,98 @@ mod tests {
         assert_eq!(summary_of(&s, a).secret, Some(SecretKind::ApiKey));
         let q = SearchQuery { text: "ghp_aB3aB3".into(), filter: Filter::All, board_id: None, limit: 10 };
         assert!(s.search(&q, 20).unwrap().is_empty());
+    }
+
+    const DIRTY: &str = "https://example.com/a?utm_source=x&id=5&fbclid=z";
+    const CLEAN: &str = "https://example.com/a?id=5";
+
+    fn text_of(s: &Store, id: i64) -> String {
+        s.item_detail(id).unwrap().unwrap().text.unwrap()
+    }
+
+    #[test]
+    fn dirty_link_is_stored_clean_with_its_original() {
+        let (_d, s) = store();
+        let out = ingest(&s, text_clip(DIRTY), &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Link, rewrite: None, .. }), "{out:?}");
+        let id = stored_id(out);
+        assert_eq!(text_of(&s, id), CLEAN);
+        let sum = summary_of(&s, id);
+        assert_eq!((sum.original.as_deref(), sum.cleaned), (Some(DIRTY), Some(2)));
+    }
+
+    #[test]
+    fn dirty_and_clean_copies_dedupe() {
+        let (_d, s) = store();
+        let a = stored_id(ingest(&s, text_clip(DIRTY), &Settings::default(), false, 10).unwrap());
+        let out = ingest(&s, text_clip(CLEAN), &Settings::default(), false, 20).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { is_new: false, .. }), "{out:?}");
+        assert_eq!(stored_id(out), a);
+        let sum = summary_of(&s, a);
+        assert_eq!(sum.last_copied_at, 20);
+        assert_eq!((sum.original.as_deref(), sum.cleaned), (Some(DIRTY), Some(2)));
+        // A later dirty copy refreshes the original.
+        let dirty2 = "https://example.com/a?id=5&gclid=1";
+        ingest(&s, text_clip(dirty2), &Settings::default(), false, 30).unwrap();
+        let sum = summary_of(&s, a);
+        assert_eq!((sum.original.as_deref(), sum.cleaned), (Some(dirty2), Some(1)));
+    }
+
+    #[test]
+    fn setting_off_stores_as_copied() {
+        let (_d, s) = store();
+        let off = Settings { clean_links: false, ..Settings::default() };
+        let id = stored_id(ingest(&s, text_clip(DIRTY), &off, false, 10).unwrap());
+        assert_eq!(text_of(&s, id), DIRTY);
+        let sum = summary_of(&s, id);
+        assert_eq!((sum.original, sum.cleaned), (None, None));
+    }
+
+    #[test]
+    fn clean_link_has_no_original() {
+        let (_d, s) = store();
+        let id = stored_id(ingest(&s, text_clip(CLEAN), &Settings::default(), false, 10).unwrap());
+        let sum = summary_of(&s, id);
+        assert_eq!((sum.original, sum.cleaned), (None, None));
+    }
+
+    #[test]
+    fn cleaned_link_is_searchable_by_clean_text_only() {
+        use crate::model::Filter;
+        use crate::store::SearchQuery;
+        let (_d, s) = store();
+        stored_id(ingest(&s, text_clip("https://example.com/zebrapath?utm_source=qqq"), &Settings::default(), false, 10).unwrap());
+        let find = |t: &str| {
+            let q = SearchQuery { text: t.into(), filter: Filter::All, board_id: None, limit: 10 };
+            s.search(&q, 20).unwrap().len()
+        };
+        assert_eq!(find("zebrapath"), 1);
+        assert_eq!(find("qqq"), 0);
+    }
+
+    #[test]
+    fn secret_link_is_not_cleaned() {
+        let (_d, s) = store();
+        let url = format!("https://example.com/cb?utm_source=x&key={}", fake_token());
+        let out = ingest(&s, text_clip(&url), &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { secret: true, rewrite: None, .. }), "{out:?}");
+        let id = stored_id(out);
+        assert_eq!(text_of(&s, id), url);
+        let sum = summary_of(&s, id);
+        assert_eq!((sum.original, sum.cleaned), (None, None));
+    }
+
+    #[test]
+    fn clipboard_rewrite_only_with_both_settings_and_a_change() {
+        let (_d, s) = store();
+        let on = Settings { clean_clipboard_links: true, ..Settings::default() };
+        let out = ingest(&s, text_clip(DIRTY), &on, false, 10).unwrap();
+        assert!(matches!(&out, IngestOutcome::Stored { rewrite: Some(u), .. } if u == CLEAN), "{out:?}");
+        let out = ingest(&s, text_clip("https://example.com/other"), &on, false, 11).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { rewrite: None, .. }), "{out:?}");
+        let both_off = Settings { clean_links: false, clean_clipboard_links: true, ..Settings::default() };
+        let out = ingest(&s, text_clip(DIRTY), &both_off, false, 12).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { rewrite: None, .. }), "{out:?}");
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

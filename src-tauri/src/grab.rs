@@ -313,7 +313,7 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64), inner
         let store = app.state::<Arc<Store>>();
         let snapshot = app.state::<SettingsState>().settings.read().unwrap().clone();
         match ingest::ingest_text(&store, &text, "Hikae", &snapshot, paused, now) {
-            Ok(IngestOutcome::Stored { id, is_new, kind, secret }) => {
+            Ok(IngestOutcome::Stored { id, is_new, kind, secret, .. }) => {
                 log::info!("grab stored id={id} new={is_new}");
                 if secret {
                     crate::secrets::arm(app);

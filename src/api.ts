@@ -37,6 +37,8 @@ export type PasteTransform = 'plain' | 'upper' | 'lower' | 'title' | 'trimmed' |
 /** "Paste as…": pastes the item's text changed by `transform`; the stored item is untouched. */
 export const pasteItemAs = (id: number, transform: PasteTransform) =>
   invoke<PasteOutcome>('paste_item_as', { id, transform });
+/** Pastes a cleaned link as it was copied, trackers included. Fails when the item has no original. */
+export const pasteOriginalLink = (id: number) => invoke<PasteOutcome>('paste_original_link', { id });
 /** Saves an image item to the Downloads folder (no dialog); resolves to the file name. */
 export const saveImageToDownloads = (id: number) => invoke<string>('save_image_to_downloads', { id });
 /** Puts an image item on the clipboard as a file (a temp PNG), so Explorer and upload boxes take it. */
