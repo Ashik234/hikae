@@ -129,6 +129,13 @@ export interface CollectStatus {
   pieces: number;
 }
 
+/** Paste one by one: `next` is 1-based, the item the next Ctrl+V pastes. */
+export interface QueueStatus {
+  active: boolean;
+  next: number;
+  total: number;
+}
+
 /** Result of pasting an item. */
 export type PasteOutcome = 'pasted' | 'clipboardOnly';
 

@@ -8,6 +8,7 @@ import type {
   ItemSummary,
   PasteOutcome,
   PauseInfo,
+  QueueStatus,
   Settings,
   UiInfo,
   UpdateInfo,
@@ -32,6 +33,14 @@ export const deleteItem = (id: number) => invoke<void>('delete_item', { id });
 
 export const pasteItem = (id: number, plain: boolean) =>
   invoke<PasteOutcome>('paste_item', { id, plain });
+
+/** "Paste all": the items' texts joined with line breaks, in this order, pasted once.
+ * Rejects with "Paste all works with text only" if any item is not text. */
+export const pasteAll = (ids: number[]) => invoke<PasteOutcome>('paste_all', { ids });
+/** "Paste one by one" (2 to 50 items): pastes the first now; each later Ctrl+V pastes the next. */
+export const startPasteQueue = (ids: number[]) => invoke<PasteOutcome>('start_paste_queue', { ids });
+export const stopPasteQueue = () => invoke<void>('stop_paste_queue');
+export const queueStatus = () => invoke<QueueStatus>('queue_status');
 
 export type PasteTransform = 'plain' | 'upper' | 'lower' | 'title' | 'trimmed' | 'oneLine' | 'markdownLink';
 
@@ -87,6 +96,9 @@ export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenF
   listen<PauseInfo>('pause-changed', (e) => cb(e.payload));
 export const onCollectChanged = (cb: (status: CollectStatus) => void): Promise<UnlistenFn> =>
   listen<CollectStatus>('collect-changed', (e) => cb(e.payload));
+/** The paste queue started, moved on or ended. */
+export const onQueueChanged = (cb: (status: QueueStatus) => void): Promise<UnlistenFn> =>
+  listen<QueueStatus>('queue-changed', (e) => cb(e.payload));
 /** The tray asks an open Settings window to show a section (e.g. "about"). */
 export const onSettingsSection = (cb: (section: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings-section', (e) => cb(e.payload));

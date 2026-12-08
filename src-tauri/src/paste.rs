@@ -3,7 +3,7 @@
 //! send it Ctrl+V. Never logs content.
 
 use std::ffi::c_void;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 use crate::clipboard;
 use crate::model::Payload;
 use crate::popup::{self, PasteTarget};
+use crate::queue::{self, QueueHooks};
 use crate::store::Store;
 
 /// Keys the hotkey (Win+Alt+V) or the popup's Shift+Enter may still be holding; Ctrl+V
@@ -123,6 +124,21 @@ fn clip_content(payload: Payload, plain: bool, ocr_text: Option<String>) -> Payl
     }
 }
 
+/// The texts joined with `"\r\n"`, in order; `None` if any payload is not text.
+pub fn join_texts(payloads: &[Payload]) -> Option<String> {
+    payloads
+        .iter()
+        .map(|p| match p {
+            Payload::Text(s) => Some(s.as_str()),
+            Payload::Image { .. } => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(|texts| texts.join("\r\n"))
+}
+
+/// The error "Paste all" gives when a selected item is not text.
+pub const PASTE_ALL_TEXT_ONLY: &str = "Paste all works with text only";
+
 /// Hides the popup on the main thread and waits (bounded) until it is hidden, so the
 /// foreground switch that follows happens with the popup already gone. Its focus-loss
 /// handler then finds it invisible and does nothing.
@@ -195,23 +211,61 @@ pub fn paste_item_to_foreground(
     clipboard::write_payload(&payload).map_err(|e| e.to_string())?;
     let target = Some(foreground.0 as isize);
     let outcome = send_paste(target, QUICK_MODIFIER_TIMEOUT);
-    if let Err(e) = store.record_paste(id, now_ms) {
-        log::warn!("paste: recording use of id={id} failed: {e}");
-    }
+    record_use(store, id, now_ms);
     log::info!("quick paste id={id} outcome={outcome:?}");
     Ok(outcome)
 }
 
-/// Shared tail: hide the popup, restore the target, send Ctrl+V, record the use.
-fn finish_paste(app: &AppHandle, store: &Store, id: i64, now_ms: i64, plain: bool) -> Result<PasteOutcome, String> {
+/// "Paste all": the text items `ids`, joined with line breaks in this order, pasted once as
+/// plain text through the same flow as [`paste_text`]. Fails with [`PASTE_ALL_TEXT_ONLY`]
+/// if any is not text. Each item gets its frecency bump. Blocking: run it off the UI thread.
+pub fn paste_all(app: &AppHandle, store: &Store, ids: &[i64], now_ms: i64) -> Result<PasteOutcome, String> {
+    if ids.is_empty() {
+        return Err("nothing to paste".to_string());
+    }
+    let payloads = ids
+        .iter()
+        .map(|&id| store.payload(id).map_err(|e| e.to_string())?.ok_or_else(|| format!("item {id} not found")))
+        .collect::<Result<Vec<_>, String>>()?;
+    let text = join_texts(&payloads).ok_or_else(|| PASTE_ALL_TEXT_ONLY.to_string())?;
+    clipboard::write_payload(&Payload::Text(text)).map_err(|e| e.to_string())?;
+    let outcome = paste_into_target(app);
+    for &id in ids {
+        record_use(store, id, now_ms);
+    }
+    log::info!("paste all count={} outcome={outcome:?}", ids.len());
+    Ok(outcome)
+}
+
+/// "Paste one by one": arms a paste queue of `ids` (2 to 50) with the first item, then
+/// pastes it into the target like any paste; each later Ctrl+V, in any app, pastes the
+/// next. Uses are recorded as items are pasted. Blocking: run it off the UI thread.
+pub fn start_queue(app: &AppHandle, store: &Arc<Store>, ids: Vec<i64>) -> Result<PasteOutcome, String> {
+    queue::start(ids, QueueHooks::for_app(app, store.clone()))?;
+    let outcome = paste_into_target(app);
+    log::info!("paste queue outcome={outcome:?}");
+    Ok(outcome)
+}
+
+/// Hides the popup, restores the target window and sends it Ctrl+V.
+fn paste_into_target(app: &AppHandle) -> PasteOutcome {
     hide_popup_now(app);
     let target = app
         .try_state::<PasteTarget>()
         .and_then(|t| *t.0.lock().unwrap_or_else(|e| e.into_inner()));
-    let outcome = send_paste(target, MODIFIER_TIMEOUT);
+    send_paste(target, MODIFIER_TIMEOUT)
+}
+
+fn record_use(store: &Store, id: i64, now_ms: i64) {
     if let Err(e) = store.record_paste(id, now_ms) {
         log::warn!("paste: recording use of id={id} failed: {e}");
     }
+}
+
+/// Shared tail: hide the popup, restore the target, send Ctrl+V, record the use.
+fn finish_paste(app: &AppHandle, store: &Store, id: i64, now_ms: i64, plain: bool) -> Result<PasteOutcome, String> {
+    let outcome = paste_into_target(app);
+    record_use(store, id, now_ms);
     log::info!("paste id={id} plain={plain} outcome={outcome:?}");
     Ok(outcome)
 }
@@ -273,6 +327,15 @@ mod tests {
     fn paste_plain_image_without_ocr_text_writes_image() {
         assert_eq!(clip_content(image(), true, None), image());
         assert_eq!(clip_content(image(), true, Some(String::new())), image());
+    }
+
+    #[test]
+    fn join_texts_joins_with_crlf_and_rejects_images() {
+        let texts = [Payload::Text("a".into()), Payload::Text("b c".into()), Payload::Text(String::new())];
+        assert_eq!(join_texts(&texts).as_deref(), Some("a\r\nb c\r\n"));
+        assert_eq!(join_texts(&texts[..1]).as_deref(), Some("a"));
+        assert_eq!(join_texts(&[Payload::Text("a".into()), image()]), None);
+        assert_eq!(join_texts(&[image()]), None);
     }
 
     #[test]

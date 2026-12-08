@@ -35,6 +35,14 @@ pub fn registered() -> &'static Registered {
     })
 }
 
+/// The marker formats, each with a DWORD 0, that tell clipboard tools, Windows clipboard
+/// history and cloud clipboard to leave the content alone (set by the paste queue).
+pub fn private_markers() -> [(u32, [u8; 4]); 3] {
+    let ids = registered();
+    let zero = 0u32.to_le_bytes();
+    [(ids.exclude_monitor, zero), (ids.can_include_history, zero), (ids.can_upload_cloud, zero)]
+}
+
 fn register(name: &str) -> u32 {
     // SAFETY: passes a valid NUL-terminated wide string.
     unsafe { RegisterClipboardFormatW(&HSTRING::from(name)) }
@@ -92,5 +100,20 @@ pub fn read_flags() -> PrivacyFlags {
         can_include_history: read_dword(ids.can_include_history),
         can_upload_cloud: read_dword(ids.can_upload_cloud),
         viewer_ignore: has_format(ids.viewer_ignore),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_markers_are_the_three_privacy_formats_set_to_zero() {
+        let ids = registered();
+        let markers = private_markers();
+        let fmts: Vec<u32> = markers.iter().map(|(f, _)| *f).collect();
+        assert_eq!(fmts, [ids.exclude_monitor, ids.can_include_history, ids.can_upload_cloud]);
+        assert!(fmts.iter().all(|&f| f != 0), "registered");
+        assert!(markers.iter().all(|(_, d)| u32::from_le_bytes(*d) == 0));
     }
 }

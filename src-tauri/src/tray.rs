@@ -15,6 +15,7 @@ use windows::core::w;
 use crate::collect::Collect;
 use crate::ingest::PauseState;
 use crate::popup::{self, UiStatus};
+use crate::queue::QueueStatus;
 use crate::settings::{SettingsState, Theme};
 
 pub const TRAY_ID: &str = "main";
@@ -22,10 +23,11 @@ pub const SETTINGS_LABEL: &str = "settings";
 pub const WELCOME_LABEL: &str = "welcome";
 
 /// Every id the tray menu can carry (the paused and running menus differ in one slot).
-pub const MENU_IDS: [&str; 11] = [
+pub const MENU_IDS: [&str; 12] = [
     "open",
     "grab_text",
     "collect",
+    "stop_queue",
     "pause_5",
     "pause_60",
     "pause_forever",
@@ -47,6 +49,8 @@ pub enum TrayAction {
     GrabText,
     /// Turns Collect mode on or off.
     ToggleCollect,
+    /// Ends the running paste queue.
+    StopQueue,
     /// `None` = until resumed.
     Pause(Option<u32>),
     Resume,
@@ -61,6 +65,7 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
         "open" => TrayAction::Open,
         "grab_text" => TrayAction::GrabText,
         "collect" => TrayAction::ToggleCollect,
+        "stop_queue" => TrayAction::StopQueue,
         "pause_5" => TrayAction::Pause(Some(5)),
         "pause_60" => TrayAction::Pause(Some(60)),
         "pause_forever" => TrayAction::Pause(None),
@@ -96,13 +101,19 @@ fn auto_install(app: &AppHandle) -> bool {
 }
 
 /// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
-fn menu_entries(paused: bool, collecting: bool, update_item: (&'static str, String)) -> Vec<Entry> {
+/// "Stop paste queue" follows "Collect copies" while a queue runs.
+fn menu_entries(paused: bool, collecting: bool, queue_active: bool, update_item: (&'static str, String)) -> Vec<Entry> {
     use Entry::{Check, Item, Separator};
     let item = |id, label: &str| Item(id, label.to_string());
-    vec![
+    let mut entries = vec![
         item("open", "Open Hikae"),
         item("grab_text", "Grab text from screen"),
         Check("collect", "Collect copies".to_string(), collecting),
+    ];
+    if queue_active {
+        entries.push(item("stop_queue", "Stop paste queue"));
+    }
+    entries.extend([
         Separator,
         item("pause_5", "Pause 5 min"),
         item("pause_60", "Pause 1 hour"),
@@ -112,12 +123,18 @@ fn menu_entries(paused: bool, collecting: bool, update_item: (&'static str, Stri
         Item(update_item.0, update_item.1),
         Separator,
         item("quit", "Quit Hikae"),
-    ]
+    ]);
+    entries
 }
 
 #[cfg(test)]
 fn menu_ids(paused: bool, install: bool) -> Vec<&'static str> {
-    menu_entries(paused, false, update_item(install.then_some("0.2.0"), false))
+    menu_ids_with(paused, install, false)
+}
+
+#[cfg(test)]
+fn menu_ids_with(paused: bool, install: bool, queue: bool) -> Vec<&'static str> {
+    menu_entries(paused, false, queue, update_item(install.then_some("0.2.0"), false))
         .into_iter()
         .filter_map(|e| match e {
             Entry::Item(id, _) | Entry::Check(id, ..) => Some(id),
@@ -139,7 +156,7 @@ pub fn display_hotkey(accel: &str) -> String {
         .join("+")
 }
 
-fn tooltip_text(hotkey: Option<&str>, paused: bool, collecting: bool, update: Option<&str>) -> String {
+fn tooltip_text(hotkey: Option<&str>, paused: bool, collecting: bool, queue: QueueStatus, update: Option<&str>) -> String {
     let mut text = String::from("Hikae");
     match hotkey {
         Some(h) => text.push_str(&format!("\nShortcut: {}", display_hotkey(h))),
@@ -150,6 +167,9 @@ fn tooltip_text(hotkey: Option<&str>, paused: bool, collecting: bool, update: Op
     }
     if collecting {
         text.push_str("\nCollecting copies");
+    }
+    if queue.active {
+        text.push_str(&format!("\nPaste queue {} of {}", queue.next, queue.total));
     }
     if let Some(v) = update {
         text.push_str(&format!("\nHikae {v} is available"));
@@ -216,10 +236,16 @@ fn collecting(app: &AppHandle) -> bool {
     app.try_state::<Collect>().is_some_and(|c| c.status().on)
 }
 
+/// The tooltip for the app's current hotkey, collect, queue and update state.
+fn current_tooltip(app: &AppHandle, paused: bool) -> String {
+    let update = crate::updater::pending_version(app);
+    tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::queue::status(), update.as_deref())
+}
+
 fn build_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let item = update_item(crate::updater::pending_version(app).as_deref(), auto_install(app));
     let mut builder = MenuBuilder::new(app);
-    for entry in menu_entries(paused, collecting(app), item) {
+    for entry in menu_entries(paused, collecting(app), crate::queue::status().active, item) {
         builder = match entry {
             Entry::Item(id, label) => builder.text(id, label),
             Entry::Check(id, label, checked) => {
@@ -237,7 +263,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayShown(Mutex::new(Some((paused, light)))));
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(icon_bytes(paused, light))?)
-        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))
+        .tooltip(current_tooltip(app, paused))
         .menu(&build_menu(app, paused)?)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu_event)
@@ -257,6 +283,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         Some(TrayAction::ToggleCollect) => {
             crate::collect::toggle_and_notify(app);
         }
+        Some(TrayAction::StopQueue) => crate::queue::stop(),
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
@@ -280,7 +307,7 @@ pub fn set_tray_paused(app: &AppHandle, paused: bool) {
         .and_then(|icon| tray.set_icon(Some(icon)))
         .and_then(|_| build_menu(app, paused))
         .and_then(|menu| tray.set_menu(Some(menu)))
-        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))));
+        .and_then(|_| tray.set_tooltip(Some(current_tooltip(app, paused))));
     if let Err(e) = result {
         log::warn!("updating tray failed: {e}");
     }
@@ -299,7 +326,7 @@ pub fn refresh_tooltip(app: &AppHandle) {
             }
             Err(e) => log::warn!("building tray menu failed: {e}"),
         }
-        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))) {
+        if let Err(e) = tray.set_tooltip(Some(current_tooltip(app, paused))) {
             log::warn!("updating tray tooltip failed: {e}");
         }
     }
@@ -485,10 +512,12 @@ mod tests {
     fn tray_menu_ids_are_unique() {
         let mut seen_all = HashSet::new();
         for (paused, install) in [(false, false), (true, false), (false, true), (true, true)] {
-            let ids = menu_ids(paused, install);
-            let unique: HashSet<_> = ids.iter().copied().collect();
-            assert_eq!(unique.len(), ids.len(), "duplicate id (paused={paused}): {ids:?}");
-            seen_all.extend(unique);
+            for queue in [false, true] {
+                let ids = menu_ids_with(paused, install, queue);
+                let unique: HashSet<_> = ids.iter().copied().collect();
+                assert_eq!(unique.len(), ids.len(), "duplicate id (paused={paused}): {ids:?}");
+                seen_all.extend(unique);
+            }
         }
         let expected: HashSet<_> = MENU_IDS.iter().copied().collect();
         assert_eq!(expected.len(), MENU_IDS.len(), "MENU_IDS has duplicates");
@@ -506,7 +535,7 @@ mod tests {
             assert_eq!(&menu_ids(paused, install)[..2], &["open", "grab_text"]);
         }
         assert_eq!(action_for("grab_text"), Some(TrayAction::GrabText));
-        let label = menu_entries(false, false, update_item(None, false)).into_iter().find_map(|e| match e {
+        let label = menu_entries(false, false, false, update_item(None, false)).into_iter().find_map(|e| match e {
             Entry::Item("grab_text", label) => Some(label),
             _ => None,
         });
@@ -520,7 +549,7 @@ mod tests {
         }
         assert_eq!(action_for("collect"), Some(TrayAction::ToggleCollect));
         for on in [false, true] {
-            let entry = menu_entries(false, on, update_item(None, false))
+            let entry = menu_entries(false, on, false, update_item(None, false))
                 .into_iter()
                 .find(|e| matches!(e, Entry::Check("collect", ..)));
             assert_eq!(entry, Some(Entry::Check("collect", "Collect copies".to_string(), on)));
@@ -528,10 +557,39 @@ mod tests {
     }
 
     #[test]
+    fn stop_queue_item_only_while_active() {
+        assert!(!menu_ids_with(false, false, false).contains(&"stop_queue"));
+        let with_queue = menu_ids_with(true, true, true);
+        let at = with_queue.iter().position(|id| *id == "stop_queue").expect("stop_queue shown");
+        assert_eq!(with_queue[at - 1], "collect", "follows Collect copies");
+        let label = menu_entries(false, false, true, update_item(None, false)).into_iter().find_map(|e| match e {
+            Entry::Item("stop_queue", label) => Some(label),
+            _ => None,
+        });
+        assert_eq!(label.as_deref(), Some("Stop paste queue"));
+        assert_eq!(action_for("stop_queue"), Some(TrayAction::StopQueue));
+    }
+
+    #[test]
+    fn tooltip_shows_queue_position() {
+        let queue = QueueStatus { active: true, next: 2, total: 5 };
+        assert_eq!(
+            tooltip_text(Some("Super+Alt+V"), false, false, queue, None),
+            "Hikae\nShortcut: Win+Alt+V\nPaste queue 2 of 5"
+        );
+        assert_eq!(
+            tooltip_text(Some("Super+Alt+V"), false, true, queue, None),
+            "Hikae\nShortcut: Win+Alt+V\nCollecting copies\nPaste queue 2 of 5"
+        );
+        let idle = QueueStatus { active: false, next: 2, total: 5 };
+        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, idle, None).contains("Paste queue"));
+    }
+
+    #[test]
     fn tooltip_mentions_collecting() {
-        let on = tooltip_text(Some("Super+Alt+V"), false, true, None);
+        let on = tooltip_text(Some("Super+Alt+V"), false, true, QueueStatus::default(), None);
         assert_eq!(on, "Hikae\nShortcut: Win+Alt+V\nCollecting copies");
-        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, None).contains("Collecting"));
+        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, QueueStatus::default(), None).contains("Collecting"));
     }
 
     #[test]
@@ -567,9 +625,9 @@ mod tests {
 
     #[test]
     fn tray_tooltip_names_hotkey_and_pause() {
-        assert_eq!(tooltip_text(Some("Super+Alt+V"), false, false, None), "Hikae\nShortcut: Win+Alt+V");
+        assert_eq!(tooltip_text(Some("Super+Alt+V"), false, false, QueueStatus::default(), None), "Hikae\nShortcut: Win+Alt+V");
         assert_eq!(
-            tooltip_text(None, true, false, None),
+            tooltip_text(None, true, false, QueueStatus::default(), None),
             "Hikae\nNo shortcut: choose one in Settings\nRecording paused"
         );
         assert_eq!(display_hotkey("Control+Alt+V"), "Ctrl+Alt+V");

@@ -99,6 +99,10 @@ fn create_listener_window() -> windows::core::Result<HWND> {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == WM_CLIPBOARDUPDATE {
+        // The paste queue's own writes and renders: never history.
+        if crate::queue::owns_clipboard() {
+            return LRESULT(0);
+        }
         // WM_CLIPBOARDUPDATE is posted, not sent, so no writer is blocked on us here. A
         // Hikae write holds this lock until it has recorded its sequence, so waiting for it
         // makes the comparison below race-free.

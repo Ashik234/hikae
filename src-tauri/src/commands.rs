@@ -16,6 +16,7 @@ use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
 use crate::ocr;
 use crate::paste::{self, PasteOutcome};
 use crate::popup::{self, HotkeyStatus, UiStatus};
+use crate::queue::{self, QueueStatus};
 use crate::settings::{self, FALLBACK_HOTKEY, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
 use crate::transform::{self as text_transform, Transform};
@@ -536,6 +537,41 @@ pub async fn paste_original_link(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// "Paste all": the items' texts joined with line breaks, pasted once. Fails with
+/// "Paste all works with text only" if any item is not text.
+#[tauri::command]
+pub async fn paste_all(app: AppHandle, store: State<'_, Arc<Store>>, ids: Vec<i64>) -> Result<PasteOutcome, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || paste::paste_all(&app, &store, &ids, now_ms()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// "Paste one by one": pastes the first of `ids` (2 to 50) now; each later Ctrl+V pastes
+/// the next. Emits `queue-changed` on every change.
+#[tauri::command]
+pub async fn start_paste_queue(
+    app: AppHandle,
+    store: State<'_, Arc<Store>>,
+    ids: Vec<i64>,
+) -> Result<PasteOutcome, String> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || paste::start_queue(&app, &store, ids))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Ends the running paste queue (the clipboard keeps the next item); does not wait.
+#[tauri::command]
+pub fn stop_paste_queue() {
+    queue::stop();
+}
+
+#[tauri::command]
+pub fn queue_status() -> QueueStatus {
+    queue::status()
 }
 
 #[tauri::command]

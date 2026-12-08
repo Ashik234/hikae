@@ -4,14 +4,14 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use windows::core::w;
-use windows::Win32::Foundation::{E_INVALIDARG, GlobalFree, HANDLE};
+use windows::Win32::Foundation::{E_INVALIDARG, GlobalFree, HANDLE, HWND, SetLastError, WIN32_ERROR};
 use windows::Win32::System::DataExchange::{
-    EmptyClipboard, GetClipboardSequenceNumber, RegisterClipboardFormatW, SetClipboardData,
+    EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
-use super::formats::{CF_DIB, CF_UNICODETEXT, registered};
-use super::{ClipError, LAST_SELF_WRITE_SEQ, OpenGuard, lock_clipboard};
+use super::formats::{CF_DIB, CF_UNICODETEXT, private_markers, registered};
+use super::{ClipError, LAST_SELF_WRITE_SEQ, OpenGuard, lock_clipboard, lock_clipboard_pumping};
 use crate::imaging;
 use crate::model::Payload;
 
@@ -24,13 +24,25 @@ const CF_HDROP: u32 = 15;
 pub fn write_payload(p: &Payload) -> Result<u32, ClipError> {
     match p {
         Payload::Text(s) => write_text(s),
-        Payload::Image { png, .. } => {
-            let invalid = || ClipError::from(windows::core::Error::from(E_INVALIDARG));
-            let rgba = imaging::decode_png(png).ok_or_else(invalid)?;
-            let dib = encode_dib(&rgba).ok_or_else(invalid)?;
-            write_formats(&[(registered().png, png), (CF_DIB, &dib)])
-        }
+        Payload::Image { png, .. } => write_formats(&[(registered().png, png), (CF_DIB, &png_to_dib(png)?)]),
     }
+}
+
+/// The clipboard formats and bytes [`write_payload`] would write for `p` (the paste queue
+/// renders them later): text as CF_UNICODETEXT, an image as "PNG" plus CF_DIB.
+pub(crate) fn payload_formats(p: &Payload) -> Result<Vec<(u32, Vec<u8>)>, ClipError> {
+    Ok(match p {
+        Payload::Text(s) => vec![(CF_UNICODETEXT, utf16z(s))],
+        Payload::Image { png, .. } => vec![(registered().png, png.clone()), (CF_DIB, png_to_dib(png)?)],
+    })
+}
+
+/// CF_DIB bytes for a stored PNG; `E_INVALIDARG` if it cannot be decoded (within the size
+/// limits).
+fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, ClipError> {
+    let invalid = || ClipError::from(windows::core::Error::from(E_INVALIDARG));
+    let rgba = imaging::decode_png(png).ok_or_else(invalid)?;
+    encode_dib(&rgba).ok_or_else(invalid)
 }
 
 pub fn write_text(s: &str) -> Result<u32, ClipError> {
@@ -117,15 +129,93 @@ fn write_formats_if(formats: &[(u32, &[u8])], expect_seq: Option<u32>) -> Result
     drop(open); // CloseClipboard (the sequence number changes again on close)
     // Not recorded when nothing changed: the current number may then belong to another
     // app's copy that the watcher has not handled yet.
-    let seq = if emptied {
-        // SAFETY: plain Win32 query.
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        LAST_SELF_WRITE_SEQ.store(seq, Ordering::SeqCst);
-        seq
-    } else {
-        0
-    };
+    let seq = if emptied { record_self_write() } else { 0 };
     written.map(|()| Some(seq))
+}
+
+/// Delayed rendering (the paste queue): empties the clipboard as `owner`, announces
+/// `formats` without data and sets the [`private_markers`] with data. With `only_if_owner`
+/// nothing changes unless `owner` still owns the clipboard (checked with it open), and the
+/// result is `Ok(None)`. `on_emptied` runs right after `EmptyClipboard`. Records the
+/// sequence like [`write_formats`]. Call on `owner`'s thread: the waits for the in-process
+/// lock and for `OpenClipboard` keep answering the messages sent to `owner`.
+pub(crate) fn write_delayed(
+    owner: HWND,
+    formats: &[u32],
+    only_if_owner: bool,
+    on_emptied: impl FnOnce(),
+) -> Result<Option<u32>, ClipError> {
+    let lock = lock_clipboard_pumping();
+    let open = OpenGuard::open_owned(&lock, owner)?;
+    // SAFETY: plain Win32 query while the clipboard is open.
+    if only_if_owner && unsafe { GetClipboardOwner() }.ok() != Some(owner) {
+        return Ok(None);
+    }
+    let mut emptied = false;
+    let written = (|| {
+        // SAFETY: the clipboard is open on this thread (guard). This sends
+        // WM_DESTROYCLIPBOARD to the previous owner (also `owner` itself).
+        unsafe { EmptyClipboard()? };
+        emptied = true;
+        on_emptied();
+        for &fmt in formats {
+            announce(fmt)?;
+        }
+        for (fmt, data) in private_markers() {
+            set_data(fmt, &data)?;
+        }
+        Ok::<(), ClipError>(())
+    })();
+    drop(open);
+    let seq = if emptied { record_self_write() } else { 0 };
+    written.map(|()| Some(seq))
+}
+
+/// Announces `fmt` for delayed rendering (`SetClipboardData` with no data). That call
+/// returns NULL on success too, so only a set last error means failure.
+fn announce(fmt: u32) -> Result<(), ClipError> {
+    // SAFETY: the clipboard is open on this thread (caller contract).
+    unsafe {
+        SetLastError(WIN32_ERROR(0));
+        match SetClipboardData(fmt, None) {
+            Err(e) if e.code().is_err() => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Answers WM_RENDERFORMAT: hands `data` to the clipboard. The requesting app already has
+/// the clipboard open, so this neither opens it nor takes the in-process lock (a Hikae
+/// read may hold that lock while it waits for this very render).
+pub(crate) fn render_delayed(fmt: u32, data: &[u8]) -> Result<(), ClipError> {
+    set_data(fmt, data)
+}
+
+/// Answers WM_RENDERALLFORMATS (and ends a queue): opens the clipboard as `owner` and, if
+/// it still owns it, renders `formats`. `Ok(false)` when another app owns the clipboard.
+/// Call on `owner`'s thread (see [`write_delayed`]).
+pub(crate) fn render_all_delayed(owner: HWND, formats: &[(u32, &[u8])]) -> Result<bool, ClipError> {
+    let lock = lock_clipboard_pumping();
+    let open = OpenGuard::open_owned(&lock, owner)?;
+    // SAFETY: plain Win32 query while the clipboard is open.
+    if unsafe { GetClipboardOwner() }.ok() != Some(owner) {
+        return Ok(false);
+    }
+    let written = formats.iter().try_for_each(|&(fmt, data)| set_data(fmt, data));
+    drop(open);
+    if !formats.is_empty() {
+        record_self_write();
+    }
+    written.map(|()| true)
+}
+
+/// Stores the current clipboard sequence as Hikae's own write. Call with the in-process
+/// lock held, after closing the clipboard.
+fn record_self_write() -> u32 {
+    // SAFETY: plain Win32 query.
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    LAST_SELF_WRITE_SEQ.store(seq, Ordering::SeqCst);
+    seq
 }
 
 /// Copies `data` into a movable global block and hands it to the clipboard.
@@ -206,6 +296,25 @@ mod tests {
         let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let expect: Vec<u16> = r"C:\t\a.png".encode_utf16().chain([0, 0]).collect();
         assert_eq!(wide, expect);
+    }
+
+    #[test]
+    fn payload_formats_match_what_write_payload_writes() {
+        let text = payload_formats(&Payload::Text("ab".into())).unwrap();
+        assert_eq!(text, [(CF_UNICODETEXT, vec![b'a', 0, b'b', 0, 0, 0])]);
+
+        let img = image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let formats = payload_formats(&Payload::Image { png: png.clone(), width: 2, height: 1 }).unwrap();
+        assert_eq!(formats.len(), 2);
+        assert_eq!(formats[0], (registered().png, png));
+        assert_eq!(formats[1].0, CF_DIB);
+        assert_eq!(super::super::read::decode_dib(&formats[1].1).unwrap(), img);
+
+        let broken = Payload::Image { png: vec![1, 2, 3], width: 1, height: 1 };
+        assert!(payload_formats(&broken).is_err());
     }
 
     #[test]

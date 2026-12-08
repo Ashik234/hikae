@@ -281,3 +281,41 @@ fn reads_a_4k_dib() {
     let img = read_clipboard().unwrap().image.expect("4K image read");
     assert_eq!(img.dimensions(), (w as u32, h as u32));
 }
+
+/// Paste queue: each read of the clipboard (a "paste" from this process) renders the armed
+/// item; after the settle window the next one is armed; after the last the queue ends and
+/// the clipboard keeps that item, fully rendered and marked private.
+#[test]
+#[ignore]
+fn paste_queue_serves_items_in_order() {
+    use hikae_lib::queue::{self, QueueHooks};
+    use std::sync::{Arc, Mutex};
+
+    let texts = ["queue item one", "queue item two"];
+    let pasted = Arc::new(Mutex::new(Vec::new()));
+    let seen = pasted.clone();
+    let hooks = QueueHooks {
+        load: Box::new(move |id| texts.get(id as usize).map(|t| Payload::Text(t.to_string()))),
+        on_status: Box::new(|_| {}),
+        on_pasted: Box::new(move |id| seen.lock().unwrap().push(id)),
+    };
+    let status = queue::start(vec![0, 1], hooks).unwrap();
+    assert_eq!((status.active, status.next, status.total), (true, 1, 2));
+    assert!(queue::owns_clipboard());
+
+    let first = read_clipboard().unwrap();
+    assert_eq!(first.text.as_deref(), Some("queue item one"));
+    assert!(first.flags.exclude_monitor);
+    assert_eq!(first.flags.can_include_history, Some(0));
+    assert_eq!(first.flags.can_upload_cloud, Some(0));
+
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(queue::status().next, 2);
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("queue item two"));
+
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!queue::status().active, "finished after the last item");
+    assert!(!queue::owns_clipboard());
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("queue item two"));
+    assert_eq!(*pasted.lock().unwrap(), [0, 1]);
+}

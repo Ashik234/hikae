@@ -15,6 +15,7 @@ pub mod ocr;
 pub mod paste;
 pub mod popup;
 pub mod privacy;
+pub mod queue;
 pub mod quickpaste;
 pub mod secrets;
 pub mod settings;
@@ -458,6 +459,10 @@ pub fn run() {
             commands::paste_item,
             commands::paste_item_as,
             commands::paste_original_link,
+            commands::paste_all,
+            commands::start_paste_queue,
+            commands::stop_paste_queue,
+            commands::queue_status,
             commands::hide_popup,
             commands::viewer_mode,
             commands::ui_info,
@@ -468,8 +473,15 @@ pub fn run() {
             grab::grab_cancel,
             grab::grab_focus_lost,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // A running paste queue renders its armed item, so the clipboard is not
+                // left with formats nobody can render.
+                queue::end_for_quit();
+            }
+        });
 }
 
 #[cfg(test)]
