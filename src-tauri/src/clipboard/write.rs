@@ -34,12 +34,25 @@ pub fn write_payload(p: &Payload) -> Result<u32, ClipError> {
 }
 
 pub fn write_text(s: &str) -> Result<u32, ClipError> {
-    let utf16: Vec<u8> = s
-        .encode_utf16()
-        .chain([0])
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    write_formats(&[(CF_UNICODETEXT, &utf16)])
+    write_formats(&[(CF_UNICODETEXT, &utf16z(s))])
+}
+
+/// `s` as NUL-terminated UTF-16LE bytes (`CF_UNICODETEXT`).
+fn utf16z(s: &str) -> Vec<u8> {
+    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+}
+
+/// Whether a rewrite of the copy read at sequence `captured` may go ahead now that the
+/// clipboard is at `current`: only if nothing was copied in between.
+pub fn should_rewrite(captured: u32, current: u32) -> bool {
+    captured == current
+}
+
+/// Replaces the clipboard text with `s` only if the clipboard still holds the copy read at
+/// sequence `captured` (checked with the clipboard open, so no copy can slip in between).
+/// `Ok(None)` = skipped, the clipboard changed.
+pub fn write_text_if_unchanged(s: &str, captured: u32) -> Result<Option<u32>, ClipError> {
+    write_formats_if(&[(CF_UNICODETEXT, &utf16z(s))], Some(captured))
 }
 
 /// Puts the file at `path` on the clipboard the way Explorer does for a copy: `CF_HDROP`
@@ -73,10 +86,24 @@ fn drop_files_bytes(path: &Path) -> Vec<u8> {
 /// The sequence is recorded whenever the clipboard was emptied, also when a later step
 /// fails: a half-written clipboard is still Hikae's own write.
 fn write_formats(formats: &[(u32, &[u8])]) -> Result<u32, ClipError> {
+    // An unconditional write is never skipped.
+    write_formats_if(formats, None).map(Option::unwrap_or_default)
+}
+
+/// [`write_formats`], but with `expect_seq` set it writes only if the clipboard sequence,
+/// read while the clipboard is open, still equals it; otherwise nothing changes and the
+/// result is `Ok(None)`.
+fn write_formats_if(formats: &[(u32, &[u8])], expect_seq: Option<u32>) -> Result<Option<u32>, ClipError> {
     // Held until the sequence is recorded: the watcher takes this lock before comparing,
     // so it cannot observe the new sequence before `LAST_SELF_WRITE_SEQ` holds it.
     let lock = lock_clipboard();
     let open = OpenGuard::open(&lock)?;
+    if let Some(captured) = expect_seq {
+        // SAFETY: plain Win32 query while the clipboard is open (opening does not change it).
+        if !should_rewrite(captured, unsafe { GetClipboardSequenceNumber() }) {
+            return Ok(None);
+        }
+    }
     let mut emptied = false;
     let written = (|| {
         // SAFETY: the clipboard is open on this thread (guard).
@@ -98,7 +125,7 @@ fn write_formats(formats: &[(u32, &[u8])]) -> Result<u32, ClipError> {
     } else {
         0
     };
-    written.map(|()| seq)
+    written.map(|()| Some(seq))
 }
 
 /// Copies `data` into a movable global block and hands it to the clipboard.
@@ -160,6 +187,14 @@ mod tests {
         // SAFETY: plain Win32 query.
         let now = unsafe { GetClipboardSequenceNumber() };
         assert_eq!(LAST_SELF_WRITE_SEQ.load(Ordering::SeqCst), now);
+    }
+
+    #[test]
+    fn rewrite_only_when_the_clipboard_is_unchanged() {
+        assert!(should_rewrite(41, 41));
+        assert!(!should_rewrite(41, 42), "a newer copy is kept");
+        assert!(!should_rewrite(41, 40));
+        assert!(!should_rewrite(u32::MAX, 0), "wrapped around");
     }
 
     #[test]

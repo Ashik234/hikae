@@ -99,13 +99,17 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
                     continue;
                 }
             };
+            let captured_seq = clip.sequence;
             match ingest(&store, clip, &snapshot, paused, now) {
                 Ok(IngestOutcome::Stored { id, is_new, kind, secret, rewrite }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
-                    if let Some(clean) = rewrite
-                        && let Err(e) = clipboard::write_text(&clean)
-                    {
-                        log::warn!("cleaning the clipboard link failed: {e}");
+                    if let Some(clean) = rewrite {
+                        // Never over a newer copy made since this one was read.
+                        match clipboard::write_text_if_unchanged(&clean, captured_seq) {
+                            Ok(Some(_)) => {}
+                            Ok(None) => log::info!("skipped clean rewrite, clipboard changed"),
+                            Err(e) => log::warn!("cleaning the clipboard link failed: {e}"),
+                        }
                     }
                     if is_new {
                         let workers = app.state::<Workers>();

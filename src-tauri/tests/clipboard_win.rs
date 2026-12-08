@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use hikae_lib::clipboard::{
     ClipError, LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard, read_clipboard_gated, spawn_watcher, write_payload,
-    write_text,
+    write_text, write_text_if_unchanged,
 };
 use hikae_lib::ingest::{Gate, gate};
 use hikae_lib::model::Payload;
@@ -81,6 +81,20 @@ fn text_round_trip() {
         read_clipboard().unwrap().text.as_deref(),
         Some("hikae test ✓")
     );
+}
+
+#[test]
+#[ignore]
+fn clean_rewrite_never_overwrites_a_newer_copy() {
+    write_text("https://example.com/?utm_source=x").unwrap();
+    let captured = read_clipboard().unwrap().sequence;
+    write_text("a newer copy").unwrap();
+    assert!(write_text_if_unchanged("https://example.com/", captured).unwrap().is_none());
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("a newer copy"));
+
+    let current = read_clipboard().unwrap().sequence;
+    assert!(write_text_if_unchanged("cleaned", current).unwrap().is_some());
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("cleaned"));
 }
 
 #[test]
