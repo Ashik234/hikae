@@ -439,13 +439,16 @@ Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4
       and "deletes in 10 min".
 - [ ] **Show**: in the preview, "Show" reveals the text and "Hide" masks it again.
 - [ ] **Masked again after closing**: reveal a secret with Show, hide the popup, reopen it:
-      it is masked again.
+      it is masked again, with no flash of the text.
 - [ ] **Pastes normally**: Enter pastes the real text into the app you were in.
 - [ ] **Not searchable**: searching for part of the token does not find it.
 - [ ] **Deleted after 10 minutes**: after 10 minutes the item is gone from the list.
 - [ ] **Board keeps it**: a secret added to a board stays, masked, and does not expire.
 - [ ] **Old items kept**: items copied before the upgrade that look like secrets are masked
       but not deleted.
+- [ ] Copy a file name like `report-2024-final-v3.docx` and a branch name like
+      `feat/add-login-page-2024-v2`: neither is masked.
+- [ ] Copy a 13-digit timestamp like `1733650000000`: it isn’t masked.
 - [ ] **Setting off**: in Settings, Privacy, Secrets, turning off "Hide and delete secrets"
       makes new copies show and stay as normal items. "Delete after" offers 1 minute, 5
       minutes, 10 minutes, 30 minutes, 1 hour and Never.
@@ -460,6 +463,8 @@ Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4
 - [ ] **Clean the clipboard right away**: with "Also clean the clipboard right away" on
       (Settings, Privacy, Links), copying a tracked link and pressing Ctrl+V outside Hikae
       pastes the clean link. It is off by default.
+- [ ] With “Also clean the clipboard right away” on, copy a tracked link and then quickly copy
+      something else: the second copy is kept.
 - [ ] **Setting off**: turning off "Clean tracking from links" keeps new links as copied.
 
 ### Fixes
