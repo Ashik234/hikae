@@ -559,3 +559,69 @@
 .collect-stop:hover {
   background: var(--bg-elevated);
 }
+
+/* Order number of a row picked for the paste queue. */
+.row-badge {
+  position: absolute;
+  top: 3px;
+  left: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: var(--accent);
+  color: var(--bg-elevated);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.row.picked {
+  background: var(--hover);
+}
+
+.row.picked[aria-selected="true"] {
+  background: var(--selected);
+}
+
+/* "N selected · Paste all · Paste one by one · Clear", above the footer. */
+.selection-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--hairline);
+  background: var(--selected);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.selection-sep {
+  color: var(--fg-muted);
+}
+
+.selection-btn {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+}
+
+.selection-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.selection-btn:disabled {
+  border-color: var(--hairline);
+  color: var(--fg-muted);
+}

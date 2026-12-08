@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { frequentItems, listBoards, searchItems, viewerMode } from './api';
 import type { TextModel, WordRange } from './popup/viewer/textModel';
 import { rangeText } from './popup/viewer/textModel';
-import type { Board, CollectStatus, Filter, ItemSummary, OcrWordBox } from './types';
+import type { Board, CollectStatus, Filter, ItemKind, ItemSummary, OcrWordBox, QueueStatus } from './types';
 
 export type Zone = 'list' | 'shelf' | 'boards';
 
@@ -76,6 +76,16 @@ export interface PopupState {
   /** Collect mode; off at every startup (not a setting), loaded on popup show and by `collect-changed`. */
   collect: CollectStatus;
   setCollect(status: CollectStatus): void;
+  /** Paste one by one; off at every startup, loaded on popup show and by `queue-changed`. */
+  queue: QueueStatus;
+  setQueue(status: QueueStatus): void;
+  /** Ids picked for the paste queue / "Paste all", in pick order (max MULTI_MAX). Survives search and filter changes. */
+  multi: number[];
+  /** Kind of each picked item, so a picked image still blocks "Paste all" after it leaves the list. */
+  multiKinds: Record<number, ItemKind>;
+  /** Adds or removes an item; a pick beyond MULTI_MAX is refused. */
+  toggleMulti(id: number): void;
+  clearMulti(): void;
   setQuery(q: string): void;
   setFilter(f: Filter): void;
   setBoard(id: number | null): void;
@@ -102,6 +112,8 @@ export interface PopupState {
   selectedText(): string | null;
 }
 
+/** The most items a paste queue or "Paste all" takes. */
+export const MULTI_MAX = 50;
 const QUERY_DEBOUNCE_MS = 30;
 let requestCounter = 0;
 let queryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -131,6 +143,8 @@ const initial = {
   note: null as PopupState['note'],
   revealedId: null as number | null,
   originalShownId: null as number | null,
+  multi: [] as number[],
+  multiKinds: {} as Record<number, ItemKind>,
 };
 
 export const usePopupStore = create<PopupState>((set, get) => ({
@@ -142,6 +156,24 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   collect: { on: false, itemId: null, pieces: 0 },
   setCollect(status) {
     set({ collect: status });
+  },
+  queue: { active: false, next: 0, total: 0 },
+  setQueue(status) {
+    set({ queue: status });
+  },
+  toggleMulti(id) {
+    set((s) => {
+      if (s.multi.includes(id)) {
+        const { [id]: _gone, ...kinds } = s.multiKinds;
+        return { multi: s.multi.filter((m) => m !== id), multiKinds: kinds };
+      }
+      if (s.multi.length >= MULTI_MAX) return {};
+      const item = s.items.find((i) => i.id === id) ?? s.frequent.find((i) => i.id === id);
+      return { multi: [...s.multi, id], multiKinds: { ...s.multiKinds, [id]: item?.kind ?? 'text' } };
+    });
+  },
+  clearMulti() {
+    set({ multi: [], multiKinds: {} });
   },
 
   setQuery(q) {

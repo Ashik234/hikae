@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteItem, pasteItemAs, pasteOriginalLink, removeFromBoard, type PasteTransform } from '../api';
+import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteAll, pasteItem, pasteItemAs, pasteOriginalLink, removeFromBoard, startPasteQueue, type PasteTransform } from '../api';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
@@ -36,6 +36,39 @@ export async function pasteOriginalGuarded(id: number): Promise<void> {
     await pasteOriginalLink(id);
   } catch (err) {
     console.warn('paste original link failed', err);
+  } finally {
+    pasting = false;
+  }
+}
+
+/** True when 2 or more items are picked and "Paste all" can run (every picked item is text). */
+export function canPasteAll(): boolean {
+  const { multi, multiKinds } = usePopupStore.getState();
+  return multi.length >= 2 && !multi.some((id) => multiKinds[id] === 'image');
+}
+
+/** Pastes the picked items as one text ("Paste all"); same in-flight guard as pasteGuarded. */
+export async function pasteAllGuarded(): Promise<void> {
+  if (pasting || !canPasteAll()) return;
+  pasting = true;
+  try {
+    await pasteAll(usePopupStore.getState().multi);
+  } catch (err) {
+    console.warn('paste all failed', err);
+  } finally {
+    pasting = false;
+  }
+}
+
+/** Starts "Paste one by one" with the picked items; same in-flight guard as pasteGuarded. */
+export async function startQueueGuarded(): Promise<void> {
+  const { multi } = usePopupStore.getState();
+  if (pasting || multi.length < 2) return;
+  pasting = true;
+  try {
+    await startPasteQueue(multi);
+  } catch (err) {
+    console.warn('paste one by one failed', err);
   } finally {
     pasting = false;
   }
@@ -111,6 +144,7 @@ function onEscape() {
   else if (s.pickerOpen) usePopupStore.setState({ pickerOpen: false });
   else if (s.menu && s.menuSubOpen) usePopupStore.setState({ menuSubOpen: false });
   else if (s.menu) usePopupStore.setState({ menu: null });
+  else if (s.multi.length > 0) s.clearMulti();
   else if (s.query !== '') s.setQuery('');
   else void hidePopup().catch((err) => console.warn('hide failed', err));
 }
@@ -261,6 +295,17 @@ export function handleKeyDown(e: KeyboardEvent) {
   // Editing the query ends "navigated since the last keystroke" (setQuery clears it too).
   if (inInput && s.navigated && editsQuery(e)) usePopupStore.setState({ navigated: false });
 
+  // Multi-select layers on top: Ctrl+Space picks, and with 2+ picked Enter / Ctrl+Enter paste them.
+  if (plainCtrl && e.key === ' ') {
+    e.preventDefault();
+    if (zone === 'list' && current && !e.repeat) s.toggleMulti(current.id);
+    return;
+  }
+  if (e.key === 'Enter' && !e.altKey && !e.shiftKey && !e.metaKey && zone !== 'boards' && s.multi.length >= 2) {
+    e.preventDefault();
+    if (!e.repeat) void (e.ctrlKey ? startQueueGuarded() : pasteAllGuarded());
+    return;
+  }
   if (plainCtrl && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
     const hint = Number(e.key);

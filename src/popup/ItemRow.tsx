@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { relativeTime } from '../lib/time';
 import type { ItemKind, ItemSummary } from '../types';
 import CodeCard from './cards/CodeCard';
+import { usePopupStore } from '../store';
 import { openMenu } from './menuActions';
 import { pasteGuarded } from './useKeyboard';
 import ColorCard from './cards/ColorCard';
@@ -28,12 +29,14 @@ export interface ItemRowProps {
   /** 1–9 for the first nine visible rows. */
   hint: number | null;
   selected: boolean;
+  /** 1-based position in the multi-selection, or null when not picked. */
+  order: number | null;
   /** Offset from the top of the list, px. */
   top: number;
   onSelect(index: number): void;
 }
 
-function ItemRow({ item, index, hint, selected, top, onSelect }: ItemRowProps) {
+function ItemRow({ item, index, hint, selected, order, top, onSelect }: ItemRowProps) {
   // A secret never reaches a card that reads item text.
   const Card = item.secret ? SecretCard : (CARDS[item.kind] ?? TextCard);
   return (
@@ -41,7 +44,7 @@ function ItemRow({ item, index, hint, selected, top, onSelect }: ItemRowProps) {
       id={`item-${item.id}`}
       role="option"
       aria-selected={selected}
-      className={`row kind-${item.kind}`}
+      className={`row kind-${item.kind}${order !== null ? ' picked' : ''}`}
       style={{ transform: `translateY(${top}px)` }}
       onContextMenu={(e) => {
         onSelect(index);
@@ -52,8 +55,14 @@ function ItemRow({ item, index, hint, selected, top, onSelect }: ItemRowProps) {
       onMouseDown={(e) => {
         e.preventDefault();
         onSelect(index);
+        if (e.ctrlKey || e.metaKey) usePopupStore.getState().toggleMulti(item.id);
       }}
     >
+      {order !== null && (
+        <span className="row-badge" aria-label={`Picked ${order}`}>
+          {order}
+        </span>
+      )}
       <span className="row-hint" aria-hidden="true">
         {hint ?? ''}
       </span>

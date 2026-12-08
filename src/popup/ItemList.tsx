@@ -1,5 +1,5 @@
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePopupStore } from '../store';
 import ItemRow from './ItemRow';
 
@@ -44,6 +44,7 @@ export function renderedIndexForHint(n: number): number | undefined {
 export default function ItemList() {
   const items = usePopupStore((s) => s.items);
   const selected = usePopupStore((s) => s.selected);
+  const multi = usePopupStore((s) => s.multi);
   const query = usePopupStore((s) => s.query);
   const pending = usePopupStore((s) => s.pending);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -79,6 +80,8 @@ export default function ItemList() {
   });
   useEffect(() => () => void (renderedHints = new Map()), []);
 
+  const orders = useMemo(() => new Map(multi.map((id, i) => [id, i + 1])), [multi]);
+
   const onSelect = useCallback((index: number) => usePopupStore.setState({ selected: index }), []);
 
   if (items.length === 0) {
@@ -110,6 +113,7 @@ export default function ItemList() {
             index={row.index}
             hint={hints.get(row.index) ?? null}
             selected={row.index === selected}
+            order={orders.get(items[row.index].id) ?? null}
             top={row.start}
             onSelect={onSelect}
           />

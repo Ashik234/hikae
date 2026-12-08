@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { collectStatus, onCollectChanged, onPopupShown } from '../api';
+import { collectStatus, onCollectChanged, onPopupShown, onQueueChanged, queueStatus } from '../api';
 import { usePopupStore } from '../store';
 import BoardPicker from './BoardPicker';
 import BoardsRow from './BoardsRow';
@@ -9,7 +9,9 @@ import FrequentShelf from './FrequentShelf';
 import ItemList from './ItemList';
 import PopupNote from './PopupNote';
 import Preview from './Preview';
+import QueueBanner from './QueueBanner';
 import SearchBar from './SearchBar';
+import SelectionBar from './SelectionBar';
 import { useMinuteClock } from './secret';
 import { useDragSave } from './useDragSave';
 import { useKeyboard } from './useKeyboard';
@@ -66,6 +68,10 @@ export default function Popup() {
       void collectStatus()
         .then((st) => !cancelled && st && usePopupStore.getState().setCollect(st))
         .catch(console.error);
+    const loadQueue = () =>
+      void queueStatus()
+        .then((st) => !cancelled && st && usePopupStore.getState().setQueue(st))
+        .catch(console.error);
     const unlisteners: Array<() => void> = [];
     const keep = (p: Promise<() => void>) => void p.then((un) => (cancelled ? un() : unlisteners.push(un)));
     keep(
@@ -73,10 +79,13 @@ export default function Popup() {
         playOpening(rootRef.current);
         inputRef.current?.focus();
         loadCollect();
+        loadQueue();
       }),
     );
     keep(onCollectChanged((st) => usePopupStore.getState().setCollect(st)));
+    keep(onQueueChanged((st) => usePopupStore.getState().setQueue(st)));
     loadCollect();
+    loadQueue();
     return () => {
       cancelled = true;
       unlisteners.forEach((un) => un());
@@ -95,6 +104,7 @@ export default function Popup() {
       ) : (
         <>
           <SearchBar inputRef={inputRef} />
+          <QueueBanner />
           <CollectBanner />
           {!searching && (
             <div className="strips">
@@ -103,6 +113,7 @@ export default function Popup() {
             </div>
           )}
           <ItemList />
+          <SelectionBar />
           <Footer searching={searching} />
           <Preview />
           <BoardPicker />
