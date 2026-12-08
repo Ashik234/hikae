@@ -156,7 +156,7 @@ enum SecretSource {
 
 /// Marks an existing item as a secret: sets `meta_json.secret`, refreshes `expires_at`
 /// unless the item is on a board (pinned or not; a board item never expires), and empties
-/// its search body. A capture-time mark drops an earlier upgrade-pass tag.
+/// its search body and page title. A capture-time mark drops an earlier upgrade-pass tag.
 fn mark_existing_secret(
     conn: &Connection,
     id: i64,
@@ -184,7 +184,7 @@ fn mark_existing_secret(
         };
     }
     conn.execute("UPDATE items SET meta_json = ?1 WHERE id = ?2", params![v.to_string(), id])?;
-    conn.execute("UPDATE items_fts SET body = '' WHERE rowid = ?1", [id])?;
+    conn.execute("UPDATE items_fts SET body = '', title = '' WHERE rowid = ?1", [id])?;
     Ok(())
 }
 

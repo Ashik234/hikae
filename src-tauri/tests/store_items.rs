@@ -504,3 +504,51 @@ fn secrets_upgrade_pass_marks_only_real_secrets() {
         assert_eq!(meta_of(&t, id)["secret_src"], "upgrade");
     }
 }
+
+// v0.1.5 Y5: a secret link must not stay findable by its page title.
+
+fn link(s: &str) -> NewItem {
+    NewItem { kind: ItemKind::Link, ..text(s) }
+}
+
+fn titled(title: &str) -> LinkMetaRow {
+    LinkMetaRow { title: Some(title.into()), favicon_png: None, status: "ok".into() }
+}
+
+fn link_url() -> String {
+    format!("https://example.com/?t={}", secret_text())
+}
+
+#[test]
+fn marking_secret_clears_fts_title() {
+    let t = temp_store();
+    let s = &t.store;
+    let url = link_url();
+    let id = s.insert_or_bump(link(&url), 1).unwrap().id;
+    s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
+    assert_eq!(fts_count(&t, "Quarterly"), 1);
+    // Copying it again, now detected as a secret, takes the dedupe path.
+    let out = s.insert_or_bump(NewItem { secret: Some((hikae_lib::model::SecretKind::ApiKey, None)), ..link(&url) }, 3).unwrap();
+    assert_eq!(out.id, id);
+    assert_eq!(fts_count(&t, "Quarterly"), 0);
+}
+
+#[test]
+fn upgrade_pass_clears_fts_title() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(link(&link_url()), 1).unwrap().id;
+    s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
+    assert_eq!(fts_count(&t, "Quarterly"), 1);
+    assert_eq!(s.mark_existing_secrets().unwrap(), 1);
+    assert_eq!(fts_count(&t, "Quarterly"), 0);
+}
+
+#[test]
+fn set_link_meta_skips_secret_items() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(NewItem { secret: Some((hikae_lib::model::SecretKind::ApiKey, None)), ..link(&link_url()) }, 1).unwrap().id;
+    s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
+    assert_eq!(fts_count(&t, "Quarterly"), 0);
+}

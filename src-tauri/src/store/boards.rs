@@ -139,7 +139,8 @@ impl Store {
             params![id, m.title, m.favicon_png, now_ms, m.status],
         )?;
         tx.execute(
-            "UPDATE items_fts SET title = ?1 WHERE rowid = ?2",
+            "UPDATE items_fts SET title = ?1 WHERE rowid = ?2
+               AND (SELECT json_extract(meta_json, '$.secret') FROM items WHERE id = ?2) IS NULL",
             params![m.title.as_deref().unwrap_or(""), id],
         )?;
         tx.commit()?;
