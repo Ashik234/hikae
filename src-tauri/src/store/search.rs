@@ -185,7 +185,7 @@ impl Store {
             let matching = format!(
                 "SELECT {COLS} FROM items i
                  LEFT JOIN link_meta lm ON lm.item_id = i.id LEFT JOIN ocr o ON o.item_id = i.id
-                 WHERE 1 = 1{conds}{scope}"
+                 WHERE 1 = 1{conds}{scope} AND json_extract(i.meta_json, '$.secret') IS NULL"
             );
             // Unboosted LIKE matches all score alike (no bm25, boost or frecency), so ranking
             // orders them by recency: the newest `limit` in scope are exactly the ones that can
@@ -234,7 +234,8 @@ impl Store {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT id, frecency, frecency_updated_at FROM items
-             WHERE use_count >= ?1 AND id NOT IN (SELECT item_id FROM board_items)",
+             WHERE use_count >= ?1 AND id NOT IN (SELECT item_id FROM board_items)
+               AND json_extract(meta_json, '$.secret') IS NULL",
         )?;
         let mut scored = stmt
             .query_map([SHELF_MIN_USES], |r| {

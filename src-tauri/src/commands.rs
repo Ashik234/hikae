@@ -657,6 +657,7 @@ mod tests {
                     payload: Payload::Image { png: png(), width: 4, height: 4 },
                     color: None,
                     source_app: None,
+                    secret: None,
                 },
                 1,
             )

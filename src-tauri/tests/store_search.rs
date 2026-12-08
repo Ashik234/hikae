@@ -7,7 +7,7 @@ use hikae_lib::store::*;
 const DAY: i64 = 24 * 3600 * 1000;
 
 fn item(kind: ItemKind, s: &str) -> NewItem {
-    NewItem { kind, payload: Payload::Text(s.into()), color: None, source_app: None }
+    NewItem { kind, payload: Payload::Text(s.into()), color: None, source_app: None, secret: None }
 }
 
 fn text(s: &str) -> NewItem {
@@ -40,7 +40,7 @@ fn search_finds_substring_in_text_title_and_ocr() {
     let a = s.insert_or_bump(text("learn about tauri apps"), 1).unwrap().id;
     let l = s.insert_or_bump(item(ItemKind::Link, "https://github.com/x/y"), 2).unwrap().id;
     let i = s
-        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: png(4, 4), color: None, source_app: None }, 3)
+        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: png(4, 4), color: None, source_app: None, secret: None }, 3)
         .unwrap()
         .id;
     s.set_link_meta(

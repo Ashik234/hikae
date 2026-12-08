@@ -5,7 +5,7 @@ use hikae_lib::model::{ItemKind, Payload};
 use hikae_lib::store::*;
 
 fn item(kind: ItemKind, s: &str) -> NewItem {
-    NewItem { kind, payload: Payload::Text(s.into()), color: None, source_app: None }
+    NewItem { kind, payload: Payload::Text(s.into()), color: None, source_app: None, secret: None }
 }
 
 fn pinned_id(s: &Store) -> i64 {
@@ -88,7 +88,7 @@ fn pending_queues_drain_after_set() {
         Payload::Image { png: out.into_inner(), width: 2, height: 2 }
     };
     let i = s
-        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: img, color: None, source_app: None }, 3)
+        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: img, color: None, source_app: None, secret: None }, 3)
         .unwrap()
         .id;
 

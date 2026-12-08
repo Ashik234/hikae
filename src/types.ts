@@ -2,6 +2,8 @@ export type ItemKind = 'text' | 'link' | 'color' | 'json' | 'code' | 'image';
 
 export type Filter = 'all' | 'links' | 'images' | 'code' | 'colors';
 
+export type SecretKind = 'apiKey' | 'token' | 'card' | 'privateKey';
+
 export interface ItemSummary {
   id: number;
   kind: ItemKind;
@@ -18,6 +20,14 @@ export interface ItemSummary {
   boardIds: number[];
   /** Stored size in bytes (PNG for images, UTF-8 for text). */
   byteSize: number;
+  /** Set when the text looks like a secret; the card shows a mask. */
+  secret: SecretKind | null;
+  /** Unix ms at which a secret is deleted; null = it stays. */
+  expiresAt: number | null;
+  /** The link as copied, before tracking was cleaned from it. */
+  original: string | null;
+  /** How many tracking parameters were removed from the link. */
+  cleaned: number | null;
 }
 
 /** One recognized word; coordinates are in original image pixels. */
@@ -73,6 +83,11 @@ export interface Settings {
   popupPlacement: PopupPlacement;
   popupPos: SavedPos | null;
   autoInstallUpdates: boolean;
+  hideSecrets: boolean;
+  /** Minutes until a secret is deleted; null = never. */
+  secretTtlMinutes: number | null;
+  cleanLinks: boolean;
+  cleanClipboardLinks: boolean;
 }
 
 export interface UiInfo {

@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::{Store, StoreError};
 use crate::frecency;
 use crate::imaging;
-use crate::model::{ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload};
+use crate::model::{ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, SecretKind};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
 pub const TRUNCATION_MARKER: &str = "\n… [truncated by Hikae]";
@@ -23,6 +23,9 @@ pub struct NewItem {
     pub payload: Payload,
     pub color: Option<String>,
     pub source_app: Option<String>,
+    /// A secret text: its kind and the unix-ms time it is deleted (`None` = never). A secret
+    /// gets an empty search body, so nothing of it is searchable.
+    pub secret: Option<(SecretKind, Option<i64>)>,
 }
 
 pub struct InsertOutcome {
@@ -63,6 +66,10 @@ pub struct PreparedItem {
 impl PreparedItem {
     pub fn kind(&self) -> ItemKind {
         self.item.kind
+    }
+
+    pub fn is_secret(&self) -> bool {
+        self.item.secret.is_some()
     }
 }
 
@@ -106,15 +113,56 @@ fn image_hash(rgba: &RgbaImage) -> [u8; 32] {
     sha256(&[b"i", &rgba.width().to_le_bytes(), &rgba.height().to_le_bytes(), rgba.as_raw()])
 }
 
-/// `meta_json` contract: always all four keys.
-fn meta_json(color: Option<&str>, size: Option<(u32, u32)>, truncated: bool) -> String {
-    serde_json::json!({
+/// `meta_json` contract: always the four keys `color`, `w`, `h` and `truncated`, plus
+/// `secret` (and `expires_at` unless it never expires) for a secret.
+fn meta_json(
+    color: Option<&str>,
+    size: Option<(u32, u32)>,
+    truncated: bool,
+    secret: Option<(SecretKind, Option<i64>)>,
+) -> String {
+    let mut v = serde_json::json!({
         "color": color,
         "w": size.map(|s| s.0),
         "h": size.map(|s| s.1),
         "truncated": truncated,
-    })
-    .to_string()
+    });
+    if let Some((kind, expires_at)) = secret {
+        v["secret"] = serde_json::json!(kind);
+        if let Some(ms) = expires_at {
+            v["expires_at"] = serde_json::json!(ms);
+        }
+    }
+    v.to_string()
+}
+
+/// Marks an existing item as a secret: sets `meta_json.secret`, refreshes `expires_at`
+/// unless the item is on a board (pinned or not; a board item never expires), and empties
+/// its search body.
+fn mark_existing_secret(
+    conn: &Connection,
+    id: i64,
+    kind: SecretKind,
+    expires_at: Option<i64>,
+) -> rusqlite::Result<()> {
+    let meta: Option<String> = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0))?;
+    let mut v = meta
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let on_board: bool =
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM board_items WHERE item_id = ?1)", [id], |r| r.get(0))?;
+    let obj = v.as_object_mut().expect("an object");
+    obj.insert("secret".into(), serde_json::json!(kind));
+    if !on_board {
+        match expires_at {
+            Some(ms) => obj.insert("expires_at".into(), serde_json::json!(ms)),
+            None => obj.remove("expires_at"),
+        };
+    }
+    conn.execute("UPDATE items SET meta_json = ?1 WHERE id = ?2", params![v.to_string(), id])?;
+    conn.execute("UPDATE items_fts SET body = '' WHERE rowid = ?1", [id])?;
+    Ok(())
 }
 
 fn truncate_text(t: &str) -> (String, bool) {
@@ -222,6 +270,9 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
             .as_ref()
             .and_then(|v| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)));
         let color = meta_value.as_ref().and_then(|v| v.get("color")?.as_str().map(str::to_string));
+        let secret =
+            meta_value.as_ref().and_then(|v| serde_json::from_value::<SecretKind>(v.get("secret")?.clone()).ok());
+        let expires_at = meta_value.as_ref().and_then(|v| v.get("expires_at")?.as_i64());
         let domain = if kind == ItemKind::Link {
             text.as_deref()
                 .and_then(|t| url::Url::parse(t.trim()).ok())
@@ -250,6 +301,10 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 use_count,
                 board_ids: boards.remove(&id).unwrap_or_default(),
                 byte_size,
+                secret,
+                expires_at,
+                original: None,
+                cleaned: None,
             },
         );
     }
@@ -279,6 +334,9 @@ impl Store {
             .optional()?;
         if let Some(id) = existing {
             tx.execute("UPDATE items SET last_copied_at = ?1 WHERE id = ?2", params![now_ms, id])?;
+            if let Some((kind, expires_at)) = item.secret {
+                mark_existing_secret(&tx, id, kind, expires_at)?;
+            }
             tx.commit()?;
             return Ok(InsertOutcome { id, is_new: false });
         }
@@ -286,12 +344,13 @@ impl Store {
         let (text, image, thumb, byte_size, meta, body) = match item.payload {
             Payload::Text(t) => {
                 let (stored, truncated) = truncate_text(&t);
-                let meta = meta_json(item.color.as_deref(), None, truncated);
+                let meta = meta_json(item.color.as_deref(), None, truncated, item.secret);
                 let size = stored.len() as i64;
-                (Some(stored.clone()), None, None, size, Some(meta), stored)
+                let body = if item.secret.is_some() { String::new() } else { stored.clone() };
+                (Some(stored), None, None, size, Some(meta), body)
             }
             Payload::Image { png, width, height } => {
-                let meta = meta_json(item.color.as_deref(), Some((width, height)), false);
+                let meta = meta_json(item.color.as_deref(), Some((width, height)), false, None);
                 let size = png.len() as i64;
                 (None, Some(png), thumb, size, Some(meta), String::new())
             }

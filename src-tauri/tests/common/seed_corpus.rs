@@ -79,6 +79,7 @@ pub fn seed_items(store: &Store, count: usize, start_ms: i64) -> Vec<i64> {
                 payload: Payload::Image { png, width, height },
                 color: None,
                 source_app: Some("SnippingTool.exe".into()),
+                secret: None,
             };
             let id = store.insert_or_bump(item, at).expect("insert image").id;
             let ocr = OcrRow { text: format!("Invoice #{i} total {} {}", word(i), word(i + 2)), lang: "en-US".into(), status: "ok".into(), words: None };
@@ -92,6 +93,7 @@ pub fn seed_items(store: &Store, count: usize, start_ms: i64) -> Vec<i64> {
                 payload: Payload::Text(text),
                 color: detected.color,
                 source_app: Some(["chrome.exe", "Code.exe", "notepad.exe"][i % 3].into()),
+                secret: None,
             };
             let id = store.insert_or_bump(item, at).expect("insert text").id;
             if detected.kind == ItemKind::Link {

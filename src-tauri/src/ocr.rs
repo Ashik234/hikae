@@ -347,6 +347,7 @@ mod tests {
             payload: Payload::Image { png, width: 4, height: 3 },
             color: None,
             source_app: None,
+            secret: None,
         };
         s.insert_or_bump(item, at).unwrap().id
     }

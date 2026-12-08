@@ -12,6 +12,7 @@ fn text(s: &str) -> NewItem {
         payload: Payload::Text(s.into()),
         color: None,
         source_app: Some("notepad.exe".into()),
+        secret: None,
     }
 }
 
@@ -85,6 +86,7 @@ fn image_prepared_from_pixels_dedups_with_png_payload() {
         payload: Payload::Image { png, width: 600, height: 300 },
         color: None,
         source_app: None,
+        secret: None,
     };
     let from_pixels = s.insert_prepared(item(png(600, 300)).prepare_with_rgba(&rgba), 1).unwrap();
     assert!(from_pixels.is_new);
@@ -146,6 +148,7 @@ fn summary_exposes_byte_size() {
         payload: Payload::Image { png: bytes, width: 40, height: 20 },
         color: None,
         source_app: None,
+        secret: None,
     };
     let img = s.insert_or_bump(item, 1).unwrap().id;
     let txt = s.insert_or_bump(text("hello"), 2).unwrap().id;
@@ -162,6 +165,7 @@ fn image_gets_thumbnail() {
         payload: Payload::Image { png: png(1000, 500), width: 1000, height: 500 },
         color: None,
         source_app: None,
+        secret: None,
     };
     let id = s.insert_or_bump(item, 1).unwrap().id;
     let thumb = s.thumb_png(id).unwrap().unwrap();
@@ -190,6 +194,7 @@ fn color_item_keeps_color_from_meta() {
         payload: Payload::Text("rgb(59, 130, 246)".into()),
         color: Some("#3b82f6".into()),
         source_app: None,
+        secret: None,
     };
     let id = s.insert_or_bump(item, 1).unwrap().id;
     let d = s.item_detail(id).unwrap().unwrap();
@@ -294,6 +299,7 @@ fn image_at(s: &Store, w: u32, at: i64) -> i64 {
         payload: Payload::Image { png: png(w, 3), width: w, height: 3 },
         color: None,
         source_app: None,
+        secret: None,
     };
     s.insert_or_bump(item, at).unwrap().id
 }

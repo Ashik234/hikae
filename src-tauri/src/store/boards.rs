@@ -150,6 +150,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT id, COALESCE(text, '') FROM items
              WHERE kind = 'link' AND id NOT IN (SELECT item_id FROM link_meta)
+               AND json_extract(meta_json, '$.secret') IS NULL
              ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -164,6 +165,7 @@ impl Store {
         let mut stmt = conn.prepare(
             "SELECT i.id, COALESCE(i.text, '') FROM items i JOIN link_meta lm ON lm.item_id = i.id
              WHERE i.kind = 'link' AND lm.status = 'failed' AND lm.fetched_at < ?1
+               AND json_extract(i.meta_json, '$.secret') IS NULL
              ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![before_ms, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;

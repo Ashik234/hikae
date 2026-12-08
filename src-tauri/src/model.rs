@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What sort of secret the detector thinks a text is. Drives the list label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SecretKind {
     ApiKey,
@@ -54,6 +54,14 @@ pub struct ItemSummary {
     pub board_ids: Vec<i64>,
     /// Stored size: PNG bytes for images, UTF-8 bytes for text.
     pub byte_size: i64,
+    /// Set when the text looks like a secret; the list shows a mask instead of the text.
+    pub secret: Option<SecretKind>,
+    /// Unix ms at which a secret is deleted; `None` = it stays.
+    pub expires_at: Option<i64>,
+    /// The link as copied, before tracking was cleaned from it.
+    pub original: Option<String>,
+    /// How many tracking parameters were removed from the link.
+    pub cleaned: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +127,10 @@ mod tests {
             use_count: 0,
             board_ids: vec![],
             byte_size: 0,
+            secret: None,
+            expires_at: None,
+            original: None,
+            cleaned: None,
         };
         let d = ItemDetail {
             summary,

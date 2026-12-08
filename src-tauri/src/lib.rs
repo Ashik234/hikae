@@ -98,13 +98,13 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
                 }
             };
             match ingest(&store, clip, &snapshot, paused, now) {
-                Ok(IngestOutcome::Stored { id, is_new, kind }) => {
+                Ok(IngestOutcome::Stored { id, is_new, kind, secret }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
                     if is_new {
                         let workers = app.state::<Workers>();
                         let _ = match kind {
                             ItemKind::Image => workers.ocr_tx.send(id),
-                            ItemKind::Link => workers.link_tx.send(id),
+                            _ if ingest::should_fetch_meta(kind, secret) => workers.link_tx.send(id),
                             _ => Ok(()),
                         };
                         inserted += 1;

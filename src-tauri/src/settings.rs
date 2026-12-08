@@ -62,6 +62,14 @@ pub struct Settings {
     /// Shortcut that grabs text from the screen. Empty = off.
     #[serde(default = "default_grab_hotkey")]
     pub grab_hotkey: String,
+    /// Mark likely secrets when copied: hidden in the list, kept out of search, deleted later.
+    pub hide_secrets: bool,
+    /// Minutes until a secret is deleted. `None` = never.
+    pub secret_ttl_minutes: Option<u32>,
+    /// Strip tracking parameters from links.
+    pub clean_links: bool,
+    /// Also rewrite a copied link on the clipboard right away.
+    pub clean_clipboard_links: bool,
 }
 
 fn default_grab_hotkey() -> String {
@@ -88,6 +96,10 @@ impl Default for Settings {
             popup_pos: None,
             auto_install_updates: true,
             grab_hotkey: default_grab_hotkey(),
+            hide_secrets: true,
+            secret_ttl_minutes: Some(10),
+            clean_links: true,
+            clean_clipboard_links: false,
         }
     }
 }
@@ -310,6 +322,18 @@ mod tests {
         assert!(Settings::default().auto_install_updates);
         let off: Settings = serde_json::from_str(r#"{"autoInstallUpdates":false}"#).unwrap();
         assert!(!off.auto_install_updates);
+    }
+
+    #[test]
+    fn settings_load_secret_and_link_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V"}"#).unwrap();
+        assert!(s.hide_secrets);
+        assert_eq!(s.secret_ttl_minutes, Some(10));
+        assert!(s.clean_links);
+        assert!(!s.clean_clipboard_links);
+        assert_eq!(s, Settings { hotkey: "Alt+V".into(), ..Settings::default() });
+        let never: Settings = serde_json::from_str(r#"{"secretTtlMinutes":null}"#).unwrap();
+        assert_eq!(never.secret_ttl_minutes, None);
     }
 
     #[test]

@@ -145,7 +145,7 @@ mod tests {
     use crate::store::NewItem;
 
     fn link(s: &Store, url: &str, at: i64) -> i64 {
-        let item = NewItem { kind: ItemKind::Link, payload: Payload::Text(url.into()), color: None, source_app: None };
+        let item = NewItem { kind: ItemKind::Link, payload: Payload::Text(url.into()), color: None, source_app: None, secret: None };
         s.insert_or_bump(item, at).unwrap().id
     }
 

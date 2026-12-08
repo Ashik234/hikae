@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 
 use crate::clipboard::{ClipHeader, RawClip};
-use crate::detect::detect_text;
+use crate::detect::{detect_secret, detect_text};
 use crate::imaging;
-use crate::model::{ItemKind, Payload};
+use crate::model::{ItemKind, Payload, SecretKind};
 use crate::privacy::{Decision, SkipReason, decide};
 use crate::settings::Settings;
 use crate::store::{NewItem, PreparedItem, Store, StoreError};
@@ -42,7 +42,8 @@ const IMAGE_EXTS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"]
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IngestOutcome {
-    Stored { id: i64, is_new: bool, kind: ItemKind },
+    /// `secret`: the item is marked as a secret (never sent to the link-title fetcher).
+    Stored { id: i64, is_new: bool, kind: ItemKind, secret: bool },
     Skipped(SkipReason),
     /// Empty or oversized.
     Ignored,
@@ -99,6 +100,16 @@ pub struct Workers {
     pub link_tx: Sender<i64>,
 }
 
+/// Whether a stored item's link title and icon are fetched: links only, never a secret.
+pub fn should_fetch_meta(kind: ItemKind, secret: bool) -> bool {
+    kind == ItemKind::Link && !secret
+}
+
+/// When a secret captured at `now_ms` is deleted; `None` = never.
+pub fn secret_expires_at(now_ms: i64, ttl_minutes: Option<u32>) -> Option<i64> {
+    ttl_minutes.map(|m| now_ms.saturating_add(i64::from(m) * 60_000))
+}
+
 fn looks_like_image_file(text: &str) -> bool {
     let t = text.trim();
     if t.is_empty() || t.chars().any(char::is_whitespace) {
@@ -153,7 +164,7 @@ fn image_item(img: &image::RgbaImage, source_app: Option<String>, max_png: usize
     if png.len() > max_png {
         return None;
     }
-    let item = NewItem { kind: ItemKind::Image, payload: Payload::Image { png, width, height }, color: None, source_app };
+    let item = NewItem { kind: ItemKind::Image, payload: Payload::Image { png, width, height }, color: None, source_app, secret: None };
     Some(item.prepare_with_rgba(img))
 }
 
@@ -192,13 +203,19 @@ fn ingest_capped(
         None if text_ok => {
             let text = clip.text.expect("checked above");
             let d = detect_text(&text);
-            NewItem { kind: d.kind, payload: Payload::Text(text), color: d.color, source_app }.prepare()
+            let secret = if settings.hide_secrets {
+                detect_secret(&text).map(|k: SecretKind| (k, secret_expires_at(now_ms, settings.secret_ttl_minutes)))
+            } else {
+                None
+            };
+            NewItem { kind: d.kind, payload: Payload::Text(text), color: d.color, source_app, secret }.prepare()
         }
         None => return Ok(IngestOutcome::Ignored),
     };
     let kind = prepared.kind();
+    let secret = prepared.is_secret();
     let out = store.insert_prepared(prepared, now_ms)?;
-    Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind })
+    Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind, secret })
 }
 
 #[cfg(test)]
@@ -380,6 +397,164 @@ mod tests {
         c.image = Some(noise(64, 64));
         let out = ingest_capped(&s, c, &Settings::default(), false, 10, 8 * 1024).unwrap();
         assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }), "{out:?}");
+    }
+
+    /// Built at runtime so no realistic token literal sits in the source.
+    fn fake_token() -> String {
+        format!("ghp_{}", "aB3".repeat(12))
+    }
+
+    fn summary_of(s: &Store, id: i64) -> crate::model::ItemSummary {
+        s.item_detail(id).unwrap().unwrap().summary
+    }
+
+    fn stored_id(out: IngestOutcome) -> i64 {
+        let IngestOutcome::Stored { id, .. } = out else { panic!("{out:?}") };
+        id
+    }
+
+    fn with_ttl(ttl: Option<u32>) -> Settings {
+        Settings { secret_ttl_minutes: ttl, ..Settings::default() }
+    }
+
+    #[test]
+    fn secret_expires_at_adds_the_ttl() {
+        assert_eq!(secret_expires_at(1000, Some(10)), Some(601_000));
+        assert_eq!(secret_expires_at(1000, None), None);
+    }
+
+    #[test]
+    fn capture_marks_secret_with_expiry() {
+        let (_d, s) = store();
+        let now = 5_000;
+        let out = ingest(&s, text_clip(&fake_token()), &Settings::default(), false, now).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { secret: true, .. }), "{out:?}");
+        let sum = summary_of(&s, stored_id(out));
+        assert_eq!(sum.secret, Some(SecretKind::ApiKey));
+        assert_eq!(sum.expires_at, Some(now + 600_000));
+        assert_eq!((sum.original, sum.cleaned), (None, None));
+    }
+
+    #[test]
+    fn never_ttl_marks_secret_without_expiry() {
+        let (_d, s) = store();
+        let id = stored_id(ingest(&s, text_clip(&fake_token()), &with_ttl(None), false, 5_000).unwrap());
+        let sum = summary_of(&s, id);
+        assert_eq!(sum.secret, Some(SecretKind::ApiKey));
+        assert_eq!(sum.expires_at, None);
+    }
+
+    #[test]
+    fn capture_does_not_mark_when_setting_off() {
+        let (_d, s) = store();
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let out = ingest(&s, text_clip(&fake_token()), &off, false, 5_000).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { secret: false, .. }), "{out:?}");
+        let sum = summary_of(&s, stored_id(out));
+        assert_eq!((sum.secret, sum.expires_at), (None, None));
+    }
+
+    #[test]
+    fn ordinary_text_and_images_are_not_marked() {
+        let (_d, s) = store();
+        let id = stored_id(ingest(&s, text_clip("hello world"), &Settings::default(), false, 1).unwrap());
+        assert_eq!(summary_of(&s, id).secret, None);
+        let mut c = text_clip("");
+        c.text = None;
+        c.image = Some(img(4, 4));
+        let id = stored_id(ingest(&s, c, &Settings::default(), false, 2).unwrap());
+        assert_eq!(summary_of(&s, id).secret, None);
+    }
+
+    #[test]
+    fn secret_is_not_searchable() {
+        use crate::model::Filter;
+        use crate::store::SearchQuery;
+        let (_d, s) = store();
+        let token = fake_token();
+        stored_id(ingest(&s, text_clip(&token), &Settings::default(), false, 10).unwrap());
+        let chars: Vec<char> = token.chars().collect();
+        for len in [1, 2, 3, 4, 8, 20, chars.len()] {
+            for start in 0..=(chars.len() - len) {
+                let term: String = chars[start..start + len].iter().collect();
+                let q = SearchQuery { text: term.clone(), filter: Filter::All, board_id: None, limit: 10 };
+                assert!(s.search(&q, 20).unwrap().is_empty(), "found by {term:?}");
+            }
+        }
+        // The same text with the setting off stays searchable.
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let plain = format!("note {}", token);
+        stored_id(ingest(&s, text_clip(&plain), &off, false, 11).unwrap());
+        let q = SearchQuery { text: "ghp_aB3aB3".into(), filter: Filter::All, board_id: None, limit: 10 };
+        assert_eq!(s.search(&q, 20).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn secret_link_is_not_fetched() {
+        assert!(should_fetch_meta(ItemKind::Link, false));
+        assert!(!should_fetch_meta(ItemKind::Link, true));
+        assert!(!should_fetch_meta(ItemKind::Text, false));
+        assert!(!should_fetch_meta(ItemKind::Image, false));
+
+        // A link carrying a token is a secret link, and the backlog never offers it either.
+        let (_d, s) = store();
+        let url = format!("https://example.com/cb?key={}", fake_token());
+        let out = ingest(&s, text_clip(&url), &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Link, secret: true, .. }), "{out:?}");
+        assert!(s.pending_links(10).unwrap().is_empty());
+        ingest(&s, text_clip("https://example.com/plain"), &Settings::default(), false, 11).unwrap();
+        assert_eq!(s.pending_links(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn frequent_excludes_secrets() {
+        let (_d, s) = store();
+        let secret = stored_id(ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 10).unwrap());
+        let plain = stored_id(ingest(&s, text_clip("plain words"), &Settings::default(), false, 11).unwrap());
+        for t in 0..3 {
+            s.record_paste(secret, 20 + t).unwrap();
+            s.record_paste(plain, 20 + t).unwrap();
+        }
+        let ids: Vec<i64> = s.frequent(10, 30).unwrap().iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec![plain]);
+    }
+
+    #[test]
+    fn repeated_secret_bumps_and_refreshes_expiry() {
+        let (_d, s) = store();
+        let a = stored_id(ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 1_000).unwrap());
+        let out = ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 90_000).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { is_new: false, secret: true, .. }), "{out:?}");
+        assert_eq!(stored_id(out), a);
+        let sum = summary_of(&s, a);
+        assert_eq!(sum.last_copied_at, 90_000);
+        assert_eq!(sum.expires_at, Some(90_000 + 600_000));
+    }
+
+    #[test]
+    fn repeated_secret_on_a_board_keeps_its_expiry_untouched() {
+        let (_d, s) = store();
+        let a = stored_id(ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 1_000).unwrap());
+        let board = s.create_board("keep").unwrap();
+        s.add_to_board(a, board.id).unwrap();
+        ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 90_000).unwrap();
+        let sum = summary_of(&s, a);
+        assert_eq!(sum.secret, Some(SecretKind::ApiKey));
+        assert_eq!(sum.expires_at, Some(1_000 + 600_000), "not refreshed while on a board");
+    }
+
+    #[test]
+    fn copying_an_old_item_as_a_secret_marks_it_and_clears_its_search_text() {
+        use crate::model::Filter;
+        use crate::store::SearchQuery;
+        let (_d, s) = store();
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let a = stored_id(ingest(&s, text_clip(&fake_token()), &off, false, 1_000).unwrap());
+        assert_eq!(summary_of(&s, a).secret, None);
+        ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 2_000).unwrap();
+        assert_eq!(summary_of(&s, a).secret, Some(SecretKind::ApiKey));
+        let q = SearchQuery { text: "ghp_aB3aB3".into(), filter: Filter::All, board_id: None, limit: 10 };
+        assert!(s.search(&q, 20).unwrap().is_empty());
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

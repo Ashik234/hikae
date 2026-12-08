@@ -31,7 +31,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::BOOL;
 
 use crate::ingest::{self, IngestOutcome, PauseState, Workers};
-use crate::model::ItemKind;
 use crate::ocr::{self, OcrOutcome};
 use crate::settings::SettingsState;
 use crate::store::Store;
@@ -314,9 +313,9 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64), inner
         let store = app.state::<Arc<Store>>();
         let snapshot = app.state::<SettingsState>().settings.read().unwrap().clone();
         match ingest::ingest_text(&store, &text, "Hikae", &snapshot, paused, now) {
-            Ok(IngestOutcome::Stored { id, is_new, kind }) => {
+            Ok(IngestOutcome::Stored { id, is_new, kind, secret }) => {
                 log::info!("grab stored id={id} new={is_new}");
-                if is_new && kind == ItemKind::Link {
+                if is_new && ingest::should_fetch_meta(kind, secret) {
                     let _ = app.state::<Workers>().link_tx.send(id);
                 }
                 if is_new && let Err(e) = store.prune(snapshot.max_items, snapshot.max_age_days, now) {
