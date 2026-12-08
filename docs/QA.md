@@ -512,6 +512,9 @@ desktop. Check it by hand in more than one app.
       is disabled and its tooltip says "Paste all works with text only".
 - [ ] **Delete a picked item**: deleting a picked item drops it from the selection. If pasting
       the picks fails, the note says "Couldn’t paste the picked items".
+- [ ] **Missing item skipped**: start a one-by-one paste of 3 items, then delete item 2 in the
+      popup before pasting it (or let a picked secret expire). The next Ctrl+V pastes item 3,
+      and the tooltip reads "3 of 3".
 - [ ] **Limit**: the 51st pick is ignored.
 - [ ] **Dev check (optional)**: on an idle PC, run
       `cargo test --test clipboard_win -- --ignored --test-threads=1 paste_queue` from
@@ -522,6 +525,12 @@ desktop. Check it by hand in more than one app.
 - [ ] **On and banner**: tray "Collect copies" on, copy 3 bits of text. They become one item
       with 3 lines, and the popup banner counts the pieces.
 - [ ] **Token not appended**: a copied secret token is not appended to the collect item.
+- [ ] **Split key masked**: with collect on, copy a long private key (over 100 lines, for
+      example a PGP private key block) in two pieces: the first from a line of text above the
+      BEGIN line to the middle of the key, the second from there to the END line. The collect
+      item that ends up holding the whole key is masked and not found by search, and the next
+      copy starts a new collect item. (A shorter piece holding the BEGIN line is already a
+      secret alone and is never appended.)
 - [ ] **First copy matches a board item**: if the first copy of a session equals an item already
       on a board, that board item is left untouched. The next copy creates a new combined item.
 - [ ] **Absorbed duplicate**: when a copy is an exact duplicate of an existing item, that item's

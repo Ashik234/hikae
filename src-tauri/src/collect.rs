@@ -76,6 +76,11 @@ impl CollectState {
         self.pieces = pieces;
         self.owned = owned;
     }
+
+    /// Stops collecting into the current item (still on): the next piece starts a new one.
+    pub fn forget(&mut self) {
+        *self = CollectState { on: self.on, ..CollectState::default() };
+    }
 }
 
 /// Managed state; off at startup.
@@ -110,7 +115,7 @@ impl Collect {
         if let Some(id) = g.item_id
             && !store.item_exists(id).unwrap_or(true)
         {
-            *g = CollectState { on: g.on, ..CollectState::default() };
+            g.forget();
             reset = true;
         }
         (g.status(), reset)

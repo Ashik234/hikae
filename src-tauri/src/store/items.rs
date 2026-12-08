@@ -196,6 +196,44 @@ fn mark_existing_secret(
     Ok(())
 }
 
+/// An item's secret mark, read from its `meta_json`: kind, `expires_at` and who marked it.
+fn secret_of(meta: Option<&str>) -> Option<(SecretKind, Option<i64>, SecretSource)> {
+    let v: serde_json::Value = serde_json::from_str(meta?).ok()?;
+    let kind = serde_json::from_value::<SecretKind>(v.get("secret")?.clone()).ok()?;
+    let source = if v.get("secret_src").and_then(serde_json::Value::as_str) == Some("upgrade") {
+        SecretSource::Upgrade
+    } else {
+        SecretSource::Capture
+    };
+    Some((kind, v.get("expires_at").and_then(serde_json::Value::as_i64), source))
+}
+
+/// How text that did not come in as one copy (collect mode) is checked for secrets: the
+/// same rule as a capture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecretRule {
+    /// The "hide secrets" setting.
+    pub hide: bool,
+    /// When a secret captured now is deleted; `None` = never.
+    pub expires_at: Option<i64>,
+}
+
+impl SecretRule {
+    /// The secret in `text` and its expiry, as a capture marks it; `None` when hiding is off.
+    pub fn detect(&self, text: &str) -> Option<(SecretKind, Option<i64>)> {
+        if self.hide { crate::detect::detect_secret(text).map(|k| (k, self.expires_at)) } else { None }
+    }
+}
+
+/// What [`Store::append_text`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Appended {
+    /// Appended: the text's new length in bytes, and whether the item is now a secret.
+    Done { len: usize, secret: bool },
+    /// Nothing changed: the item is gone, holds no text, or is a secret.
+    Refused,
+}
+
 /// Sets `original` and `cleaned` on an existing item's meta (the latest dirty copy wins).
 fn set_existing_origin(conn: &Connection, id: i64, original: &str, cleaned: u32) -> rusqlite::Result<()> {
     let meta: Option<String> = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0))?;
@@ -435,23 +473,36 @@ impl Store {
     }
 
     /// Collect mode: appends `"\r\n" + piece` to the text item `id` in one transaction
-    /// (text, size, hash, search body, `last_copied_at`) and returns the new length in bytes,
-    /// or `None` when the item no longer exists or holds no text. Another item with the new
-    /// hash is deleted first: the collected item absorbs the duplicate. A link, colour or JSON
-    /// item becomes plain text, as it is no longer one line of that kind.
-    pub fn append_text(&self, id: i64, piece: &str, now_ms: i64) -> Result<Option<usize>, StoreError> {
+    /// (text, size, hash, search body, `last_copied_at`). Refused, with nothing changed, when
+    /// the item no longer exists, holds no text or is a secret. Another item with the new hash
+    /// is deleted first: the collected item absorbs the duplicate. A link, colour or JSON item
+    /// becomes plain text, as it is no longer one line of that kind.
+    ///
+    /// The combined text is checked with `rule` like a fresh capture; if it is a secret, or an
+    /// absorbed duplicate was one, the item is marked as a secret (empty search body and title).
+    pub fn append_text(&self, id: i64, piece: &str, now_ms: i64, rule: SecretRule) -> Result<Appended, StoreError> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let old: Option<(Option<String>, String)> = tx
-            .query_row("SELECT text, kind FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        type Row = (Option<String>, String, Option<String>);
+        let old: Option<Row> = tx
+            .query_row("SELECT text, kind, meta_json FROM items WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .optional()?;
-        let Some((Some(old), old_kind)) = old else {
-            return Ok(None);
+        let Some((Some(old), old_kind, meta)) = old else {
+            return Ok(Appended::Refused);
         };
+        if secret_of(meta.as_deref()).is_some() {
+            return Ok(Appended::Refused);
+        }
         let text = format!("{old}\r\n{piece}");
         let hash = text_hash(&text);
         let dups = ids_of(&tx, "SELECT id FROM items WHERE hash = ?1 AND id != ?2", params![&hash[..], id])?;
+        let mut absorbed_secret = None;
         for dup in &dups {
+            let meta: Option<String> =
+                tx.query_row("SELECT meta_json FROM items WHERE id = ?1", [dup], |r| r.get(0))?;
+            absorbed_secret = absorbed_secret.or(secret_of(meta.as_deref()));
             // The absorbed item's boards (Pinned included) now hold the collected item.
             tx.execute(
                 "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
@@ -471,9 +522,19 @@ impl Store {
              WHERE id = ?5",
             params![text, text.len() as i64, &hash[..], now_ms, id],
         )?;
-        tx.execute("UPDATE items_fts SET body = ?1 WHERE rowid = ?2", params![text, id])?;
+        // Detected now: marked like a fresh capture. Else an absorbed secret keeps its mark.
+        let secret = rule
+            .detect(&text)
+            .map(|(kind, expires_at)| (kind, expires_at, SecretSource::Capture))
+            .or(absorbed_secret);
+        match secret {
+            Some((kind, expires_at, source)) => mark_existing_secret(&tx, id, kind, expires_at, source)?,
+            None => {
+                tx.execute("UPDATE items_fts SET body = ?1 WHERE rowid = ?2", params![text, id])?;
+            }
+        }
         tx.commit()?;
-        Ok(Some(text.len()))
+        Ok(Appended::Done { len: text.len(), secret: secret.is_some() })
     }
 
     /// Whether item `id` still exists.

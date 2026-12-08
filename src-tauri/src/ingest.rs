@@ -7,13 +7,13 @@ use std::sync::mpsc::Sender;
 
 use crate::clipboard::{ClipHeader, RawClip};
 use crate::collect::{self, Collect, CollectAction, CollectState};
-use crate::detect::{detect_secret, detect_text};
+use crate::detect::detect_text;
 use crate::imaging;
 use crate::linkclean::clean_url;
-use crate::model::{ItemKind, Payload, SecretKind};
+use crate::model::{ItemKind, Payload};
 use crate::privacy::{Decision, SkipReason, decide};
 use crate::settings::Settings;
-use crate::store::{NewItem, PreparedItem, Store, StoreError};
+use crate::store::{Appended, NewItem, PreparedItem, SecretRule, Store, StoreError};
 
 /// Largest image stored, measured as the encoded PNG (spec 6.1). Decoding is separately
 /// capped at [`imaging::MAX_DECODED_RGBA_BYTES`] of RGBA.
@@ -215,6 +215,8 @@ fn ingest_capped(
     } else {
         None
     };
+    // How a copy, and a collected item's combined text, is checked for secrets.
+    let rule = SecretRule { hide: settings.hide_secrets, expires_at: secret_expires_at(now_ms, settings.secret_ttl_minutes) };
     // An image that is too large falls back to the text, if there is any.
     let mut rewrite = None;
     let combined_source = source_app.clone();
@@ -228,13 +230,7 @@ fn ingest_capped(
             // A link is stored without its tracking parameters, unless it turns out to be a
             // secret: that is stored exactly as copied, so the dirty URL never sits in meta.
             let cleaned = if settings.clean_links && d.kind == ItemKind::Link { clean_url(&text) } else { None };
-            let detect = |t: &str| {
-                if settings.hide_secrets {
-                    detect_secret(t).map(|k: SecretKind| (k, secret_expires_at(now_ms, settings.secret_ttl_minutes)))
-                } else {
-                    None
-                }
-            };
+            let detect = |t: &str| rule.detect(t);
             // A secret in the copied text (even inside a removed parameter) or in the clean
             // text means the link is stored as copied, never with an `original`.
             let cleaned = cleaned.filter(|c| detect(&text).is_none() && detect(&c.url).is_none());
@@ -271,13 +267,23 @@ fn ingest_capped(
         match collect::decide(true, kind, secret, state.item_id, state.len, piece_len) {
             CollectAction::Append(id) if state.owned => {
                 let piece = prepared.text().expect("a text kind has text");
-                if let Some(len) = store.append_text(id, piece, now_ms)? {
-                    state.track(id, len, state.pieces + 1, true);
-                    log::info!("collect: appended to id={id} pieces={}", state.pieces);
-                    return Ok(IngestOutcome::Stored { id, is_new: false, kind, secret, rewrite });
+                match store.append_text(id, piece, now_ms, rule)? {
+                    Appended::Done { len, secret: false } => {
+                        state.track(id, len, state.pieces + 1, true);
+                        log::info!("collect: appended to id={id} pieces={}", state.pieces);
+                        return Ok(IngestOutcome::Stored { id, is_new: false, kind, secret, rewrite });
+                    }
+                    Appended::Done { secret: true, .. } => {
+                        // The pieces together are a secret, now masked like a captured one.
+                        // Nothing more is added to it: the next piece starts a new item.
+                        state.forget();
+                        log::info!("collect: appended to id={id}, now a secret; next piece starts a new item");
+                        return Ok(IngestOutcome::Stored { id, is_new: false, kind, secret: true, rewrite });
+                    }
+                    // The collected item was deleted meanwhile, or is a secret: this copy
+                    // starts a new one.
+                    Appended::Refused => starting = true,
                 }
-                // The collected item was deleted meanwhile: this copy starts a new one.
-                starting = true;
             }
             CollectAction::Append(id) => {
                 // The session started from an existing board item, which is never changed: a
@@ -285,15 +291,22 @@ fn ingest_capped(
                 if let Some((seed, _)) = store.text_and_board_flag(id)? {
                     let piece = prepared.text().expect("a text kind has text");
                     let combined = format!("{seed}\r\n{piece}");
+                    let combined_secret = rule.detect(&combined);
                     let item = NewItem {
                         kind: ItemKind::Text,
                         payload: Payload::Text(combined),
                         color: None,
                         source_app: combined_source,
-                        secret: None,
+                        secret: combined_secret,
                     };
                     let pieces = state.pieces + 1;
                     let out = store.insert_prepared(item.prepare(), now_ms)?;
+                    if combined_secret.is_some() {
+                        // As when appending: masked, and the next piece starts a new item.
+                        state.forget();
+                        log::info!("collect: combined into id={}, a secret; next piece starts a new item", out.id);
+                        return Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind: ItemKind::Text, secret: true, rewrite });
+                    }
                     adopt(store, state, out.id, out.is_new, pieces)?;
                     log::info!("collect: combined into id={} pieces={pieces}", out.id);
                     return Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind: ItemKind::Text, secret: false, rewrite });
@@ -327,6 +340,8 @@ fn adopt(store: &Store, state: &mut CollectState, id: i64, is_new: bool, pieces:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detect::detect_secret;
+    use crate::model::SecretKind;
     use crate::privacy::PrivacyFlags;
 
     fn store() -> (tempfile::TempDir, Store) {
@@ -906,6 +921,142 @@ mod tests {
         // The next copy starts a fresh item.
         let b = stored_id(collecting(&s, text_clip("c"), &collect, 3));
         assert_eq!(collect.status().item_id, Some(b));
+    }
+
+    /// A private key copied in two halves, neither a secret alone: the first holds the BEGIN
+    /// line (not at the start, in over 50 lines), the second the END line (no header). Built
+    /// at runtime so no key-like literal sits in the source.
+    fn split_key() -> (String, String) {
+        let label = concat!("RSA PRIVATE ", "KEY");
+        let body = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n".repeat(60);
+        let first = format!("server key:\n-----BEGIN {label}-----\n{body}");
+        let second = format!("{body}-----END {label}-----");
+        (first, second)
+    }
+
+    fn found(s: &Store, text: &str) -> usize {
+        let q = crate::store::SearchQuery { text: text.into(), filter: crate::model::Filter::All, board_id: None, limit: 10 };
+        s.search(&q, 20).unwrap().len()
+    }
+
+    #[test]
+    fn split_key_halves_are_not_secrets_alone() {
+        let (first, second) = split_key();
+        assert_eq!(detect_secret(&first), None);
+        assert_eq!(detect_secret(&second), None);
+        assert_eq!(detect_secret(&format!("{first}\r\n{second}")), Some(SecretKind::PrivateKey));
+    }
+
+    #[test]
+    fn collect_masks_a_key_copied_in_two_halves_then_starts_a_new_item() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let (first, second) = split_key();
+        let a = stored_id(collecting(&s, text_clip(&first), &collect, 1_000));
+        assert_eq!(summary_of(&s, a).secret, None);
+        let out = collecting(&s, text_clip(&second), &collect, 2_000);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: false, secret: true, .. }), "{out:?}");
+        assert_eq!(stored_id(out), a);
+        assert_eq!(text_of(&s, a), format!("{first}\r\n{second}"));
+        let sum = summary_of(&s, a);
+        assert_eq!(sum.secret, Some(SecretKind::PrivateKey));
+        assert_eq!(sum.expires_at, Some(2_000 + 600_000), "the expiry of a fresh capture");
+        assert_eq!(found(&s, "server"), 0);
+        assert_eq!(found(&s, "MIIEowIBAAKCAQEA"), 0);
+        // Nothing more is added to it: the next piece starts a new collect item.
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: None, pieces: 0 });
+        let b = stored_id(collecting(&s, text_clip("after"), &collect, 3_000));
+        assert_ne!(b, a);
+        assert_eq!(text_of(&s, b), "after");
+        assert_eq!(text_of(&s, a), format!("{first}\r\n{second}"));
+        assert_eq!(collect.status().item_id, Some(b));
+    }
+
+    #[test]
+    fn collect_with_hiding_off_appends_a_split_key_unmasked() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let (first, second) = split_key();
+        let a = stored_id(ingest_collecting(&s, text_clip(&first), &off, false, 1, &collect).unwrap());
+        ingest_collecting(&s, text_clip(&second), &off, false, 2, &collect).unwrap();
+        assert_eq!(summary_of(&s, a).secret, None);
+        assert_eq!(found(&s, "server"), 1);
+        assert_eq!(collect.status().pieces, 2);
+    }
+
+    #[test]
+    fn collect_never_appends_to_an_item_marked_secret() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        // Copied with hiding off, the token starts the collect item unmarked...
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let a = stored_id(ingest_collecting(&s, text_clip(&fake_token()), &off, false, 1, &collect).unwrap());
+        assert_eq!(collect.status().item_id, Some(a));
+        // ...then a copy with hiding on marks it.
+        collecting(&s, text_clip(&fake_token()), &collect, 2);
+        assert_eq!(summary_of(&s, a).secret, Some(SecretKind::ApiKey));
+        let b = stored_id(collecting(&s, text_clip("more"), &collect, 3));
+        assert_ne!(b, a);
+        assert_eq!(text_of(&s, a), fake_token());
+        assert_eq!(text_of(&s, b), "more");
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: Some(b), pieces: 1 });
+    }
+
+    #[test]
+    fn collect_keeps_an_absorbed_secret_masked() {
+        let (_d, s) = store();
+        // An item already marked secret holds what the collect item is about to become.
+        let marked = NewItem {
+            kind: ItemKind::Text,
+            payload: Payload::Text("alpha\r\nbeta".into()),
+            color: None,
+            source_app: None,
+            secret: Some((SecretKind::Token, Some(900_000))),
+        };
+        let dup = s.insert_or_bump(marked, 1).unwrap().id;
+        // Even with hiding off, the result stays masked.
+        let off = Settings { hide_secrets: false, ..Settings::default() };
+        let collect = Collect::default();
+        collect.set(true);
+        let a = stored_id(ingest_collecting(&s, text_clip("alpha"), &off, false, 2, &collect).unwrap());
+        assert_ne!(a, dup);
+        let out = ingest_collecting(&s, text_clip("beta"), &off, false, 3, &collect).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { secret: true, .. }), "{out:?}");
+        assert_eq!(stored_id(out), a);
+        assert!(s.item_detail(dup).unwrap().is_none(), "the duplicate is absorbed");
+        let sum = summary_of(&s, a);
+        assert_eq!((sum.secret, sum.expires_at), (Some(SecretKind::Token), Some(900_000)));
+        assert_eq!(found(&s, "alpha"), 0);
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: None, pieces: 0 });
+    }
+
+    #[test]
+    fn collect_masks_a_combined_seed_that_makes_a_key() {
+        let (_d, s) = store();
+        let (first, second) = split_key();
+        let seed = stored_id(ingest(&s, text_clip(&first), &Settings::default(), false, 1).unwrap());
+        s.add_to_board(seed, s.create_board("keep").unwrap().id).unwrap();
+        let collect = Collect::default();
+        collect.set(true);
+        assert_eq!(stored_id(collecting(&s, text_clip(&first), &collect, 2)), seed);
+        let out = collecting(&s, text_clip(&second), &collect, 3_000);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, secret: true, .. }), "{out:?}");
+        let combined = stored_id(out);
+        assert_ne!(combined, seed);
+        assert_eq!(text_of(&s, combined), format!("{first}\r\n{second}"));
+        let sum = summary_of(&s, combined);
+        assert_eq!((sum.secret, sum.expires_at), (Some(SecretKind::PrivateKey), Some(3_000 + 600_000)));
+        assert_eq!(text_of(&s, seed), first, "the board item is never changed");
+        // Only the unmasked board seed is still found.
+        assert_eq!(found(&s, "server"), 1);
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: None, pieces: 0 });
+        let next = stored_id(collecting(&s, text_clip("after"), &collect, 4_000));
+        assert_ne!(next, combined);
+        assert_eq!(text_of(&s, next), "after");
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

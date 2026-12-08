@@ -70,6 +70,8 @@ pub enum QueueEvent {
     Stop,
     /// Arming the current item found the clipboard held open by another app.
     ArmBusy,
+    /// The current item is gone (deleted, or an expired secret) before its turn.
+    ItemMissing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,14 +120,10 @@ pub fn step(state: &mut QueueState, ev: QueueEvent) -> QueueAction {
         QueueEvent::SettleElapsed if !state.settling => QueueAction::None,
         QueueEvent::SettleElapsed => {
             state.settling = false;
-            if state.current + 1 < state.total {
-                state.current += 1;
-                state.retries = 0;
-                QueueAction::ArmNext(state.current)
-            } else {
-                QueueAction::Finish
-            }
+            advance(state)
         }
+        // Skipped: the next item is armed, still counted against the original picks.
+        QueueEvent::ItemMissing => advance(state),
         QueueEvent::ClipboardLost if state.arming => QueueAction::None,
         QueueEvent::ClipboardLost | QueueEvent::IdleTimeout | QueueEvent::Stop => QueueAction::Cancel,
         // Still arming while it waits: a render then is for the outgoing item.
@@ -135,6 +133,17 @@ pub fn step(state: &mut QueueState, ev: QueueEvent) -> QueueAction {
             QueueAction::RetryArm(state.current)
         }
         QueueEvent::ArmBusy => QueueAction::Cancel,
+    }
+}
+
+/// Moves on to the next item, or finishes after the last.
+fn advance(state: &mut QueueState) -> QueueAction {
+    if state.current + 1 < state.total {
+        state.current += 1;
+        state.retries = 0;
+        QueueAction::ArmNext(state.current)
+    } else {
+        QueueAction::Finish
     }
 }
 
@@ -152,8 +161,9 @@ pub fn check_size(n: usize) -> Result<(), String> {
 /// store and is followed by the PNG decode and DIB build for an image, so it can take a
 /// while; it runs only while arming, outside any render, when the cost is a later arm.
 pub struct QueueHooks {
-    /// The item's content; `None` if it is gone.
-    pub load: Box<dyn Fn(i64) -> Option<Payload> + Send>,
+    /// The item's content; `Ok(None)` if it is gone (skipped), `Err` if the store failed
+    /// (ends the queue).
+    pub load: Box<dyn Fn(i64) -> Result<Option<Payload>, String> + Send>,
     /// Every status change, the end (inactive) included.
     pub on_status: Box<dyn Fn(QueueStatus) + Send>,
     /// An item was pasted (an app asked for its first format).
@@ -168,7 +178,7 @@ impl QueueHooks {
         let load_store = store.clone();
         let status_app = app.clone();
         QueueHooks {
-            load: Box::new(move |id| load_store.payload(id).ok().flatten()),
+            load: Box::new(move |id| load_store.payload(id).map_err(|e| e.to_string())),
             on_status: Box::new(move |status| {
                 let app = status_app.clone();
                 // Posted, never waited on: the tray is updated on the main thread.
@@ -330,10 +340,11 @@ fn run(run_id: u64, ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize
         formats: RefCell::new(Vec::new()),
         rendered: RefCell::new(Vec::new()),
         ended: Cell::new(false),
+        armed: Cell::new(false),
     });
     CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
     current().claim(run_id, key);
-    let started = ctx.arm(0);
+    let started = ctx.arm_first();
     match &started {
         Ok(()) => {
             let _ = ready.send(Ok(key));
@@ -385,6 +396,8 @@ fn current_ctx() -> Option<Rc<Ctx>> {
 enum ArmError {
     /// The clipboard is held open by another app (it may still be reading): retried.
     Busy,
+    /// The item is gone (deleted, or an expired secret): skipped.
+    Missing,
     /// Ends the queue for this reason.
     Failed(&'static str),
 }
@@ -393,6 +406,7 @@ impl ArmError {
     fn reason(&self) -> &'static str {
         match self {
             ArmError::Busy => "clipboard busy",
+            ArmError::Missing => "items missing",
             ArmError::Failed(why) => why,
         }
     }
@@ -412,6 +426,9 @@ struct Ctx {
     /// Which of them have been handed to the clipboard.
     rendered: RefCell<Vec<u32>>,
     ended: Cell<bool>,
+    /// An item has been armed: from then on the queue owns the clipboard, and a re-arm goes
+    /// ahead only while it still does (the first armed item may not be item 1, if it was gone).
+    armed: Cell<bool>,
 }
 
 impl Ctx {
@@ -440,12 +457,35 @@ impl Ctx {
     }
 
     /// Re-arms item `i`: a busy clipboard (an app still reading it) is retried through
-    /// [`QueueEvent::ArmBusy`]; anything else ends the queue.
+    /// [`QueueEvent::ArmBusy`], a missing item is skipped through [`QueueEvent::ItemMissing`]
+    /// (the next one is armed, or the queue finishes); anything else ends the queue.
     fn try_arm(&self, i: usize) {
         match self.arm(i) {
             Ok(()) => {}
             Err(ArmError::Busy) => self.handle(QueueEvent::ArmBusy, "clipboard busy"),
+            Err(ArmError::Missing) => {
+                log::info!("queue: item {} of {} is gone, skipped", i + 1, self.ids.len());
+                self.handle(QueueEvent::ItemMissing, "");
+            }
             Err(ArmError::Failed(why)) => self.end(Some(why)),
+        }
+    }
+
+    /// Arms the first item that still exists, from item 1, before the queue reports ready.
+    /// Fails if none is left, or as arming fails.
+    fn arm_first(&self) -> Result<(), ArmError> {
+        let mut i = 0;
+        loop {
+            match self.arm(i) {
+                Err(ArmError::Missing) => {
+                    log::info!("queue: item {} of {} is gone, skipped", i + 1, self.ids.len());
+                    match self.update(|s| step(s, QueueEvent::ItemMissing)) {
+                        QueueAction::ArmNext(next) => i = next,
+                        _ => return Err(ArmError::Missing),
+                    }
+                }
+                other => return other,
+            }
         }
     }
 
@@ -460,17 +500,24 @@ impl Ctx {
     /// markers). A re-arm goes ahead only while the queue still owns the clipboard. On
     /// `Busy` the state stays `arming` (the outgoing item is still on the clipboard).
     fn arm(&self, i: usize) -> Result<(), ArmError> {
-        let payload = (self.hooks.load)(self.ids[i]).ok_or(ArmError::Failed("item missing"))?;
+        let payload = match (self.hooks.load)(self.ids[i]) {
+            Ok(Some(payload)) => payload,
+            Ok(None) => return Err(ArmError::Missing),
+            Err(e) => {
+                log::warn!("queue: reading item {} failed: {e}", i + 1);
+                return Err(ArmError::Failed("store error"));
+            }
+        };
         let formats = clipboard::payload_formats(&payload).map_err(|_| ArmError::Failed("item unreadable"))?;
         let fmts: Vec<u32> = formats.iter().map(|(f, _)| *f).collect();
         let mut prepared = Some(formats);
         self.update(|s| s.arming = true);
-        let written = clipboard::write_delayed(self.hwnd, &fmts, i > 0, || {
+        let written = clipboard::write_delayed(self.hwnd, &fmts, self.armed.get(), || {
             *self.formats.borrow_mut() = prepared.take().unwrap_or_default();
             self.rendered.borrow_mut().clear();
         });
         match written {
-            Ok(Some(_)) => {}
+            Ok(Some(_)) => self.armed.set(true),
             Ok(None) => return Err(ArmError::Failed(LOST)),
             Err(clipboard::ClipError::Busy) => {
                 log::info!("queue: clipboard busy arming item {}", i + 1);
@@ -699,6 +746,32 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_item_is_skipped_and_the_count_keeps_the_original_picks() {
+        use QueueAction as A;
+        use QueueEvent as E;
+
+        // Item 2 of 4 was deleted (or its secret expired) before its turn: item 3 is armed.
+        let mut s = state(4, 0);
+        step(&mut s, E::Rendered);
+        assert_eq!(step(&mut s, E::SettleElapsed), A::ArmNext(1));
+        assert_eq!(step(&mut s, E::ItemMissing), A::ArmNext(2));
+        assert_eq!(s.status(), QueueStatus { active: true, next: 3, total: 4 });
+        // Several in a row are skipped one after another.
+        assert_eq!(step(&mut s, E::ItemMissing), A::ArmNext(3));
+        // The last one missing: the queue ends normally.
+        assert_eq!(step(&mut s, E::ItemMissing), A::Finish);
+
+        // A skip starts the next item with a fresh busy allowance.
+        let mut s = QueueState { retries: 2, arming: true, ..state(3, 1) };
+        assert_eq!(step(&mut s, E::ItemMissing), A::ArmNext(2));
+        assert_eq!(s.retries, 0);
+
+        // The first item missing at the start: the second is armed instead.
+        let mut s = state(2, 0);
+        assert_eq!(step(&mut s, E::ItemMissing), A::ArmNext(1));
+    }
+
+    #[test]
     fn status_is_one_based_and_camel_case() {
         assert_eq!(state(5, 1).status(), QueueStatus { active: true, next: 2, total: 5 });
         let v = serde_json::to_value(QueueStatus { active: true, next: 2, total: 5 }).unwrap();
@@ -726,7 +799,7 @@ mod tests {
     }
 
     fn silent_hooks() -> QueueHooks {
-        QueueHooks { load: Box::new(|_| None), on_status: Box::new(|_| {}), on_pasted: Box::new(|_| {}) }
+        QueueHooks { load: Box::new(|_| Ok(None)), on_status: Box::new(|_| {}), on_pasted: Box::new(|_| {}) }
     }
 
     /// Rejected before anything touches the clipboard.

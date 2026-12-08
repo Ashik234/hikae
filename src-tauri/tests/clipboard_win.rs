@@ -295,7 +295,7 @@ fn paste_queue_serves_items_in_order() {
     let pasted = Arc::new(Mutex::new(Vec::new()));
     let seen = pasted.clone();
     let hooks = QueueHooks {
-        load: Box::new(move |id| texts.get(id as usize).map(|t| Payload::Text(t.to_string()))),
+        load: Box::new(move |id| Ok(texts.get(id as usize).map(|t| Payload::Text(t.to_string())))),
         on_status: Box::new(|_| {}),
         on_pasted: Box::new(move |id| seen.lock().unwrap().push(id)),
     };
@@ -318,4 +318,30 @@ fn paste_queue_serves_items_in_order() {
     assert!(!queue::owns_clipboard());
     assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("queue item two"));
     assert_eq!(*pasted.lock().unwrap(), [0, 1]);
+}
+
+/// Paste queue: an item gone before its turn (deleted, or an expired secret) is skipped,
+/// and "N of M" still counts the original picks.
+#[test]
+#[ignore]
+fn paste_queue_skips_a_missing_item() {
+    use hikae_lib::queue::{self, QueueHooks};
+
+    let texts = ["queue item one", "queue item two"];
+    let hooks = QueueHooks {
+        // Id 9 is gone.
+        load: Box::new(move |id| Ok(texts.get(id as usize).map(|t| Payload::Text(t.to_string())))),
+        on_status: Box::new(|_| {}),
+        on_pasted: Box::new(|_| {}),
+    };
+    let status = queue::start(vec![0, 9, 1], hooks).unwrap();
+    assert_eq!((status.active, status.next, status.total), (true, 1, 3));
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("queue item one"));
+
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!((queue::status().next, queue::status().total), (3, 3), "item 2 skipped");
+    assert_eq!(read_clipboard().unwrap().text.as_deref(), Some("queue item two"));
+
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!queue::status().active, "finished after the last item");
 }

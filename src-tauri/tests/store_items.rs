@@ -565,13 +565,21 @@ fn row_count(t: &common::TempStore) -> i64 {
     conn.query_row("SELECT count(*) FROM items", [], |r| r.get(0)).unwrap()
 }
 
+/// The capture defaults: hide secrets, delete them at 600_000.
+const HIDE: SecretRule = SecretRule { hide: true, expires_at: Some(600_000) };
+
+/// A fake token, built at runtime so no realistic literal sits in the source.
+fn fake_token() -> String {
+    format!("ghp_{}", "aB3".repeat(12))
+}
+
 #[test]
 fn append_text_updates_text_hash_and_search() {
     let t = temp_store();
     let s = &t.store;
     let id = s.insert_or_bump(text("a"), 1).unwrap().id;
-    assert_eq!(s.append_text(id, "b", 5).unwrap(), Some(4));
-    assert_eq!(s.append_text(id, "cheese", 9).unwrap(), Some(12));
+    assert_eq!(s.append_text(id, "b", 5, HIDE).unwrap(), Appended::Done { len: 4, secret: false });
+    assert_eq!(s.append_text(id, "cheese", 9, HIDE).unwrap(), Appended::Done { len: 12, secret: false });
     let detail = s.item_detail(id).unwrap().unwrap();
     assert_eq!(detail.text.as_deref(), Some("a\r\nb\r\ncheese"));
     assert_eq!(detail.summary.last_copied_at, 9);
@@ -580,9 +588,9 @@ fn append_text_updates_text_hash_and_search() {
 }
 
 #[test]
-fn append_text_missing_item_returns_none() {
+fn append_text_missing_item_is_refused() {
     let t = temp_store();
-    assert_eq!(t.store.append_text(999, "x", 1).unwrap(), None);
+    assert_eq!(t.store.append_text(999, "x", 1, HIDE).unwrap(), Appended::Refused);
 }
 
 #[test]
@@ -594,7 +602,7 @@ fn append_text_moves_the_duplicates_boards_to_the_collected_item() {
     let board = s.create_board("keep").unwrap().id;
     s.add_to_board(dup, board).unwrap();
     s.add_to_board(dup, pinned_id(s)).unwrap();
-    s.append_text(id, "b", 3).unwrap();
+    s.append_text(id, "b", 3, HIDE).unwrap();
     assert!(s.item_detail(dup).unwrap().is_none());
     assert_eq!(s.board_item_ids(board).unwrap(), vec![id]);
     assert_eq!(s.board_item_ids(pinned_id(s)).unwrap(), vec![id]);
@@ -607,7 +615,7 @@ fn appending_to_a_link_makes_it_text_without_a_title() {
     let id = s.insert_or_bump(link("https://example.com/zebrapath"), 1).unwrap().id;
     s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
     assert_eq!(fts_count(&t, "Quarterly"), 1);
-    s.append_text(id, "more", 3).unwrap();
+    s.append_text(id, "more", 3, HIDE).unwrap();
     assert_eq!(fts_count(&t, "Quarterly"), 0);
     assert!(s.favicon_png(id).unwrap().is_none());
     // A late title fetch for it no longer reaches the search index.
@@ -636,8 +644,43 @@ fn append_text_absorbs_duplicate() {
     let s = &t.store;
     let dup = s.insert_or_bump(text("a\r\nb"), 1).unwrap().id;
     let id = s.insert_or_bump(text("a"), 2).unwrap().id;
-    assert_eq!(s.append_text(id, "b", 3).unwrap(), Some(4));
+    assert_eq!(s.append_text(id, "b", 3, HIDE).unwrap(), Appended::Done { len: 4, secret: false });
     assert_eq!(row_count(&t), 1);
     assert!(s.item_detail(dup).unwrap().is_none());
     assert!(s.item_detail(id).unwrap().is_some());
+}
+
+#[test]
+fn append_text_marks_a_combined_secret_and_clears_its_search_text() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(link("https://example.com/zebrapath"), 1).unwrap().id;
+    s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
+    let token = fake_token();
+    // The combined text holds a token: masked like a fresh capture.
+    assert_eq!(s.append_text(id, &token, 4, HIDE).unwrap(), Appended::Done {
+        len: format!("https://example.com/zebrapath\r\n{token}").len(),
+        secret: true,
+    });
+    let sum = s.item_detail(id).unwrap().unwrap().summary;
+    assert_eq!(sum.secret, Some(hikae_lib::model::SecretKind::ApiKey));
+    assert_eq!(sum.expires_at, Some(600_000));
+    assert_eq!(fts_count(&t, "zebrapath"), 0);
+    assert_eq!(fts_count(&t, "Quarterly"), 0);
+    // A secret is never appended to.
+    assert_eq!(s.append_text(id, "more", 5, HIDE).unwrap(), Appended::Refused);
+    assert!(!s.item_detail(id).unwrap().unwrap().text.unwrap().ends_with("more"));
+}
+
+#[test]
+fn append_text_with_hiding_off_keeps_the_text_searchable() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("intro words"), 1).unwrap().id;
+    let off = SecretRule { hide: false, expires_at: None };
+    assert_eq!(s.append_text(id, &fake_token(), 2, off).unwrap(), Appended::Done {
+        len: "intro words\r\n".len() + fake_token().len(),
+        secret: false,
+    });
+    assert_eq!(fts_count(&t, "intro"), 1);
 }

@@ -52,6 +52,13 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 
 - [x] Y1 trailing-newline link dedupe, Y2 stray `&` after cleaning, Y3 PGP private key detection, Y4 viewer text panel by keyboard, Y5 secret links findable by page title: all fixed in v0.1.5.
 
+## From the v0.1.5 final review (fixed in v0.1.5)
+
+- [x] Collect: pieces that together make a secret (a private key copied in two halves) are now masked like a captured secret, and the next piece starts a new collect item; a secret item is never appended to; an absorbed secret duplicate keeps its mark; the combined-seed item is checked the same way.
+- [x] `collect_status` and `set_collect` run off the UI thread.
+- [x] Queue: an item deleted (or an expired secret) before its turn is skipped, and "N of M" still counts the original picks.
+- [x] Collect UI: the singular-piece test now waits for the mount-time status.
+
 ## Deferred from v0.1.5
 
 - [ ] FTS MATCH search path has no explicit secret filter (harmless today: every secret's FTS columns are empty).
@@ -61,12 +68,9 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
   - an adopted item added to a board mid-session keeps being appended to;
   - a copied board position may tie;
   - a combined seed item keeps no link or colour metadata.
-- [ ] Collect UI:
-  - no collect indicator inside the image viewer;
-  - the singular-piece test lacks an await.
+- [ ] Collect UI: no collect indicator inside the image viewer.
 - [ ] Queue:
   - a second Ctrl+V during a re-arm can repeat an item;
-  - an item deleted mid-queue ends the queue;
   - a busy clipboard on the very first arm fails the start;
   - no test for the `start_paste_queue` failure note.
 - [ ] Multi-select: Ctrl+Space is swallowed in every zone; no `file` kind exists for the Paste all check.

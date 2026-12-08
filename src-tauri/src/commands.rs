@@ -458,13 +458,15 @@ pub fn pause_status(app: AppHandle) -> PauseInfo {
 }
 
 /// Turns Collect mode on or off (the next copy starts a new collected item); also updates the
-/// tray and emits `collect-changed`.
-#[tauri::command]
+/// tray and emits `collect-changed`. Off the main thread: it waits on the Collect lock, which
+/// the capture path holds across store writes.
+#[tauri::command(async)]
 pub fn set_collect(app: AppHandle, on: bool) -> CollectStatus {
     collect::set_and_notify(&app, on)
 }
 
-#[tauri::command]
+/// Off the main thread: it reads the store (does the collected item still exist?).
+#[tauri::command(async)]
 pub fn collect_status(
     app: AppHandle,
     collect: State<'_, collect::Collect>,
@@ -900,5 +902,17 @@ mod tests {
         assert!(!settings_effects(&never, &old).clear_expiries, "Never -> 10 min");
         assert!(!settings_effects(&off, &old).clear_expiries, "turning it back on");
         assert!(!settings_effects(&never, &never).clear_expiries);
+    }
+
+    /// A sync command runs on the main (UI) thread. These wait on the Collect lock, which the
+    /// capture path holds across store writes, or read the store: they must be async.
+    #[test]
+    fn collect_commands_run_off_the_main_thread() {
+        let src = include_str!("commands.rs");
+        for name in ["set_collect", "collect_status"] {
+            let at = src.find(&format!("pub fn {name}(")).unwrap_or_else(|| panic!("{name} not found"));
+            let attr = src[..at].trim_end().lines().last().unwrap_or_default();
+            assert_eq!(attr, "#[tauri::command(async)]", "{name}");
+        }
     }
 }

@@ -76,9 +76,12 @@ test('banner_shows_pieces', async () => {
   await vi.waitFor(() => expect(screen.queryByText(/Collecting/)).not.toBeInTheDocument());
 });
 
-test('one piece is singular', () => {
+test('one piece is singular', async () => {
   render(<Popup />);
+  await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
+  await act(async () => {}); // let the initial status land before overriding it
   act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 1 }));
+  await act(async () => {}); // nothing late overwrites it
   expect(screen.getByText('Collecting · 1 piece')).toBeInTheDocument();
 });
 
