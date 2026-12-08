@@ -200,13 +200,14 @@ pub fn after_check(auto: bool, manual: bool, found: bool) -> AfterCheck {
 }
 
 /// Busy while any Hikae window (popup, Settings, Welcome) is visible: a relaunch would drop
-/// what the user is doing there.
+/// what the user is doing there. [`app_busy`] also counts a running paste queue.
 pub fn is_busy(window_visible: impl IntoIterator<Item = bool>) -> bool {
     window_visible.into_iter().any(|v| v)
 }
 
 fn app_busy(app: &AppHandle) -> bool {
-    is_busy(app.webview_windows().values().map(|w| w.is_visible().unwrap_or(false)))
+    crate::queue::status().active
+        || is_busy(app.webview_windows().values().map(|w| w.is_visible().unwrap_or(false)))
 }
 
 /// True when never checked, the last check was at least 6 hours ago, or its stamp lies in
@@ -292,10 +293,21 @@ async fn check_inner(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
         log::warn!("update check skipped: no signing public key configured");
         return Err(NOT_CONFIGURED.to_string());
     }
-    let updater = app.updater().map_err(|e| {
-        log::warn!("updater unavailable: {e}");
-        NOT_CONFIGURED.to_string()
-    })?;
+    let handle = app.clone();
+    let updater = app
+        .updater_builder()
+        // On Windows the install starts the installer and calls `std::process::exit`
+        // itself, so `RunEvent::Exit` never fires: a running paste queue renders its armed
+        // item here instead. Replaces the plugin's own hook, so it runs that cleanup too.
+        .on_before_exit(move || {
+            crate::queue::end_for_quit();
+            handle.cleanup_before_exit();
+        })
+        .build()
+        .map_err(|e| {
+            log::warn!("updater unavailable: {e}");
+            NOT_CONFIGURED.to_string()
+        })?;
     let result = updater.check().await.map_err(|e| {
         log::warn!("update check failed: {e}");
         "Couldn't check for updates. Try again later.".to_string()

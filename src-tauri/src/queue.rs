@@ -8,7 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,8 +37,12 @@ pub const MAX_ITEMS: usize = 50;
 const SETTLE_MS: u32 = 300;
 /// The queue stops after this long without a paste.
 const IDLE_STOP_MS: u32 = 10 * 60 * 1000;
+/// How often a re-arm that found the clipboard busy (an app still reading it) is retried,
+/// one settle window apart, before the queue ends.
+const MAX_ARM_RETRIES: u8 = 3;
 const SETTLE_TIMER: usize = 1;
 const IDLE_TIMER: usize = 2;
+const RETRY_TIMER: usize = 3;
 /// Posted to the queue window to stop it; wParam 1 = Hikae is quitting.
 const WM_QUEUE_STOP: u32 = WM_APP + 1;
 /// How long quitting, or starting a new queue, waits for a running one to end.
@@ -64,6 +68,8 @@ pub enum QueueEvent {
     ClipboardLost,
     IdleTimeout,
     Stop,
+    /// Arming the current item found the clipboard held open by another app.
+    ArmBusy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +78,8 @@ pub enum QueueAction {
     StartSettle,
     /// Arm the item at this 0-based index.
     ArmNext(usize),
+    /// Try arming this item again after a settle window.
+    RetryArm(usize),
     Finish,
     Cancel,
 }
@@ -86,6 +94,8 @@ pub struct QueueState {
     /// Set by the window thread while it re-arms: its own `EmptyClipboard` sends
     /// WM_DESTROYCLIPBOARD, and a render then is for the outgoing item.
     pub arming: bool,
+    /// Busy retries used for the current item.
+    pub retries: u8,
 }
 
 impl QueueState {
@@ -110,6 +120,7 @@ pub fn step(state: &mut QueueState, ev: QueueEvent) -> QueueAction {
             state.settling = false;
             if state.current + 1 < state.total {
                 state.current += 1;
+                state.retries = 0;
                 QueueAction::ArmNext(state.current)
             } else {
                 QueueAction::Finish
@@ -117,6 +128,13 @@ pub fn step(state: &mut QueueState, ev: QueueEvent) -> QueueAction {
         }
         QueueEvent::ClipboardLost if state.arming => QueueAction::None,
         QueueEvent::ClipboardLost | QueueEvent::IdleTimeout | QueueEvent::Stop => QueueAction::Cancel,
+        // Still arming while it waits: a render then is for the outgoing item.
+        QueueEvent::ArmBusy if state.retries < MAX_ARM_RETRIES => {
+            state.retries += 1;
+            state.arming = true;
+            QueueAction::RetryArm(state.current)
+        }
+        QueueEvent::ArmBusy => QueueAction::Cancel,
     }
 }
 
@@ -129,7 +147,10 @@ pub fn check_size(n: usize) -> Result<(), String> {
     }
 }
 
-/// What the queue thread calls out to. Called on the queue thread: none may block.
+/// What the queue thread calls out to, on the queue thread. `on_status` and `on_pasted`
+/// must return quickly (they run while an app may be waiting on a render). `load` reads the
+/// store and is followed by the PNG decode and DIB build for an image, so it can take a
+/// while; it runs only while arming, outside any render, when the cost is a later arm.
 pub struct QueueHooks {
     /// The item's content; `None` if it is gone.
     pub load: Box<dyn Fn(i64) -> Option<Payload> + Send>,
@@ -171,28 +192,68 @@ impl QueueHooks {
     }
 }
 
-/// The queue window while one runs, else 0.
-static OWNER: AtomicIsize = AtomicIsize::new(0);
-static STATUS: Mutex<QueueStatus> = Mutex::new(QueueStatus { active: false, next: 0, total: 0 });
+static CURRENT: Mutex<Current> = Mutex::new(Current::IDLE);
+/// Numbers the queue runs, from 1.
+static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 struct Running {
+    run: u64,
     hwnd: isize,
     /// Receives once the queue thread has ended.
     done: mpsc::Receiver<()>,
 }
 
-pub fn status() -> QueueStatus {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner())
+/// Which run is the queue now, its window and status. A run that ended late (its stop
+/// timed out while a new queue started) must not clear a newer run's entry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Current {
+    run: u64,
+    /// The queue window, or 0 once the run has ended.
+    owner: isize,
+    status: QueueStatus,
 }
 
-fn set_status(status: QueueStatus) {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = status;
+impl Current {
+    const IDLE: Current = Current { run: 0, owner: 0, status: QueueStatus { active: false, next: 0, total: 0 } };
+
+    /// Run `run`, with window `owner`, is the queue from now on.
+    fn claim(&mut self, run: u64, owner: isize) {
+        *self = Current { run, owner, status: QueueStatus::default() };
+    }
+
+    /// Records `status` if `run` is still the queue.
+    fn set_status(&mut self, run: u64, status: QueueStatus) -> bool {
+        let current = self.run == run && self.owner != 0;
+        if current {
+            self.status = status;
+        }
+        current
+    }
+
+    /// Ends `run`: false, and nothing changes, if a newer run has taken over.
+    fn release(&mut self, run: u64) -> bool {
+        let current = self.run == run && self.owner != 0;
+        if current {
+            self.owner = 0;
+            self.status = QueueStatus::default();
+        }
+        current
+    }
+}
+
+
+fn current() -> std::sync::MutexGuard<'static, Current> {
+    CURRENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn status() -> QueueStatus {
+    current().status
 }
 
 /// True while the queue window owns the clipboard: the watcher ignores those changes.
 pub fn owns_clipboard() -> bool {
-    let owner = OWNER.load(Ordering::SeqCst);
+    let owner = current().owner;
     // SAFETY: plain Win32 query.
     owner != 0 && unsafe { GetClipboardOwner() }.is_ok_and(|h| h.0 as isize == owner)
 }
@@ -237,18 +298,19 @@ pub fn start(ids: Vec<i64>, hooks: QueueHooks) -> Result<QueueStatus, String> {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     let (ready_tx, ready_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();
+    let run_id = NEXT_RUN.fetch_add(1, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("paste-queue".into())
-        .spawn(move || run(ids, hooks, ready_tx, done_tx))
+        .spawn(move || run(run_id, ids, hooks, ready_tx, done_tx))
         .map_err(|e| format!("starting the paste queue failed: {e}"))?;
     let hwnd = ready_rx.recv().map_err(|_| "the paste queue could not start".to_string())??;
-    *running = Some(Running { hwnd, done: done_rx });
+    *running = Some(Running { run: run_id, hwnd, done: done_rx });
     Ok(status())
 }
 
 /// The queue thread: creates the owner window, arms the first item, runs the message loop
 /// until the queue ends, then tears everything down.
-fn run(ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, done: Sender<()>) {
+fn run(run_id: u64, ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, done: Sender<()>) {
     let hwnd = match create_owner_window() {
         Ok(h) => h,
         Err(e) => {
@@ -260,6 +322,7 @@ fn run(ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, d
     let key = hwnd.0 as isize;
     let total = ids.len();
     let ctx = Rc::new(Ctx {
+        run: run_id,
         hwnd,
         ids,
         hooks,
@@ -269,9 +332,9 @@ fn run(ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, d
         ended: Cell::new(false),
     });
     CTX.with(|c| *c.borrow_mut() = Some(ctx.clone()));
-    OWNER.store(key, Ordering::SeqCst);
+    current().claim(run_id, key);
     let started = ctx.arm(0);
-    match started {
+    match &started {
         Ok(()) => {
             let _ = ready.send(Ok(key));
             // SAFETY: standard message loop on the thread that owns `hwnd`.
@@ -282,7 +345,8 @@ fn run(ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, d
                 }
             }
         }
-        Err(why) => {
+        Err(e) => {
+            let why = e.reason();
             log::warn!("queue: cancelled ({why})");
             let _ = ready.send(Err(format!("the paste queue could not start ({why})")));
         }
@@ -294,15 +358,15 @@ fn run(ids: Vec<i64>, hooks: QueueHooks, ready: Sender<Result<isize, String>>, d
         let _ = DestroyWindow(hwnd);
     }
     CTX.with(|c| *c.borrow_mut() = None);
-    OWNER.store(0, Ordering::SeqCst);
+    // Only this run's entries: if its stop timed out, a newer queue may run already.
+    let released = current().release(run_id);
     {
         let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-        if running.as_ref().is_some_and(|r| r.hwnd == key) {
+        if running.as_ref().is_some_and(|r| r.run == run_id) {
             *running = None;
         }
     }
-    if started.is_ok() {
-        set_status(QueueStatus::default());
+    if started.is_ok() && released {
         (ctx.hooks.on_status)(QueueStatus::default());
     }
     let _ = done.send(());
@@ -317,10 +381,28 @@ fn current_ctx() -> Option<Rc<Ctx>> {
     CTX.with(|c| c.borrow().clone())
 }
 
+/// Why arming an item did not happen.
+enum ArmError {
+    /// The clipboard is held open by another app (it may still be reading): retried.
+    Busy,
+    /// Ends the queue for this reason.
+    Failed(&'static str),
+}
+
+impl ArmError {
+    fn reason(&self) -> &'static str {
+        match self {
+            ArmError::Busy => "clipboard busy",
+            ArmError::Failed(why) => why,
+        }
+    }
+}
+
 /// One running queue. Win32 calls made from here can re-enter the window procedure (our
 /// own `EmptyClipboard` sends WM_DESTROYCLIPBOARD; waits answer sent messages), so state
 /// sits in cells and no borrow is held across a call that may re-enter mutably.
 struct Ctx {
+    run: u64,
     hwnd: HWND,
     ids: Vec<i64>,
     hooks: QueueHooks,
@@ -350,21 +432,36 @@ impl Ctx {
                 self.set_timer(SETTLE_TIMER, SETTLE_MS);
                 (self.hooks.on_pasted)(self.ids[self.state.get().current]);
             }
-            QueueAction::ArmNext(i) => {
-                if let Err(why) = self.arm(i) {
-                    self.end(Some(why));
-                }
-            }
+            QueueAction::ArmNext(i) => self.try_arm(i),
+            QueueAction::RetryArm(_) => self.set_timer(RETRY_TIMER, SETTLE_MS),
             QueueAction::Finish => self.end(None),
             QueueAction::Cancel => self.end(Some(reason)),
         }
     }
 
+    /// Re-arms item `i`: a busy clipboard (an app still reading it) is retried through
+    /// [`QueueEvent::ArmBusy`]; anything else ends the queue.
+    fn try_arm(&self, i: usize) {
+        match self.arm(i) {
+            Ok(()) => {}
+            Err(ArmError::Busy) => self.handle(QueueEvent::ArmBusy, "clipboard busy"),
+            Err(ArmError::Failed(why)) => self.end(Some(why)),
+        }
+    }
+
+    /// RETRY_TIMER: arms the current item again.
+    fn retry_arm(&self) {
+        if !self.ended.get() {
+            self.try_arm(self.state.get().current);
+        }
+    }
+
     /// Prepares item `i`'s bytes and takes the clipboard for it (delayed formats plus the
-    /// markers). A re-arm goes ahead only while the queue still owns the clipboard.
-    fn arm(&self, i: usize) -> Result<(), &'static str> {
-        let payload = (self.hooks.load)(self.ids[i]).ok_or("item missing")?;
-        let formats = clipboard::payload_formats(&payload).map_err(|_| "item unreadable")?;
+    /// markers). A re-arm goes ahead only while the queue still owns the clipboard. On
+    /// `Busy` the state stays `arming` (the outgoing item is still on the clipboard).
+    fn arm(&self, i: usize) -> Result<(), ArmError> {
+        let payload = (self.hooks.load)(self.ids[i]).ok_or(ArmError::Failed("item missing"))?;
+        let formats = clipboard::payload_formats(&payload).map_err(|_| ArmError::Failed("item unreadable"))?;
         let fmts: Vec<u32> = formats.iter().map(|(f, _)| *f).collect();
         let mut prepared = Some(formats);
         self.update(|s| s.arming = true);
@@ -372,21 +469,26 @@ impl Ctx {
             *self.formats.borrow_mut() = prepared.take().unwrap_or_default();
             self.rendered.borrow_mut().clear();
         });
-        self.update(|s| s.arming = false);
         match written {
             Ok(Some(_)) => {}
-            Ok(None) => return Err(LOST),
+            Ok(None) => return Err(ArmError::Failed(LOST)),
+            Err(clipboard::ClipError::Busy) => {
+                log::info!("queue: clipboard busy arming item {}", i + 1);
+                return Err(ArmError::Busy);
+            }
             Err(e) => {
                 log::warn!("queue: arming item {} failed: {e}", i + 1);
-                return Err("clipboard busy");
+                return Err(ArmError::Failed("arm failed"));
             }
         }
+        self.update(|s| s.arming = false);
         // Restarted on every arm: ten minutes without a paste ends the queue.
         self.set_timer(IDLE_TIMER, IDLE_STOP_MS);
         let status = self.state.get().status();
-        set_status(status);
-        log::info!("queue: armed {}/{}", status.next, status.total);
-        (self.hooks.on_status)(status);
+        if current().set_status(self.run, status) {
+            log::info!("queue: armed {}/{}", status.next, status.total);
+            (self.hooks.on_status)(status);
+        }
         Ok(())
     }
 
@@ -442,6 +544,7 @@ impl Ctx {
         }
         self.kill_timer(SETTLE_TIMER);
         self.kill_timer(IDLE_TIMER);
+        self.kill_timer(RETRY_TIMER);
         if reason != Some(LOST) {
             self.render_all();
         }
@@ -508,6 +611,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             ctx.handle(QueueEvent::SettleElapsed, "");
         }
         WM_TIMER if wparam.0 == IDLE_TIMER => ctx.handle(QueueEvent::IdleTimeout, "idle"),
+        WM_TIMER if wparam.0 == RETRY_TIMER => {
+            ctx.kill_timer(RETRY_TIMER);
+            ctx.retry_arm();
+        }
         WM_QUEUE_STOP => ctx.handle(QueueEvent::Stop, if wparam.0 == 1 { "quit" } else { "stopped" }),
         // SAFETY: default handling (other timers).
         _ => return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -520,7 +627,7 @@ mod tests {
     use super::*;
 
     fn state(total: usize, current: usize) -> QueueState {
-        QueueState { total, current, settling: false, arming: false }
+        QueueState { total, current, ..QueueState::default() }
     }
 
     #[test]
@@ -565,10 +672,57 @@ mod tests {
     }
 
     #[test]
+    fn busy_rearm_is_retried_three_times_then_cancels() {
+        use QueueAction as A;
+        use QueueEvent as E;
+
+        let mut s = state(3, 0);
+        step(&mut s, E::Rendered);
+        assert_eq!(step(&mut s, E::SettleElapsed), A::ArmNext(1));
+        for n in 1..=3 {
+            assert_eq!(step(&mut s, E::ArmBusy), A::RetryArm(1), "retry {n}");
+            assert!(s.arming, "a render while waiting is for the outgoing item");
+            assert_eq!(step(&mut s, E::Rendered), A::None);
+        }
+        assert_eq!(s.retries, 3);
+        assert_eq!(step(&mut s, E::ArmBusy), A::Cancel);
+
+        // A retry that succeeds: the next item starts with a fresh allowance.
+        let mut s = state(3, 0);
+        step(&mut s, E::Rendered);
+        step(&mut s, E::SettleElapsed);
+        assert_eq!(step(&mut s, E::ArmBusy), A::RetryArm(1));
+        s.arming = false; // armed on the retry
+        step(&mut s, E::Rendered);
+        assert_eq!(step(&mut s, E::SettleElapsed), A::ArmNext(2));
+        assert_eq!(s.retries, 0);
+    }
+
+    #[test]
     fn status_is_one_based_and_camel_case() {
         assert_eq!(state(5, 1).status(), QueueStatus { active: true, next: 2, total: 5 });
         let v = serde_json::to_value(QueueStatus { active: true, next: 2, total: 5 }).unwrap();
         assert_eq!(v, serde_json::json!({ "active": true, "next": 2, "total": 5 }));
+    }
+
+    #[test]
+    fn a_late_teardown_never_clears_a_newer_run() {
+        let active = QueueStatus { active: true, next: 1, total: 2 };
+        let mut c = Current::IDLE;
+        c.claim(1, 0x10);
+        assert!(c.set_status(1, active));
+        // Run 1's stop timed out; run 2 starts.
+        c.claim(2, 0x20);
+        assert!(c.set_status(2, active));
+        // Run 1 finally tears down: run 2 keeps its window and status.
+        assert!(!c.release(1));
+        assert!(!c.set_status(1, QueueStatus::default()));
+        assert_eq!((c.run, c.owner, c.status), (2, 0x20, active));
+        // Run 2 ends: cleared, once.
+        assert!(c.release(2));
+        assert_eq!((c.owner, c.status), (0, QueueStatus::default()));
+        assert!(!c.release(2));
+        assert!(!c.set_status(2, active));
     }
 
     fn silent_hooks() -> QueueHooks {
