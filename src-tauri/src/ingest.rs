@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_secret_on_a_board_keeps_its_expiry_untouched() {
+    fn repeated_secret_on_a_board_stays_without_an_expiry() {
         let (_d, s) = store();
         let a = stored_id(ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 1_000).unwrap());
         let board = s.create_board("keep").unwrap();
@@ -540,7 +540,7 @@ mod tests {
         ingest(&s, text_clip(&fake_token()), &Settings::default(), false, 90_000).unwrap();
         let sum = summary_of(&s, a);
         assert_eq!(sum.secret, Some(SecretKind::ApiKey));
-        assert_eq!(sum.expires_at, Some(1_000 + 600_000), "not refreshed while on a board");
+        assert_eq!(sum.expires_at, None, "adding to a board cleared it; a re-copy does not bring it back");
     }
 
     #[test]

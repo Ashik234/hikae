@@ -13,6 +13,7 @@ pub mod ocr;
 pub mod paste;
 pub mod popup;
 pub mod privacy;
+pub mod secrets;
 pub mod settings;
 pub mod store;
 pub mod transform;
@@ -113,6 +114,9 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
                         }
                     }
                     let _ = app.emit("history-changed", json!({ "id": id, "isNew": is_new }));
+                    if secret {
+                        secrets::arm(&app);
+                    }
                 }
                 Ok(IngestOutcome::Skipped(reason)) => log::info!("skipped reason={reason:?}"),
                 Ok(IngestOutcome::Ignored) => log::info!("ignored"),
@@ -291,7 +295,10 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     let (tx, rx) = mpsc::channel::<u32>();
     spawn_watcher(tx);
     spawn_ingest_thread(app.handle().clone(), store.clone(), rx);
-    spawn_vacuum_thread(app.handle().clone(), store);
+    spawn_vacuum_thread(app.handle().clone(), store.clone());
+    // Marks secrets from before v0.1.4 once, then the timer's first pass sweeps expired ones.
+    secrets::upgrade_pass(app.handle(), &store);
+    secrets::start(app.handle());
     popup::init(app.handle());
     // The hotkey still opens the popup without a tray, so this is not fatal.
     if let Err(e) = tray::build_tray(app.handle()) {

@@ -352,3 +352,93 @@ fn backfill_cap_applies_before_eligibility() {
     assert!(s.pending_word_backfill(2, 10).unwrap().is_empty());
     assert_eq!(s.pending_word_backfill(3, 10).unwrap(), vec![old_eligible]);
 }
+
+// v0.1.4 secrets: expiry, boards, the upgrade pass. Fixtures are built at runtime.
+
+fn secret_text() -> String {
+    format!("ghp_{}", "aB3".repeat(12))
+}
+
+fn secret_item(s: &str, expires_at: Option<i64>) -> NewItem {
+    NewItem { secret: Some((hikae_lib::model::SecretKind::ApiKey, expires_at)), ..text(s) }
+}
+
+fn expiry_of(s: &Store, id: i64) -> Option<i64> {
+    s.item_detail(id).unwrap().unwrap().summary.expires_at
+}
+
+#[test]
+fn secrets_delete_expired_secrets_removes_only_due_secrets() {
+    let t = temp_store();
+    let s = &t.store;
+    let due = s.insert_or_bump(secret_item(&format!("{}a", secret_text()), Some(100)), 1).unwrap().id;
+    let later = s.insert_or_bump(secret_item(&format!("{}b", secret_text()), Some(900)), 1).unwrap().id;
+    let plain = s.insert_or_bump(text("plain"), 1).unwrap().id;
+    assert_eq!(s.next_secret_expiry().unwrap(), Some(100));
+    assert_eq!(s.delete_expired_secrets(500).unwrap(), vec![due]);
+    assert!(s.item_detail(due).unwrap().is_none());
+    assert!(s.item_detail(later).unwrap().is_some());
+    assert!(s.item_detail(plain).unwrap().is_some());
+    assert_eq!(s.next_secret_expiry().unwrap(), Some(900));
+}
+
+#[test]
+fn secrets_board_secret_never_expires() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 1).unwrap().id;
+    let board = s.create_board("Keep").unwrap().id;
+    s.add_to_board(id, board).unwrap();
+    assert_eq!(expiry_of(s, id), None);
+    assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+    assert_eq!(s.next_secret_expiry().unwrap(), None);
+    // Pinning is adding to the pinned board.
+    let id2 = s.insert_or_bump(secret_item(&format!("{}2", secret_text()), Some(100)), 1).unwrap().id;
+    s.add_to_board(id2, pinned_id(s)).unwrap();
+    assert_eq!(expiry_of(s, id2), None);
+    assert!(s.item_detail(id2).unwrap().is_some());
+}
+
+#[test]
+fn secrets_delete_expired_skips_board_items_even_with_an_expiry() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 1).unwrap().id;
+    // Force the inconsistent state directly: on a board but still carrying expires_at.
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn.execute("INSERT INTO board_items(board_id, item_id, position) VALUES (?1, ?2, 0)", [pinned_id(s), id])
+        .unwrap();
+    assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+}
+
+#[test]
+fn secrets_upgrade_pass_marks_but_never_expires() {
+    let t = temp_store();
+    let s = &t.store;
+    let body = format!("{}zz", secret_text());
+    let id = s.insert_or_bump(text(&body), 1).unwrap().id;
+    let other = s.insert_or_bump(text("just notes"), 1).unwrap().id;
+    assert_eq!(fts_count(&t, "ghp_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3zz"), 1);
+    assert_eq!(s.mark_existing_secrets().unwrap(), 1);
+    let sum = s.item_detail(id).unwrap().unwrap().summary;
+    assert!(sum.secret.is_some());
+    assert_eq!(sum.expires_at, None);
+    assert!(s.item_detail(other).unwrap().unwrap().summary.secret.is_none());
+    assert_eq!(fts_count(&t, "ghp_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3zz"), 0);
+    assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+    assert_eq!(s.mark_existing_secrets().unwrap(), 0, "idempotent");
+}
+
+#[test]
+fn secrets_turning_off_clears_expiries() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 1).unwrap().id;
+    s.insert_or_bump(text("plain"), 1).unwrap();
+    assert_eq!(s.clear_secret_expiries().unwrap(), 1);
+    assert_eq!(expiry_of(s, a), None);
+    assert!(s.item_detail(a).unwrap().unwrap().summary.secret.is_some(), "still marked");
+    assert_eq!(s.next_secret_expiry().unwrap(), None);
+    assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+}

@@ -315,6 +315,9 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64), inner
         match ingest::ingest_text(&store, &text, "Hikae", &snapshot, paused, now) {
             Ok(IngestOutcome::Stored { id, is_new, kind, secret }) => {
                 log::info!("grab stored id={id} new={is_new}");
+                if secret {
+                    crate::secrets::arm(app);
+                }
                 if is_new && ingest::should_fetch_meta(kind, secret) {
                     let _ = app.state::<Workers>().link_tx.send(id);
                 }

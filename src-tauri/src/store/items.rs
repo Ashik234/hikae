@@ -514,6 +514,85 @@ impl Store {
     }
 }
 
+const HAS_EXPIRY: &str = "json_extract(meta_json, '$.expires_at') IS NOT NULL";
+
+/// Drops `expires_at` from an item (a board item never expires).
+pub(super) fn clear_expiry(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        &format!("UPDATE items SET meta_json = json_remove(meta_json, '$.expires_at') WHERE id = ?1 AND {HAS_EXPIRY}"),
+        [id],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    /// The earliest `expires_at` among secrets that are on no board, if any.
+    pub fn next_secret_expiry(&self) -> Result<Option<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row(
+            &format!(
+                "SELECT MIN(json_extract(meta_json, '$.expires_at')) FROM items
+                 WHERE json_extract(meta_json, '$.secret') IS NOT NULL AND {HAS_EXPIRY} AND {NOT_ON_BOARD}"
+            ),
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Deletes secrets that are due (`expires_at <= now_ms`) and on no board, exactly as a
+    /// normal delete does; returns their ids.
+    pub fn delete_expired_secrets(&self, now_ms: i64) -> Result<Vec<i64>, StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let ids = ids_of(
+            &tx,
+            &format!(
+                "SELECT id FROM items
+                 WHERE json_extract(meta_json, '$.secret') IS NOT NULL
+                   AND json_extract(meta_json, '$.expires_at') <= ?1 AND {NOT_ON_BOARD}"
+            ),
+            [now_ms],
+        )?;
+        delete_ids(&tx, &ids)?;
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    /// Removes every `expires_at` (the setting was turned off); returns how many items had one.
+    pub fn clear_secret_expiries(&self) -> Result<usize, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute(
+            &format!("UPDATE items SET meta_json = json_remove(meta_json, '$.expires_at') WHERE {HAS_EXPIRY}"),
+            [],
+        )?)
+    }
+
+    /// The one-time pass over history from before secrets were detected: marks text that
+    /// looks like a secret (`secret` only, never `expires_at`) and empties its search body.
+    /// Skips rows already marked, so it is idempotent. Returns how many were marked.
+    pub fn mark_existing_secrets(&self) -> Result<usize, StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let rows: Vec<(i64, String)> = tx
+            .prepare(
+                "SELECT id, text FROM items
+                 WHERE kind != 'image' AND text IS NOT NULL
+                   AND json_extract(meta_json, '$.secret') IS NULL",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut marked = 0;
+        for (id, text) in rows {
+            if let Some(kind) = crate::detect::detect_secret(&text) {
+                mark_existing_secret(&tx, id, kind, None)?;
+                marked += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(marked)
+    }
+}
+
 impl Store {
     /// Compacts the database file (run rarely, off the hot path).
     pub fn vacuum(&self) -> Result<(), StoreError> {

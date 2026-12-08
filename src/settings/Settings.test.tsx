@@ -31,6 +31,7 @@ const base: SettingsModel = {
   secretTtlMinutes: 10,
   cleanLinks: true,
   cleanClipboardLinks: false,
+  secretsMarked: false,
   lastVacuum: null,
   popupPlacement: 'remembered',
   popupPos: { x: 10, y: 20, monitor: '\\.\DISPLAY1' },

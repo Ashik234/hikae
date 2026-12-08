@@ -88,6 +88,8 @@ export interface Settings {
   secretTtlMinutes: number | null;
   cleanLinks: boolean;
   cleanClipboardLinks: boolean;
+  /** The one-time pass that marks old secrets has run. */
+  secretsMarked: boolean;
 }
 
 export interface UiInfo {

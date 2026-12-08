@@ -31,6 +31,8 @@ impl Store {
              VALUES (?1, ?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM board_items WHERE board_id = ?1))",
             [board_id, item_id],
         )?;
+        // A board item never expires (pinning is adding to the pinned board).
+        super::items::clear_expiry(&conn, item_id)?;
         Ok(())
     }
 }

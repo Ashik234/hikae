@@ -279,6 +279,7 @@ fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
     new.welcome_done = current.welcome_done;
     new.last_update_check = current.last_update_check;
     new.last_vacuum = current.last_vacuum;
+    new.secrets_marked = current.secrets_marked;
     new.popup_pos = match new.popup_placement {
         settings::PopupPlacement::Cursor => None,
         settings::PopupPlacement::Remembered => current.popup_pos.clone(),
@@ -318,6 +319,17 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
         state.persist(&new).map_err(|e| e.to_string())?;
         *g = new.clone();
     }
+    if old.hide_secrets && !new.hide_secrets {
+        // Turning it back on does not retro-expire anything.
+        match app.state::<Arc<Store>>().clear_secret_expiries() {
+            Ok(n) if n > 0 => {
+                let _ = app.emit("history-changed", json!({ "id": 0, "isNew": false }));
+            }
+            Ok(_) => {}
+            Err(e) => log::warn!("clearing secret expiries failed: {e}"),
+        }
+    }
+    crate::secrets::arm(app);
     if fx.prune {
         match app.state::<Arc<Store>>().prune(new.max_items, new.max_age_days, now_ms()) {
             Ok(n) if n > 0 => {

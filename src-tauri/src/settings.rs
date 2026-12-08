@@ -70,6 +70,8 @@ pub struct Settings {
     pub clean_links: bool,
     /// Also rewrite a copied link on the clipboard right away.
     pub clean_clipboard_links: bool,
+    /// The one-time pass that marks secrets copied before v0.1.4 has run. Backend-owned.
+    pub secrets_marked: bool,
 }
 
 fn default_grab_hotkey() -> String {
@@ -100,6 +102,7 @@ impl Default for Settings {
             secret_ttl_minutes: Some(10),
             clean_links: true,
             clean_clipboard_links: false,
+            secrets_marked: false,
         }
     }
 }

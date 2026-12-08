@@ -25,6 +25,7 @@ const settings: Settings = {
   secretTtlMinutes: 10,
   cleanLinks: true,
   cleanClipboardLinks: false,
+  secretsMarked: false,
   lastVacuum: null,
   popupPlacement: 'cursor',
   popupPos: null,
