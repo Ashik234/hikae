@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
 import { fakeLayout, makeItem } from '../test-utils';
@@ -135,18 +136,32 @@ describe('preview', () => {
     spy.mockRestore();
     expect(screen.queryByText(REAL)).not.toBeInTheDocument();
   });
+
+  test('popup_hidden_event_masks_again', async () => {
+    usePopupStore.setState({ originalShownId: 1 });
+    open();
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await screen.findByText(REAL);
+    renderHook(() => useMinuteClock());
+    await act(() => emit('popup-hidden'));
+    expect(usePopupStore.getState()).toMatchObject({ revealedId: null, originalShownId: null });
+    expect(screen.queryByText(REAL)).not.toBeInTheDocument();
+  });
 });
 
 describe('minute clock', () => {
   test('ticks once a minute while visible and stops when hidden', () => {
+    // Pinned, so the mount tick and reset() read the same time (they raced on a ms edge).
     vi.useFakeTimers();
+    vi.setSystemTime(1_765_000_000_000);
+    usePopupStore.getState().reset();
     const before = usePopupStore.getState().clock;
     renderHook(() => useMinuteClock());
+    expect(usePopupStore.getState().clock).toBe(before);
     act(() => void vi.advanceTimersByTime(59_000));
     expect(usePopupStore.getState().clock).toBe(before);
     act(() => void vi.advanceTimersByTime(2_000));
-    const after = usePopupStore.getState().clock;
-    expect(after).toBeGreaterThan(before);
+    expect(usePopupStore.getState().clock).toBe(before + 60_000);
 
     const spy = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     act(() => void fireEvent(document, new Event('visibilitychange')));

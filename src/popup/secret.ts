@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { onPopupHidden } from '../api';
 import { usePopupStore } from '../store';
 import type { SecretKind } from '../types';
 
@@ -18,11 +19,24 @@ export function minutesLeft(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / MINUTE_MS));
 }
 
+const remask = () => usePopupStore.setState({ revealedId: null, originalShownId: null });
+
 /**
  * While the popup is visible, bumps the store clock once a minute so "deletes in N min" stays
- * current. No interval exists while it is hidden, and hiding re-masks any revealed secret.
+ * current. No interval exists while it is hidden, and hiding re-masks any revealed secret: on
+ * the backend's `popup-hidden` event, and again on `visibilitychange` as a fallback.
  */
 export function useMinuteClock(): void {
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void onPopupHidden(remask).then((un) => (cancelled ? un() : (unlisten = un)));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     const stop = () => {
@@ -35,7 +49,7 @@ export function useMinuteClock(): void {
         usePopupStore.getState().tick();
         timer = setInterval(() => usePopupStore.getState().tick(), MINUTE_MS);
       } else {
-        usePopupStore.setState({ revealedId: null, originalShownId: null });
+        remask();
       }
     };
     sync();

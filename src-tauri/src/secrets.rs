@@ -1,6 +1,7 @@
 //! Deletes secrets when they expire. One dedicated thread, armed for the next
 //! `expires_at`: with nothing pending it parks with no timeout (not a timer), with a
-//! pending expiry it parks until then. It never polls.
+//! pending expiry it parks until then, at most a minute at a time (a park does not count
+//! time the PC spends asleep, so a long one could overshoot by hours).
 
 use std::sync::Arc;
 use std::thread::Thread;
@@ -14,6 +15,8 @@ use crate::store::Store;
 
 /// Never wake sooner than this, so a due or just-past expiry cannot spin the thread.
 const MIN_WAIT_MS: u64 = 1000;
+/// While a secret is pending, wake at least this often to re-read the wall clock.
+const MAX_WAIT_MS: u64 = 60_000;
 /// After a store error, retry no sooner than once a minute.
 const ERROR_WAIT: Duration = Duration::from_secs(60);
 
@@ -25,9 +28,9 @@ fn now_ms() -> i64 {
 }
 
 /// How long to wait for the next expiry: `None` when nothing is pending, otherwise the
-/// time left, at least one second.
+/// time left, clamped to between one second and one minute.
 pub fn wait_ms(next: Option<i64>, now: i64) -> Option<u64> {
-    next.map(|t| u64::try_from(t.saturating_sub(now)).unwrap_or(0).max(MIN_WAIT_MS))
+    next.map(|t| u64::try_from(t.saturating_sub(now)).unwrap_or(0).clamp(MIN_WAIT_MS, MAX_WAIT_MS))
 }
 
 /// Starts the expiry thread (its first pass is the startup sweep) and registers it.
@@ -109,6 +112,14 @@ mod tests {
     fn wait_ms_is_time_left() {
         let t = 1_000_000;
         assert_eq!(wait_ms(Some(t + 5000), t), Some(5000));
+    }
+
+    #[test]
+    fn wait_ms_caps_at_one_minute_while_pending() {
+        let t = 1_000_000;
+        assert_eq!(wait_ms(Some(t + 60_000), t), Some(60_000));
+        assert_eq!(wait_ms(Some(t + 10 * 60_000), t), Some(60_000));
+        assert_eq!(wait_ms(Some(i64::MAX), t), Some(60_000));
     }
 
     #[test]

@@ -75,6 +75,8 @@ export const imgUrl = (kind: 'thumb' | 'full' | 'favicon', id: number) =>
 export const onHistoryChanged = (cb: (payload: { id: number; isNew: boolean }) => void): Promise<UnlistenFn> =>
   listen<{ id: number; isNew: boolean }>('history-changed', (e) => cb(e.payload));
 export const onPopupShown = (cb: () => void): Promise<UnlistenFn> => listen('popup-shown', () => cb());
+/** The popup was just hidden (emitted by the backend's hide path). */
+export const onPopupHidden = (cb: () => void): Promise<UnlistenFn> => listen('popup-hidden', () => cb());
 export const onSettingsChanged = (cb: (settings: Settings) => void): Promise<UnlistenFn> =>
   listen<Settings>('settings-changed', (e) => cb(e.payload));
 export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenFn> =>

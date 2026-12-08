@@ -473,10 +473,14 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-/// Hides the popup, first leaving viewer mode so the next summon opens at normal size.
+/// Hides the popup, first leaving viewer mode so the next summon opens at normal size, and
+/// emits `popup-hidden` (the page re-masks any revealed secret before it can be shown again).
 pub fn hide(app: &AppHandle) {
     drag_input(app, DragEvent::Hide);
     if let Some(win) = app.get_webview_window(LABEL) {
+        if let Err(e) = win.emit_to(LABEL, "popup-hidden", ()) {
+            log::warn!("emitting popup-hidden failed: {e}");
+        }
         if let Some(normal) = app.try_state::<ViewerState>().and_then(|s| take_restore(&s))
             && let Err(e) = restore(&win, normal)
         {

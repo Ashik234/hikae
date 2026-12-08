@@ -186,6 +186,9 @@ pub struct SettingsEffects {
     pub prune: bool,
     pub kick_links: bool,
     pub theme: bool,
+    /// Pending secret deletions are dropped: "Hide and delete secrets" was turned off, or
+    /// "Delete after" became Never. Another finite delay keeps existing expiries.
+    pub clear_expiries: bool,
 }
 
 pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
@@ -195,6 +198,8 @@ pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
         prune: old.max_items != new.max_items || old.max_age_days != new.max_age_days,
         kick_links: !old.fetch_link_meta && new.fetch_link_meta,
         theme: old.theme != new.theme,
+        clear_expiries: (old.hide_secrets && !new.hide_secrets)
+            || (old.secret_ttl_minutes.is_some() && new.secret_ttl_minutes.is_none()),
     }
 }
 
@@ -319,8 +324,8 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
         state.persist(&new).map_err(|e| e.to_string())?;
         *g = new.clone();
     }
-    if old.hide_secrets && !new.hide_secrets {
-        // Turning it back on does not retro-expire anything.
+    if fx.clear_expiries {
+        // Turning it back on, or a finite delay again, does not retro-expire anything.
         match app.state::<Arc<Store>>().clear_secret_expiries() {
             Ok(n) if n > 0 => {
                 let _ = app.emit("history-changed", json!({ "id": 0, "isNew": false }));
@@ -780,7 +785,14 @@ mod tests {
         };
         assert_eq!(
             settings_effects(&old, &new),
-            SettingsEffects { hotkey: true, autostart: Some(false), prune: true, kick_links: false, theme: true }
+            SettingsEffects {
+                hotkey: true,
+                autostart: Some(false),
+                prune: true,
+                kick_links: false,
+                theme: true,
+                clear_expiries: false,
+            }
         );
 
         let off = Settings { fetch_link_meta: false, ..old.clone() };
@@ -790,5 +802,19 @@ mod tests {
         assert!(settings_effects(&old, &age).prune);
         let ignore = Settings { ignore_apps: vec![], ..old.clone() };
         assert_eq!(settings_effects(&old, &ignore), SettingsEffects::default());
+    }
+
+    #[test]
+    fn settings_effects_clear_expiries_on_off_or_never() {
+        let old = Settings::default(); // hide on, 10 minutes
+        let never = Settings { secret_ttl_minutes: None, ..old.clone() };
+        assert!(settings_effects(&old, &never).clear_expiries, "10 min -> Never");
+        let off = Settings { hide_secrets: false, ..old.clone() };
+        assert!(settings_effects(&old, &off).clear_expiries, "hiding turned off");
+        let five = Settings { secret_ttl_minutes: Some(5), ..old.clone() };
+        assert!(!settings_effects(&old, &five).clear_expiries, "no retro-recompute");
+        assert!(!settings_effects(&never, &old).clear_expiries, "Never -> 10 min");
+        assert!(!settings_effects(&off, &old).clear_expiries, "turning it back on");
+        assert!(!settings_effects(&never, &never).clear_expiries);
     }
 }
