@@ -64,6 +64,11 @@ export interface PopupState {
   note: { text: string; seq: number } | null;
   showNote(text: string): void;
   clearNote(): void;
+  /** The secret the user pressed "Show" on; cleared when the selection moves or the popup hides. */
+  revealedId: number | null;
+  /** Bumped on summon and once a minute while visible, so secret expiry text re-renders. */
+  clock: number;
+  tick(): void;
   /** True from a query/filter/summon change until the matching refresh has landed. */
   pending: boolean;
   setQuery(q: string): void;
@@ -119,6 +124,7 @@ const initial = {
   menu: null as PopupState['menu'],
   menuSubOpen: false,
   note: null as PopupState['note'],
+  revealedId: null as number | null,
 };
 
 export const usePopupStore = create<PopupState>((set, get) => ({
@@ -212,11 +218,16 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     set({ note: null });
   },
 
+  clock: Date.now(),
+  tick() {
+    set({ clock: Date.now() });
+  },
+
   reset() {
     clearTimeout(queryTimer);
     queryTimer = undefined;
     latestRefresh = undefined;
-    set({ ...initial, items: [], pending: true });
+    set({ ...initial, items: [], pending: true, clock: Date.now() });
   },
 
   openViewer(id) {

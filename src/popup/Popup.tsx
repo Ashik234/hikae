@@ -9,6 +9,7 @@ import ItemList from './ItemList';
 import PopupNote from './PopupNote';
 import Preview from './Preview';
 import SearchBar from './SearchBar';
+import { useMinuteClock } from './secret';
 import { useDragSave } from './useDragSave';
 import { useKeyboard } from './useKeyboard';
 import ImageViewer from './viewer/ImageViewer';
@@ -54,6 +55,7 @@ export default function Popup() {
   const inputRef = useRef<HTMLInputElement>(null);
   useKeyboard();
   useDragSave();
+  useMinuteClock();
   const searching = usePopupStore((s) => s.query !== '');
   const viewerOpen = usePopupStore((s) => s.viewerOpen);
 

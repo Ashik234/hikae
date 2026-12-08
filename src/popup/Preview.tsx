@@ -4,6 +4,7 @@ import { swatchColor } from '../lib/color';
 import { highlightCode, withinHighlightLimits } from '../lib/highlight';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind, ItemSummary } from '../types';
+import { SECRET_LABELS, SECRET_MASK } from './secret';
 import '../styles/preview.css';
 
 function prettyJson(text: string): string {
@@ -70,10 +71,19 @@ export default function Preview() {
   const item = usePopupStore((s) => s.items[s.selected]);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const id = item?.id;
+  const isSecret = !!item?.secret;
+  const revealed = usePopupStore((s) => id !== undefined && s.revealedId === id);
+  const masked = isSecret && !revealed;
+
+  // A reveal lasts only for this item while the preview is open.
+  useEffect(() => {
+    if (usePopupStore.getState().revealedId !== id || !open) usePopupStore.setState({ revealedId: null });
+  }, [id, open]);
 
   useEffect(() => {
     setDetail(null);
-    if (!open || id === undefined) return;
+    // A masked secret's text is not even fetched.
+    if (!open || id === undefined || masked) return;
     let stale = false;
     itemDetail(id)
       .then((d) => !stale && setDetail(d))
@@ -81,9 +91,28 @@ export default function Preview() {
     return () => {
       stale = true;
     };
-  }, [open, id]);
+  }, [open, id, masked]);
 
   if (!open || !item) return null;
+  if (isSecret) {
+    const text = detail?.summary.id === item.id ? (detail.text ?? item.preview) : item.preview;
+    return (
+      <div className="preview" role="dialog" aria-label="Preview">
+        <div className="preview-secret-bar">
+          <span className="preview-secret-label">{SECRET_LABELS[item.secret!]}</span>
+          <button
+            type="button"
+            className="preview-secret-toggle"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => usePopupStore.setState({ revealedId: revealed ? null : item.id })}
+          >
+            {revealed ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {revealed ? <CodeBlock kind="text" text={text} /> : <pre className="preview-code">{SECRET_MASK}</pre>}
+      </div>
+    );
+  }
   return (
     <div className="preview" role="dialog" aria-label="Preview">
       <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} />

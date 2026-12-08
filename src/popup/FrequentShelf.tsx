@@ -2,6 +2,7 @@ import { usePopupStore } from '../store';
 import type { ItemKind, ItemSummary } from '../types';
 import { CodeIcon, ColorIcon, GlobeIcon, ImageIcon, JsonIcon, TextIcon } from './icons';
 import { openMenu } from './menuActions';
+import { SECRET_LABELS } from './secret';
 import { pasteGuarded } from './useKeyboard';
 
 const MAX_CHIP_CHARS = 24;
@@ -17,6 +18,7 @@ const ICONS: Record<ItemKind, () => React.JSX.Element> = {
 };
 
 export const chipLabel = (item: ItemSummary) => {
+  if (item.secret) return SECRET_LABELS[item.secret];
   const raw = item.title ?? (item.kind === 'image' ? 'Image' : item.preview.trim().split(/\r?\n/)[0]);
   return raw.length > MAX_CHIP_CHARS ? `${raw.slice(0, MAX_CHIP_CHARS - 1)}…` : raw;
 };
@@ -40,7 +42,7 @@ export default function FrequentShelf() {
               key={item.id}
               className="strip-chip"
               data-focused={zone === 'shelf' && i === Math.min(focus, chips.length - 1)}
-              title={item.title ?? item.preview.trim()}
+              title={item.secret ? SECRET_LABELS[item.secret] : (item.title ?? item.preview.trim())}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void pasteGuarded(item.id, false)}
               onContextMenu={(e) => openMenu(e, item.id)}

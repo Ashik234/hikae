@@ -497,3 +497,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Secret card: masked value, kind label and expiry */
+.secret-mask {
+  letter-spacing: 1px;
+}
+.secret-expiry::before {
+  content: '·';
+  margin: 0 6px;
+}

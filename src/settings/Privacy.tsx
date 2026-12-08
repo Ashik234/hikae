@@ -14,6 +14,14 @@ const AGE_LIMITS: Array<[number, string]> = [
   [365, '1 year'],
 ];
 
+const SECRET_TTLS: Array<[number, string]> = [
+  [1, '1 minute'],
+  [5, '5 minutes'],
+  [10, '10 minutes'],
+  [30, '30 minutes'],
+  [60, '1 hour'],
+];
+
 /** `C:\Apps\Slack` / `Slack` → `slack.exe`; matching is by lower-case file name. */
 export function normalizeApp(input: string): string {
   const name = (input.trim().split(/[\\/]/).pop() ?? '').toLowerCase();
@@ -101,6 +109,14 @@ export default function Privacy({ settings, save }: SectionProps) {
           (a, b) => a[0] - b[0],
         );
 
+  // A value from a hand-edited settings file is kept selectable rather than silently changed.
+  const secretTtls =
+    settings.secretTtlMinutes === null || SECRET_TTLS.some(([m]) => m === settings.secretTtlMinutes)
+      ? SECRET_TTLS
+      : [...SECRET_TTLS, [settings.secretTtlMinutes, `${settings.secretTtlMinutes} minutes`] as [number, string]].sort(
+          (a, b) => a[0] - b[0],
+        );
+
   return (
     <section className="settings-section" aria-labelledby="privacy-title">
       <h2 id="privacy-title">Privacy</h2>
@@ -162,6 +178,42 @@ export default function Privacy({ settings, save }: SectionProps) {
         >
           Resume
         </button>
+      </div>
+
+      <h3>Secrets</h3>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Hide and delete secrets</span>
+          <span className="settings-hint">
+            API keys, tokens and card numbers are masked and removed after a while. Pasting works until then.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          aria-label="Hide and delete secrets"
+          checked={settings.hideSecrets}
+          onChange={(e) => void run({ hideSecrets: e.target.checked })}
+        />
+      </label>
+      <div className="settings-row">
+        <label className="settings-label" htmlFor="secret-ttl">
+          Delete after
+        </label>
+        <select
+          id="secret-ttl"
+          className="settings-select"
+          disabled={!settings.hideSecrets}
+          value={settings.secretTtlMinutes === null ? FOREVER : String(settings.secretTtlMinutes)}
+          onChange={(e) => void run({ secretTtlMinutes: toLimit(e.target.value) })}
+        >
+          {secretTtls.map(([m, label]) => (
+            <option key={m} value={String(m)}>
+              {label}
+            </option>
+          ))}
+          <option value={FOREVER}>Never</option>
+        </select>
       </div>
 
       <h3>History</h3>

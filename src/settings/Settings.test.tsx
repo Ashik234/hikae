@@ -229,6 +229,45 @@ test('retention forever sends null', async () => {
   expect(lastUpdate()?.maxItems).toBeNull();
 });
 
+test('privacy_secrets_section', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  expect(await screen.findByRole('heading', { name: 'Secrets' })).toBeInTheDocument();
+  const toggle = screen.getByRole('checkbox', { name: 'Hide and delete secrets' });
+  expect(toggle).toBeChecked();
+  const select = screen.getByRole('combobox', { name: 'Delete after' });
+  expect(select).toBeEnabled();
+  expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    '1 minute',
+    '5 minutes',
+    '10 minutes',
+    '30 minutes',
+    '1 hour',
+    'Never',
+  ]);
+  expect(select).toHaveDisplayValue('10 minutes');
+
+  await userEvent.selectOptions(select, 'Never');
+  await vi.waitFor(() => expect(lastUpdate()?.secretTtlMinutes).toBeNull());
+  await userEvent.selectOptions(select, '1 hour');
+  await vi.waitFor(() => expect(lastUpdate()?.secretTtlMinutes).toBe(60));
+
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(lastUpdate()?.hideSecrets).toBe(false));
+  await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Delete after' })).toBeDisabled());
+});
+
+test('privacy_secrets_not_saved_keeps_value', async () => {
+  updateError = 'not-saved';
+  render(<Settings />);
+  await openSection('Privacy');
+  const toggle = await screen.findByRole('checkbox', { name: 'Hide and delete secrets' });
+  await userEvent.click(toggle);
+  expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 test('About: check for updates reports up to date and not configured', async () => {
   render(<Settings />);
   await openSection('About');

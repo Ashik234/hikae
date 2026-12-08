@@ -7,6 +7,7 @@ import { pasteGuarded } from './useKeyboard';
 import ColorCard from './cards/ColorCard';
 import ImageCard from './cards/ImageCard';
 import LinkCard from './cards/LinkCard';
+import SecretCard from './cards/SecretCard';
 import TextCard from './cards/TextCard';
 
 const CARDS: Record<ItemKind, (p: { item: ItemSummary }) => React.JSX.Element> = {
@@ -33,7 +34,8 @@ export interface ItemRowProps {
 }
 
 function ItemRow({ item, index, hint, selected, top, onSelect }: ItemRowProps) {
-  const Card = CARDS[item.kind] ?? TextCard;
+  // A secret never reaches a card that reads item text.
+  const Card = item.secret ? SecretCard : (CARDS[item.kind] ?? TextCard);
   return (
     <div
       id={`item-${item.id}`}

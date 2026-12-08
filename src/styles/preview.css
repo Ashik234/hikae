@@ -63,3 +63,26 @@
   border-radius: 12px;
   border: 1px solid var(--hairline);
 }
+
+/* Masked secret: label on the left, Show/Hide on the right */
+.preview-secret-bar {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.preview-secret-toggle {
+  padding: 3px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.preview-secret-toggle:hover {
+  background: var(--hover);
+}
