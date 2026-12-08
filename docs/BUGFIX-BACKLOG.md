@@ -75,3 +75,5 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
   - no test for the `start_paste_queue` failure note.
 - [ ] Multi-select: Ctrl+Space is swallowed in every zone; no `file` kind exists for the Paste all check.
 - [ ] Y1–Y3 test gaps: no `pgp(201)` or mid-document PGP tests; no test for a fragment-only removal combined with `&&`.
+- [ ] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. The `temp_store()` retry only covers I/O errors.
+- [ ] `stop_paste_queue` can block briefly while a re-arm is running (bounded).
