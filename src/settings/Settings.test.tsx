@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
-import type { Settings as SettingsModel, UiInfo } from '../types';
+import type { Board, Settings as SettingsModel, UiInfo } from '../types';
 import Settings from './Settings';
 
 type Call = { cmd: string; args: Record<string, unknown> };
@@ -14,6 +14,7 @@ let installFails = false;
 let checkGate: Promise<void> | null;
 let settingsGate: Promise<void> | null;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
+let boardList: Board[];
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
@@ -68,6 +69,10 @@ beforeEach(() => {
   checkGate = null;
   settingsGate = null;
   updateCheck = { info: null, error: null };
+  boardList = [
+    { id: 1, name: 'Pinned', position: 0, isSystem: true, itemCount: 2 },
+    { id: 2, name: 'Work', position: 1, isSystem: false, itemCount: 0 },
+  ];
   mockIPC(
     async (cmd, args) => {
       if (cmd.startsWith('plugin:event')) return 0;
@@ -93,7 +98,7 @@ beforeEach(() => {
         case 'pause_status':
           return { paused: false, until: null };
         case 'list_boards':
-          return [];
+          return boardList;
         case 'clear_history':
           return 3;
         case 'plugin:app|version':
@@ -259,6 +264,41 @@ test('privacy_secrets_section', async () => {
   await userEvent.click(toggle);
   await vi.waitFor(() => expect(lastUpdate()?.hideSecrets).toBe(false));
   await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Delete after' })).toBeDisabled());
+});
+
+test('quick_paste_section', async () => {
+  uiInfoResult = { ...ui, quickPasteTaken: ['Control+Alt+3'] };
+  render(<Settings />);
+  const heading = await screen.findByRole('heading', { name: 'Quick paste' });
+  expect(screen.getByText('Grab text shortcut').compareDocumentPosition(heading)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  const toggle = screen.getByRole('checkbox', { name: 'Paste board items with hotkeys' });
+  const board = screen.getByRole('combobox', { name: 'Board' });
+  const keys = screen.getByRole('combobox', { name: 'Keys' });
+  expect(toggle).not.toBeChecked();
+  expect(board).toBeDisabled();
+  expect(keys).toBeDisabled();
+  expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Work']);
+  expect(within(keys).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'Ctrl+Alt+1–9',
+    'Ctrl+Shift+1–9',
+    'Alt+Shift+1–9',
+  ]);
+  expect(await screen.findByText('Some keys are used by another app: Ctrl+Alt+3')).toBeInTheDocument();
+
+  await userEvent.click(toggle);
+  await vi.waitFor(() => expect(lastUpdate()?.quickPaste).toBe(true));
+  await vi.waitFor(() => expect(keys).toBeEnabled());
+  expect(board).toBeEnabled();
+  expect(called('ui_info').length).toBeGreaterThan(1);
+
+  await userEvent.selectOptions(board, 'Work');
+  await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBe(2));
+  await userEvent.selectOptions(board, 'Pinned');
+  await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBeNull());
+  await userEvent.selectOptions(keys, 'Alt+Shift+1–9');
+  await vi.waitFor(() => expect(lastUpdate()?.quickPasteKeys).toBe('altShift'));
 });
 
 test('privacy_secrets_not_saved_keeps_value', async () => {

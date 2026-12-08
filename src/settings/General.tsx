@@ -1,5 +1,6 @@
-import { useState, type KeyboardEvent } from 'react';
-import type { PopupPlacement, Theme } from '../types';
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { listBoards } from '../api';
+import type { Board, PopupPlacement, Settings, Theme } from '../types';
 import { formatHotkey, hotkeyFromEvent } from './hotkey';
 import type { SectionProps } from './Settings';
 
@@ -8,6 +9,14 @@ export const LINK_FETCH_EXPLANATION =
 
 export const RECOVERED_NOTICE =
   "Hikae couldn't read your old history and started a new one. The old file was kept.";
+
+type QuickPasteKeys = Settings['quickPasteKeys'];
+
+const QUICK_PASTE_KEYS: [QuickPasteKeys, string][] = [
+  ['ctrlAlt', 'Ctrl+Alt+1–9'],
+  ['ctrlShift', 'Ctrl+Shift+1–9'],
+  ['altShift', 'Alt+Shift+1–9'],
+];
 
 function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
   if (!ui) return null;
@@ -47,6 +56,17 @@ function sameHotkey(a: string, b: string | null) {
 export default function General({ settings, ui, save, refreshUi }: SectionProps) {
   const [recordingKey, setRecordingKey] = useState<'hotkey' | 'grabHotkey' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [boards, setBoards] = useState<Board[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    listBoards()
+      .then((b) => live && setBoards(b))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const run = async (patch: Parameters<SectionProps['save']>[0]) => {
     try {
@@ -87,6 +107,15 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
   const recording = recordingKey === 'hotkey';
   const grabRecording = recordingKey === 'grabHotkey';
   const grabActive = ui?.grabHotkey ?? null;
+  const quickTaken = ui?.quickPasteTaken ?? [];
+  const pinned = boards.find((b) => b.isSystem);
+  // Pinned first, then the rest in their saved order.
+  const quickBoards = [...boards].sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.position - b.position);
+  // A board that no longer exists falls back to Pinned, as the backend does.
+  const quickBoardId =
+    settings.quickPasteBoard !== null && boards.some((b) => b.id === settings.quickPasteBoard)
+      ? settings.quickPasteBoard
+      : (pinned?.id ?? null);
 
   return (
     <section className="settings-section" aria-labelledby="general-title">
@@ -159,6 +188,64 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           )}
         </div>
       </div>
+
+      <h3>Quick paste</h3>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Paste board items with hotkeys</span>
+        </span>
+        <input
+          type="checkbox"
+          className="settings-switch"
+          aria-label="Paste board items with hotkeys"
+          checked={settings.quickPaste}
+          onChange={(e) => void run({ quickPaste: e.target.checked }).then(refreshUi)}
+        />
+      </label>
+      <div className="settings-row">
+        <label className="settings-label" htmlFor="quick-paste-board">
+          Board
+        </label>
+        <select
+          id="quick-paste-board"
+          className="settings-select"
+          disabled={!settings.quickPaste}
+          value={quickBoardId ?? ''}
+          onChange={(e) => {
+            const id = Number(e.target.value);
+            void run({ quickPasteBoard: pinned && id === pinned.id ? null : id });
+          }}
+        >
+          {quickBoards.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="settings-row">
+        <label className="settings-label" htmlFor="quick-paste-keys">
+          Keys
+        </label>
+        <select
+          id="quick-paste-keys"
+          className="settings-select"
+          disabled={!settings.quickPaste}
+          value={settings.quickPasteKeys}
+          onChange={(e) => void run({ quickPasteKeys: e.target.value as QuickPasteKeys }).then(refreshUi)}
+        >
+          {QUICK_PASTE_KEYS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {quickTaken.length > 0 && (
+        <p className="settings-hint" role="status">
+          Some keys are used by another app: {quickTaken.map(formatHotkey).join(', ')}
+        </p>
+      )}
 
       <label className="settings-row">
         <span className="settings-row-text">
