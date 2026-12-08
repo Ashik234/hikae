@@ -115,8 +115,10 @@ pub fn remove_from_board(store: State<'_, Arc<Store>>, item_id: i64, board_id: i
 }
 
 #[tauri::command(async)]
-pub fn delete_item(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
-    store.delete_item(id).map_err(|e| e.to_string())
+pub fn delete_item(app: AppHandle, store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
+    store.delete_item(id).map_err(|e| e.to_string())?;
+    collect::refresh_after_delete(&app, &store);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -436,8 +438,10 @@ pub fn open_licenses() -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-pub fn clear_history(store: State<'_, Arc<Store>>) -> Result<usize, String> {
-    store.clear_history().map_err(|e| e.to_string())
+pub fn clear_history(app: AppHandle, store: State<'_, Arc<Store>>) -> Result<usize, String> {
+    let removed = store.clear_history().map_err(|e| e.to_string())?;
+    collect::refresh_after_delete(&app, &store);
+    Ok(removed)
 }
 
 /// `None` = paused until resumed; `Some(0)` = resume; `Some(n)` = pause for n minutes.
@@ -460,8 +464,16 @@ pub fn set_collect(app: AppHandle, on: bool) -> CollectStatus {
 }
 
 #[tauri::command]
-pub fn collect_status(collect: State<'_, collect::Collect>) -> CollectStatus {
-    collect.status()
+pub fn collect_status(
+    app: AppHandle,
+    collect: State<'_, collect::Collect>,
+    store: State<'_, Arc<Store>>,
+) -> CollectStatus {
+    let (status, reset) = collect.verified_status(&store);
+    if reset {
+        collect::notify(&app, status);
+    }
+    status
 }
 
 /// Async and on a blocking thread: the modifier wait and paste delay must not freeze the

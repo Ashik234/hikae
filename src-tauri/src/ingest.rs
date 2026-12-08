@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 
 use crate::clipboard::{ClipHeader, RawClip};
-use crate::collect::{self, Collect, CollectAction};
+use crate::collect::{self, Collect, CollectAction, CollectState};
 use crate::detect::{detect_secret, detect_text};
 use crate::imaging;
 use crate::linkclean::clean_url;
@@ -217,6 +217,7 @@ fn ingest_capped(
     };
     // An image that is too large falls back to the text, if there is any.
     let mut rewrite = None;
+    let combined_source = source_app.clone();
     let prepared = match image {
         Some(item) => item,
         None if text_ok => {
@@ -268,27 +269,59 @@ fn ingest_capped(
     {
         let piece_len = prepared.text().map_or(0, str::len);
         match collect::decide(true, kind, secret, state.item_id, state.len, piece_len) {
-            CollectAction::Append(id) => {
+            CollectAction::Append(id) if state.owned => {
                 let piece = prepared.text().expect("a text kind has text");
                 if let Some(len) = store.append_text(id, piece, now_ms)? {
-                    state.track(id, len, state.pieces + 1);
+                    state.track(id, len, state.pieces + 1, true);
                     log::info!("collect: appended to id={id} pieces={}", state.pieces);
                     return Ok(IngestOutcome::Stored { id, is_new: false, kind, secret, rewrite });
                 }
                 // The collected item was deleted meanwhile: this copy starts a new one.
                 starting = true;
             }
+            CollectAction::Append(id) => {
+                // The session started from an existing board item, which is never changed: a
+                // new item holds its text plus this piece (and dedupes like any copy).
+                if let Some((seed, _)) = store.text_and_board_flag(id)? {
+                    let piece = prepared.text().expect("a text kind has text");
+                    let combined = format!("{seed}\r\n{piece}");
+                    let item = NewItem {
+                        kind: ItemKind::Text,
+                        payload: Payload::Text(combined),
+                        color: None,
+                        source_app: combined_source,
+                        secret: None,
+                    };
+                    let pieces = state.pieces + 1;
+                    let out = store.insert_prepared(item.prepare(), now_ms)?;
+                    adopt(store, state, out.id, out.is_new, pieces)?;
+                    log::info!("collect: combined into id={} pieces={pieces}", out.id);
+                    return Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind: ItemKind::Text, secret: false, rewrite });
+                }
+                starting = true;
+            }
             CollectAction::Start => starting = true,
             CollectAction::Normal => {}
         }
     }
-    let piece_len = prepared.text().map_or(0, str::len);
     let out = store.insert_prepared(prepared, now_ms)?;
     if starting && let Some(state) = collecting.as_deref_mut() {
-        state.track(out.id, piece_len, 1);
+        adopt(store, state, out.id, out.is_new, 1)?;
         log::info!("collect: started id={} pieces=1", out.id);
     }
     Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind, secret, rewrite })
+}
+
+/// Makes `id`, just stored, the collected item. A new item is owned; one that already existed
+/// (the copy deduped into it) is owned only if it is plain history, not on a board. Its
+/// length is read from the stored text.
+fn adopt(store: &Store, state: &mut CollectState, id: i64, is_new: bool, pieces: u32) -> Result<(), StoreError> {
+    let (len, owned) = match store.text_and_board_flag(id)? {
+        Some((text, on_board)) => (text.len(), is_new || !on_board),
+        None => (0, true),
+    };
+    state.track(id, len, pieces, owned);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -816,6 +849,63 @@ mod tests {
         let a = stored_id(collecting(&s, text_clip("intro"), &collect, 1));
         collecting(&s, text_clip(DIRTY), &collect, 2);
         assert_eq!(text_of(&s, a), format!("intro\r\n{CLEAN}"));
+    }
+
+    #[test]
+    fn collect_never_changes_a_board_item_it_started_from() {
+        let (_d, s) = store();
+        let seed = stored_id(ingest(&s, text_clip("seed"), &Settings::default(), false, 1).unwrap());
+        s.add_to_board(seed, s.create_board("keep").unwrap().id).unwrap();
+        let collect = Collect::default();
+        collect.set(true);
+        // The first piece dedupes into the board item: tracked, but not owned.
+        let out = collecting(&s, text_clip("seed"), &collect, 2);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: false, .. }), "{out:?}");
+        assert_eq!(stored_id(out), seed);
+        assert!(!collect.0.lock().unwrap().owned);
+        // The second makes a new item holding both; the board item is unchanged.
+        let out = collecting(&s, text_clip("more"), &collect, 3);
+        let combined = stored_id(out);
+        assert_ne!(combined, seed);
+        assert_eq!(text_of(&s, seed), "seed");
+        assert_eq!(text_of(&s, combined), "seed\r\nmore");
+        let status = collect.status();
+        assert_eq!((status.item_id, status.pieces), (Some(combined), 2));
+        assert!(collect.0.lock().unwrap().owned);
+        // From here it appends in place.
+        assert_eq!(stored_id(collecting(&s, text_clip("end"), &collect, 4)), combined);
+        assert_eq!(text_of(&s, combined), "seed\r\nmore\r\nend");
+        assert_eq!(text_of(&s, seed), "seed");
+    }
+
+    #[test]
+    fn collect_adopts_a_plain_history_item_and_appends_to_it() {
+        let (_d, s) = store();
+        let old = stored_id(ingest(&s, text_clip("seed"), &Settings::default(), false, 1).unwrap());
+        let collect = Collect::default();
+        collect.set(true);
+        assert_eq!(stored_id(collecting(&s, text_clip("seed"), &collect, 2)), old);
+        assert_eq!(collect.0.lock().unwrap().len, 4);
+        assert_eq!(stored_id(collecting(&s, text_clip("x"), &collect, 3)), old);
+        assert_eq!(text_of(&s, old), "seed\r\nx");
+    }
+
+    #[test]
+    fn collect_status_forgets_a_deleted_item() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let a = stored_id(collecting(&s, text_clip("a"), &collect, 1));
+        collecting(&s, text_clip("b"), &collect, 2);
+        let (status, reset) = collect.verified_status(&s);
+        assert_eq!((status.item_id, status.pieces, reset), (Some(a), 2, false));
+        s.delete_item(a).unwrap();
+        let (status, reset) = collect.verified_status(&s);
+        assert_eq!(status, crate::collect::CollectStatus { on: true, item_id: None, pieces: 0 });
+        assert!(reset);
+        // The next copy starts a fresh item.
+        let b = stored_id(collecting(&s, text_clip("c"), &collect, 3));
+        assert_eq!(collect.status().item_id, Some(b));
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

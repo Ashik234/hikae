@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::model::ItemKind;
+use crate::store::Store;
 
 /// The most text one collected item holds, the same cap as any text item.
 const MAX_COLLECTED_BYTES: usize = crate::store::MAX_TEXT_BYTES;
@@ -58,6 +59,9 @@ pub struct CollectState {
     pub pieces: u32,
     /// Size in bytes of the collected item's text.
     pub len: usize,
+    /// False while `item_id` is an existing board item the session started from: it is never
+    /// changed, the next piece makes a new item holding its text plus the piece.
+    pub owned: bool,
 }
 
 impl CollectState {
@@ -66,10 +70,11 @@ impl CollectState {
     }
 
     /// The collected item is `id`, holding `len` bytes from `pieces` pieces.
-    pub fn track(&mut self, id: i64, len: usize, pieces: u32) {
+    pub fn track(&mut self, id: i64, len: usize, pieces: u32, owned: bool) {
         self.item_id = Some(id);
         self.len = len;
         self.pieces = pieces;
+        self.owned = owned;
     }
 }
 
@@ -88,20 +93,67 @@ impl Collect {
         *g = CollectState { on, ..CollectState::default() };
         g.status()
     }
+
+    /// Flips collecting under one lock and returns the new state.
+    pub fn toggle(&self) -> bool {
+        let mut g = self.0.lock().unwrap();
+        let on = !g.on;
+        *g = CollectState { on, ..CollectState::default() };
+        on
+    }
+
+    /// The status, forgetting an item that no longer exists (deleted by the user, a clear
+    /// or retention). The bool is whether the status changed for that reason.
+    pub fn verified_status(&self, store: &Store) -> (CollectStatus, bool) {
+        let mut g = self.0.lock().unwrap();
+        let mut reset = false;
+        if let Some(id) = g.item_id
+            && !store.item_exists(id).unwrap_or(true)
+        {
+            *g = CollectState { on: g.on, ..CollectState::default() };
+            reset = true;
+        }
+        (g.status(), reset)
+    }
 }
 
 /// Turns collecting on or off, then tells the tray and every window.
 pub fn set_and_notify(app: &AppHandle, on: bool) -> CollectStatus {
     let status = app.state::<Collect>().set(on);
     log::info!("collect: on={on}");
-    notify(app, status);
+    announce_on_off(app, status);
     status
 }
 
-/// Pushes a status change to the tray and the frontend.
-pub fn notify(app: &AppHandle, status: CollectStatus) {
+/// Flips collecting (the tray item), then tells the tray and every window.
+pub fn toggle_and_notify(app: &AppHandle) -> CollectStatus {
+    let collect = app.state::<Collect>();
+    let on = collect.toggle();
+    log::info!("collect: on={on}");
+    let status = collect.status();
+    announce_on_off(app, status);
+    status
+}
+
+fn announce_on_off(app: &AppHandle, status: CollectStatus) {
     crate::tray::refresh_tooltip(app);
+    notify(app, status);
+}
+
+/// Tells every window the status changed (the tray only shows on or off, so it is not
+/// touched here).
+pub fn notify(app: &AppHandle, status: CollectStatus) {
     let _ = app.emit("collect-changed", status);
+}
+
+/// After items were deleted: while collecting, drops a gone collected item and tells the windows.
+pub fn refresh_after_delete(app: &AppHandle, store: &Store) {
+    let collect = app.state::<Collect>();
+    if !collect.status().on {
+        return;
+    }
+    let (status, _) = collect.verified_status(store);
+    notify(app, status);
 }
 
 #[cfg(test)]
@@ -124,12 +176,21 @@ mod tests {
     }
 
     #[test]
+    fn toggle_flips_and_resets() {
+        let c = Collect::default();
+        assert!(c.toggle());
+        c.0.lock().unwrap().track(4, 10, 3, true);
+        assert!(!c.toggle());
+        assert_eq!(c.status(), CollectStatus::default());
+    }
+
+    #[test]
     fn set_resets_and_status_serialises_camel_case() {
         let c = Collect::default();
         assert_eq!(c.status(), CollectStatus::default());
-        c.0.lock().unwrap().track(4, 10, 3);
+        c.0.lock().unwrap().track(4, 10, 3, true);
         assert_eq!(c.set(true), CollectStatus { on: true, item_id: None, pieces: 0 });
-        c.0.lock().unwrap().track(4, 10, 3);
+        c.0.lock().unwrap().track(4, 10, 3, true);
         assert_eq!(c.set(false), CollectStatus::default());
         let v = serde_json::to_value(CollectStatus { on: true, item_id: Some(2), pieces: 3 }).unwrap();
         assert_eq!(v, serde_json::json!({ "on": true, "itemId": 2, "pieces": 3 }));

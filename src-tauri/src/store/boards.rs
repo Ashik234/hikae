@@ -151,7 +151,8 @@ impl Store {
         )?;
         tx.execute(
             "UPDATE items_fts SET title = ?1 WHERE rowid = ?2
-               AND (SELECT json_extract(meta_json, '$.secret') FROM items WHERE id = ?2) IS NULL",
+               AND (SELECT json_extract(meta_json, '$.secret') FROM items WHERE id = ?2) IS NULL
+               AND (SELECT kind FROM items WHERE id = ?2) = 'link'",
             params![m.title.as_deref().unwrap_or(""), id],
         )?;
         tx.commit()?;

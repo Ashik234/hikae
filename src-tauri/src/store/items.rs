@@ -442,15 +442,29 @@ impl Store {
     pub fn append_text(&self, id: i64, piece: &str, now_ms: i64) -> Result<Option<usize>, StoreError> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let old: Option<Option<String>> =
-            tx.query_row("SELECT text FROM items WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-        let Some(Some(old)) = old else {
+        let old: Option<(Option<String>, String)> = tx
+            .query_row("SELECT text, kind FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((Some(old), old_kind)) = old else {
             return Ok(None);
         };
         let text = format!("{old}\r\n{piece}");
         let hash = text_hash(&text);
         let dups = ids_of(&tx, "SELECT id FROM items WHERE hash = ?1 AND id != ?2", params![&hash[..], id])?;
+        for dup in &dups {
+            // The absorbed item's boards (Pinned included) now hold the collected item.
+            tx.execute(
+                "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
+                 SELECT board_id, ?1, position FROM board_items WHERE item_id = ?2",
+                params![id, dup],
+            )?;
+        }
         delete_ids(&tx, &dups)?;
+        if old_kind == "link" {
+            // No longer a link: its page title and icon do not describe this text.
+            tx.execute("DELETE FROM link_meta WHERE item_id = ?1", [id])?;
+            tx.execute("UPDATE items_fts SET title = '' WHERE rowid = ?1", [id])?;
+        }
         tx.execute(
             "UPDATE items SET text = ?1, byte_size = ?2, hash = ?3, last_copied_at = ?4,
                               kind = CASE WHEN kind IN ('link', 'color', 'json') THEN 'text' ELSE kind END
@@ -460,6 +474,25 @@ impl Store {
         tx.execute("UPDATE items_fts SET body = ?1 WHERE rowid = ?2", params![text, id])?;
         tx.commit()?;
         Ok(Some(text.len()))
+    }
+
+    /// Whether item `id` still exists.
+    pub fn item_exists(&self, id: i64) -> Result<bool, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)", [id], |r| r.get(0))?)
+    }
+
+    /// A text item's text and whether it is on any board; `None` if it is gone or has no text.
+    pub fn text_and_board_flag(&self, id: i64) -> Result<Option<(String, bool)>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let row: Option<(Option<String>, bool)> = conn
+            .query_row(
+                "SELECT text, EXISTS(SELECT 1 FROM board_items WHERE item_id = ?1) FROM items WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.and_then(|(t, on_board)| t.map(|t| (t, on_board))))
     }
 
     pub fn item_detail(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {

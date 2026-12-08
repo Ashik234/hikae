@@ -255,8 +255,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         Some(TrayAction::Open) => popup::show(app),
         Some(TrayAction::GrabText) => crate::grab::start(app),
         Some(TrayAction::ToggleCollect) => {
-            let on = !collecting(app);
-            crate::collect::set_and_notify(app, on);
+            crate::collect::toggle_and_notify(app);
         }
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),

@@ -586,6 +586,51 @@ fn append_text_missing_item_returns_none() {
 }
 
 #[test]
+fn append_text_moves_the_duplicates_boards_to_the_collected_item() {
+    let t = temp_store();
+    let s = &t.store;
+    let dup = s.insert_or_bump(text("a\r\nb"), 1).unwrap().id;
+    let id = s.insert_or_bump(text("a"), 2).unwrap().id;
+    let board = s.create_board("keep").unwrap().id;
+    s.add_to_board(dup, board).unwrap();
+    s.add_to_board(dup, pinned_id(s)).unwrap();
+    s.append_text(id, "b", 3).unwrap();
+    assert!(s.item_detail(dup).unwrap().is_none());
+    assert_eq!(s.board_item_ids(board).unwrap(), vec![id]);
+    assert_eq!(s.board_item_ids(pinned_id(s)).unwrap(), vec![id]);
+}
+
+#[test]
+fn appending_to_a_link_makes_it_text_without_a_title() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(link("https://example.com/zebrapath"), 1).unwrap().id;
+    s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
+    assert_eq!(fts_count(&t, "Quarterly"), 1);
+    s.append_text(id, "more", 3).unwrap();
+    assert_eq!(fts_count(&t, "Quarterly"), 0);
+    assert!(s.favicon_png(id).unwrap().is_none());
+    // A late title fetch for it no longer reaches the search index.
+    s.set_link_meta(id, titled("Late title"), 4).unwrap();
+    assert_eq!(fts_count(&t, "Late"), 0);
+    assert_eq!(fts_count(&t, "more"), 1);
+}
+
+#[test]
+fn text_and_board_flag_and_item_exists() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("seed"), 1).unwrap().id;
+    assert_eq!(s.text_and_board_flag(id).unwrap(), Some(("seed".to_string(), false)));
+    s.add_to_board(id, pinned_id(s)).unwrap();
+    assert_eq!(s.text_and_board_flag(id).unwrap(), Some(("seed".to_string(), true)));
+    assert!(s.item_exists(id).unwrap());
+    s.delete_item(id).unwrap();
+    assert!(!s.item_exists(id).unwrap());
+    assert_eq!(s.text_and_board_flag(id).unwrap(), None);
+}
+
+#[test]
 fn append_text_absorbs_duplicate() {
     let t = temp_store();
     let s = &t.store;
