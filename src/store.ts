@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { frequentItems, listBoards, searchItems, viewerMode } from './api';
 import type { TextModel, WordRange } from './popup/viewer/textModel';
 import { rangeText } from './popup/viewer/textModel';
-import type { Board, Filter, ItemSummary, OcrWordBox } from './types';
+import type { Board, CollectStatus, Filter, ItemSummary, OcrWordBox } from './types';
 
 export type Zone = 'list' | 'shelf' | 'boards';
 
@@ -73,6 +73,9 @@ export interface PopupState {
   tick(): void;
   /** True from a query/filter/summon change until the matching refresh has landed. */
   pending: boolean;
+  /** Collect mode; off at every startup (not a setting), loaded on popup show and by `collect-changed`. */
+  collect: CollectStatus;
+  setCollect(status: CollectStatus): void;
   setQuery(q: string): void;
   setFilter(f: Filter): void;
   setBoard(id: number | null): void;
@@ -136,6 +139,10 @@ export const usePopupStore = create<PopupState>((set, get) => ({
   frequent: [],
   boards: [],
   pending: false,
+  collect: { on: false, itemId: null, pieces: 0 },
+  setCollect(status) {
+    set({ collect: status });
+  },
 
   setQuery(q) {
     set((s) => ({ query: q, selected: 0, pending: true, navigated: s.navigated && q === s.query }));

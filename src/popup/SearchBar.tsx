@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { setCollect } from '../api';
 import { usePopupStore } from '../store';
 import FilterChips from './FilterChips';
 import { LIST_ID } from './ItemList';
@@ -8,6 +9,7 @@ import { openSettingsFromPopup } from './useKeyboard';
 export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement> }) {
   const query = usePopupStore((s) => s.query);
   const setQuery = usePopupStore((s) => s.setQuery);
+  const collecting = usePopupStore((s) => s.collect.on);
   const activeId = usePopupStore((s) => s.items[s.selected]?.id);
   return (
     <div className="search" data-tauri-drag-region>
@@ -34,6 +36,18 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         onChange={(e) => setQuery(e.target.value)}
       />
       <FilterChips />
+      <button
+        type="button"
+        className="collect-btn"
+        aria-pressed={collecting}
+        title="Collect copies into one item"
+        tabIndex={-1}
+        // Must not pull focus out of the search box.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => void setCollect(!collecting).then((st) => usePopupStore.getState().setCollect(st))}
+      >
+        Collect
+      </button>
       {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
       <button
         type="button"

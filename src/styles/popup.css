@@ -506,3 +506,56 @@
   content: '·';
   margin: 0 6px;
 }
+
+/* Collect mode: top-bar toggle and the banner under the search bar. */
+.collect-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+}
+
+.collect-btn:hover {
+  color: var(--fg);
+}
+
+.collect-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--fg);
+}
+
+.collect-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--selected);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.collect-stop {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: default;
+}
+
+.collect-stop:hover {
+  background: var(--bg-elevated);
+}

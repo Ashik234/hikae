@@ -1,0 +1,93 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { emit } from '@tauri-apps/api/event';
+import { usePopupStore } from '../store';
+import { fakeLayout, makeItem } from '../test-utils';
+import type { CollectStatus } from '../types';
+import Popup from './Popup';
+
+type Call = { cmd: string; args: Record<string, unknown> };
+let calls: Call[];
+let status: CollectStatus;
+let restoreLayout: () => void;
+const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+beforeEach(() => {
+  restoreLayout = fakeLayout();
+  calls = [];
+  status = { on: false, itemId: null, pieces: 0 };
+  usePopupStore.getState().reset();
+  usePopupStore.setState({ items: [], frequent: [], boards: [], collect: status });
+  mockIPC(
+    (cmd, args) => {
+      if (cmd.startsWith('plugin:event')) return 0;
+      calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+      switch (cmd) {
+        case 'search_items':
+          return [makeItem(1)];
+        case 'frequent_items':
+        case 'list_boards':
+          return [];
+        case 'collect_status':
+          return status;
+        case 'set_collect':
+          status = { on: (args as { on: boolean }).on, itemId: null, pieces: 0 };
+          return status;
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+  (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: Record<string, unknown> })
+    .__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener = () => {};
+});
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+  restoreLayout();
+});
+
+test('collect_button_toggles', async () => {
+  render(<Popup />);
+  const btn = await screen.findByRole('button', { name: 'Collect' });
+  const order = Array.from(document.querySelectorAll('.search > *'));
+  expect(order.indexOf(btn)).toBeGreaterThan(order.indexOf(document.querySelector('.chips')!));
+  expect(order.indexOf(btn)).toBeLessThan(order.indexOf(screen.getByRole('button', { name: 'Settings' })));
+  expect(btn).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.click(btn);
+  expect(called('set_collect')).toEqual([{ cmd: 'set_collect', args: { on: true } }]);
+  await vi.waitFor(() => expect(btn).toHaveAttribute('aria-pressed', 'true'));
+  await userEvent.click(btn);
+  expect(called('set_collect')[1].args).toEqual({ on: false });
+});
+
+test('banner_shows_pieces', async () => {
+  render(<Popup />);
+  await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
+  await act(async () => {}); // let the initial status land before overriding it
+  expect(screen.queryByText(/Collecting/)).not.toBeInTheDocument();
+  act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 3 }));
+  expect(screen.getByText('Collecting · 3 pieces')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(called('set_collect')).toEqual([{ cmd: 'set_collect', args: { on: false } }]);
+  await vi.waitFor(() => expect(screen.queryByText(/Collecting/)).not.toBeInTheDocument());
+});
+
+test('one piece is singular', () => {
+  render(<Popup />);
+  act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 1 }));
+  expect(screen.getByText('Collecting · 1 piece')).toBeInTheDocument();
+});
+
+test('status_follows_event', async () => {
+  render(<Popup />);
+  await vi.waitFor(() => expect(called('collect_status').length).toBeGreaterThan(0));
+  // The listener registers asynchronously; keep emitting until it is attached.
+  await vi.waitFor(async () => {
+    await act(() => emit('collect-changed', { on: true, itemId: 2, pieces: 2 }));
+    expect(screen.getByText('Collecting · 2 pieces')).toBeInTheDocument();
+  });
+});

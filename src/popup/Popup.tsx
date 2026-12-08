@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { onPopupShown } from '../api';
+import { collectStatus, onCollectChanged, onPopupShown } from '../api';
 import { usePopupStore } from '../store';
 import BoardPicker from './BoardPicker';
 import BoardsRow from './BoardsRow';
+import CollectBanner from './CollectBanner';
 import ContextMenu from './ContextMenu';
 import FrequentShelf from './FrequentShelf';
 import ItemList from './ItemList';
@@ -61,14 +62,24 @@ export default function Popup() {
 
   useEffect(() => {
     let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    void onPopupShown(() => {
-      playOpening(rootRef.current);
-      inputRef.current?.focus();
-    }).then((un) => (cancelled ? un() : (unlisten = un)));
+    const loadCollect = () =>
+      void collectStatus()
+        .then((st) => !cancelled && st && usePopupStore.getState().setCollect(st))
+        .catch(console.error);
+    const unlisteners: Array<() => void> = [];
+    const keep = (p: Promise<() => void>) => void p.then((un) => (cancelled ? un() : unlisteners.push(un)));
+    keep(
+      onPopupShown(() => {
+        playOpening(rootRef.current);
+        inputRef.current?.focus();
+        loadCollect();
+      }),
+    );
+    keep(onCollectChanged((st) => usePopupStore.getState().setCollect(st)));
+    loadCollect();
     return () => {
       cancelled = true;
-      unlisten?.();
+      unlisteners.forEach((un) => un());
     };
   }, []);
 
@@ -84,6 +95,7 @@ export default function Popup() {
       ) : (
         <>
           <SearchBar inputRef={inputRef} />
+          <CollectBanner />
           {!searching && (
             <div className="strips">
               <FrequentShelf />
