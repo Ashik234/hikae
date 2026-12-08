@@ -144,14 +144,25 @@ fn meta_json(
     v.to_string()
 }
 
+/// Who marked an item as a secret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SecretSource {
+    /// Detected when it was copied.
+    Capture,
+    /// The one-time upgrade pass over older history: tagged `"secret_src": "upgrade"` so a
+    /// later, better detector can unmark what this one got wrong.
+    Upgrade,
+}
+
 /// Marks an existing item as a secret: sets `meta_json.secret`, refreshes `expires_at`
 /// unless the item is on a board (pinned or not; a board item never expires), and empties
-/// its search body.
+/// its search body. A capture-time mark drops an earlier upgrade-pass tag.
 fn mark_existing_secret(
     conn: &Connection,
     id: i64,
     kind: SecretKind,
     expires_at: Option<i64>,
+    source: SecretSource,
 ) -> rusqlite::Result<()> {
     let meta: Option<String> = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0))?;
     let mut v = meta
@@ -162,6 +173,10 @@ fn mark_existing_secret(
         conn.query_row("SELECT EXISTS(SELECT 1 FROM board_items WHERE item_id = ?1)", [id], |r| r.get(0))?;
     let obj = v.as_object_mut().expect("an object");
     obj.insert("secret".into(), serde_json::json!(kind));
+    match source {
+        SecretSource::Upgrade => obj.insert("secret_src".into(), serde_json::json!("upgrade")),
+        SecretSource::Capture => obj.remove("secret_src"),
+    };
     if !on_board {
         match expires_at {
             Some(ms) => obj.insert("expires_at".into(), serde_json::json!(ms)),
@@ -357,7 +372,7 @@ impl Store {
         if let Some(id) = existing {
             tx.execute("UPDATE items SET last_copied_at = ?1 WHERE id = ?2", params![now_ms, id])?;
             if let Some((kind, expires_at)) = item.secret {
-                mark_existing_secret(&tx, id, kind, expires_at)?;
+                mark_existing_secret(&tx, id, kind, expires_at, SecretSource::Capture)?;
             }
             if let Some((original, cleaned)) = &origin {
                 set_existing_origin(&tx, id, original, *cleaned)?;
@@ -599,7 +614,8 @@ impl Store {
     }
 
     /// The one-time pass over history from before secrets were detected: marks text that
-    /// looks like a secret (`secret` only, never `expires_at`) and empties its search body.
+    /// looks like a secret (`secret` and `"secret_src": "upgrade"`, never `expires_at`) and
+    /// empties its search body.
     /// Skips rows already marked, so it is idempotent. Returns how many were marked.
     pub fn mark_existing_secrets(&self) -> Result<usize, StoreError> {
         let mut conn = self.conn.lock().unwrap();
@@ -615,7 +631,7 @@ impl Store {
         let mut marked = 0;
         for (id, text) in rows {
             if let Some(kind) = crate::detect::detect_secret(&text) {
-                mark_existing_secret(&tx, id, kind, None)?;
+                mark_existing_secret(&tx, id, kind, None, SecretSource::Upgrade)?;
                 marked += 1;
             }
         }

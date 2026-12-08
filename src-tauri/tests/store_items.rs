@@ -416,16 +416,17 @@ fn secrets_delete_expired_skips_board_items_even_with_an_expiry() {
 fn secrets_upgrade_pass_marks_but_never_expires() {
     let t = temp_store();
     let s = &t.store;
-    let body = format!("{}zz", secret_text());
-    let id = s.insert_or_bump(text(&body), 1).unwrap().id;
+    // A ghp_ token is exactly 36 characters after the prefix (was secret_text() + "zz").
+    let body = concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRS");
+    let id = s.insert_or_bump(text(body), 1).unwrap().id;
     let other = s.insert_or_bump(text("just notes"), 1).unwrap().id;
-    assert_eq!(fts_count(&t, "ghp_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3zz"), 1);
+    assert_eq!(fts_count(&t, body), 1);
     assert_eq!(s.mark_existing_secrets().unwrap(), 1);
     let sum = s.item_detail(id).unwrap().unwrap().summary;
     assert!(sum.secret.is_some());
     assert_eq!(sum.expires_at, None);
     assert!(s.item_detail(other).unwrap().unwrap().summary.secret.is_none());
-    assert_eq!(fts_count(&t, "ghp_aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3zz"), 0);
+    assert_eq!(fts_count(&t, body), 0);
     assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
     assert_eq!(s.mark_existing_secrets().unwrap(), 0, "idempotent");
 }
@@ -441,4 +442,65 @@ fn secrets_turning_off_clears_expiries() {
     assert!(s.item_detail(a).unwrap().unwrap().summary.secret.is_some(), "still marked");
     assert_eq!(s.next_secret_expiry().unwrap(), None);
     assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+}
+
+fn meta_of(t: &common::TempStore, id: i64) -> serde_json::Value {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    let m: String = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    serde_json::from_str(&m).unwrap()
+}
+
+#[test]
+fn secrets_upgrade_marks_carry_their_source_capture_marks_do_not() {
+    let t = temp_store();
+    let s = &t.store;
+    let upgraded = s.insert_or_bump(text(&secret_text()), 1).unwrap().id;
+    let captured = s.insert_or_bump(secret_item(concat!("gh", "p_OvdPPK30tl5uzyfr8qzy3MpgTWjVMC8c3Rdp"), Some(100)), 1).unwrap().id;
+    assert_eq!(s.mark_existing_secrets().unwrap(), 1);
+    assert_eq!(meta_of(&t, upgraded)["secret_src"], "upgrade");
+    assert!(meta_of(&t, captured).get("secret_src").is_none());
+    // Copying an upgrade-marked secret again marks it at capture time: the source goes.
+    s.insert_or_bump(secret_item(&secret_text(), Some(100)), 2).unwrap();
+    assert!(meta_of(&t, upgraded).get("secret_src").is_none());
+    assert_eq!(meta_of(&t, upgraded)["secret"], "apiKey");
+}
+
+#[test]
+fn secrets_upgrade_pass_marks_only_real_secrets() {
+    let t = temp_store();
+    let s = &t.store;
+    let everyday = [
+        "2026-12-08-v0.1.4-design.md",
+        "report-2024-final-v3.docx",
+        "invoice_2024_03_customer.pdf",
+        "IMG_20241208_153045_HDR.jpg",
+        "feat/add-login-page-2024-v2",
+        "ID-16012-fix-dashboard-crash",
+        "ABC-1234-fix-login-redirect",
+        "useEffectHookForUser42Data",
+        "MyComponent.test.tsx:42:13",
+        "Hikae_0.1.4_x64-setup.exe",
+        "getUserProfileById2AndCacheTheResultForLater",
+        "example.com/products/sk-hynix-platinum-p41-2tb",
+        "npm_config_cache_directory_override_path",
+        "1733650000008",
+        "490154203237518",
+    ];
+    let positives = [
+        concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRS"),
+        "dHnEiTvf2SeCXuLTQjdlblvnUj0mf2kbAqpa8rPu",
+        "5555 5555 5555 4444",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    ];
+    let plain: Vec<i64> = everyday.iter().map(|e| s.insert_or_bump(text(e), 1).unwrap().id).collect();
+    let secret: Vec<i64> = positives.iter().map(|p| s.insert_or_bump(text(p), 1).unwrap().id).collect();
+    assert_eq!(s.mark_existing_secrets().unwrap(), positives.len());
+    for (id, e) in plain.iter().zip(everyday) {
+        assert!(s.item_detail(*id).unwrap().unwrap().summary.secret.is_none(), "case: {e}");
+    }
+    for id in secret {
+        assert!(s.item_detail(id).unwrap().unwrap().summary.secret.is_some());
+        assert_eq!(meta_of(&t, id)["secret_src"], "upgrade");
+    }
 }

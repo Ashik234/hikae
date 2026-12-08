@@ -1,11 +1,22 @@
 use crate::model::{Detected, ItemKind, SecretKind};
 
+/// Longer text is a document, not a secret (a 60-line `.env` is a deliberate miss).
 const MAX_SECRET_LINES: usize = 50;
+/// A PEM private key is allowed up to this many lines (a 4096-bit RSA key is about 51).
+const MAX_PEM_LINES: usize = 200;
 
 /// Spot likely secrets in copied text. Never logs or stores the text.
 pub fn detect_secret(text: &str) -> Option<SecretKind> {
     let t = text.trim();
-    if t.is_empty() || t.lines().count() > MAX_SECRET_LINES {
+    if t.is_empty() {
+        return None;
+    }
+    let lines = t.lines().count();
+    // Before the general cap: a real key block is often longer than 50 lines.
+    if lines <= MAX_PEM_LINES && is_pem_private_key(t) {
+        return Some(SecretKind::PrivateKey);
+    }
+    if lines > MAX_SECRET_LINES {
         return None;
     }
     if has_private_key_header(t) {
@@ -33,53 +44,169 @@ fn has_private_key_header(t: &str) -> bool {
     })
 }
 
+/// The label of a `-----BEGIN <label>-----` line whose label ends in "PRIVATE KEY".
+fn private_key_label(line: &str) -> Option<&str> {
+    let label = line.trim().strip_prefix("-----BEGIN ")?.strip_suffix("-----")?;
+    label.ends_with("PRIVATE KEY").then_some(label)
+}
+
+/// A PEM private key: the text starts with its BEGIN line, or holds a BEGIN line followed
+/// later by the matching END line. A document that merely mentions the header is not one.
+fn is_pem_private_key(t: &str) -> bool {
+    let lines: Vec<&str> = t.lines().collect();
+    if lines.first().and_then(|l| private_key_label(l)).is_some() {
+        return true;
+    }
+    lines.iter().enumerate().any(|(i, l)| {
+        private_key_label(l).is_some_and(|label| {
+            let end = format!("-----END {label}-----");
+            lines[i + 1..].iter().any(|m| m.trim() == end)
+        })
+    })
+}
+
 fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'
 }
 
-/// (prefix, minimum count of token chars after it, require upper/digit only)
+/// What may follow a known prefix.
+#[derive(Clone, Copy)]
+enum Body {
+    /// Letters and digits only.
+    Alnum,
+    /// Uppercase letters and digits only (AWS access key ids).
+    UpperDigit,
+    /// Letters, digits, `-` and `_`, nothing more asked (fixed-length formats).
+    Token,
+    /// Letters, digits, `-` and `_`; must hold letters and digits and must not read as a
+    /// word slug ([`looks_like_identifier`]), so "sk-hynix-platinum-p41" is not a key.
+    Mixed,
+}
+
+#[derive(Clone, Copy)]
+enum Len {
+    Exact(usize),
+    AtLeast(usize),
+}
+
+/// Known token formats: prefix, what follows it, and its length after the prefix.
+const PREFIXES: &[(&str, Body, Len)] = &[
+    ("ghp_", Body::Alnum, Len::Exact(36)),
+    ("gho_", Body::Alnum, Len::Exact(36)),
+    ("ghu_", Body::Alnum, Len::Exact(36)),
+    ("ghs_", Body::Alnum, Len::Exact(36)),
+    ("ghr_", Body::Alnum, Len::Exact(36)),
+    ("npm_", Body::Alnum, Len::Exact(36)),
+    ("AKIA", Body::UpperDigit, Len::Exact(16)),
+    ("AIza", Body::Token, Len::Exact(35)),
+    ("sk_live_", Body::Alnum, Len::AtLeast(24)),
+    ("sk_test_", Body::Alnum, Len::AtLeast(24)),
+    ("rk_live_", Body::Alnum, Len::AtLeast(24)),
+    ("rk_test_", Body::Alnum, Len::AtLeast(24)),
+    ("github_pat_", Body::Mixed, Len::AtLeast(22)),
+    ("glpat-", Body::Mixed, Len::AtLeast(20)),
+    ("sk-", Body::Mixed, Len::AtLeast(20)),
+    ("xoxa-", Body::Mixed, Len::AtLeast(8)),
+    ("xoxb-", Body::Mixed, Len::AtLeast(8)),
+    ("xoxp-", Body::Mixed, Len::AtLeast(8)),
+    ("xoxr-", Body::Mixed, Len::AtLeast(8)),
+    ("pypi-", Body::Mixed, Len::AtLeast(50)),
+];
+
 fn has_known_prefix(t: &str) -> bool {
-    const RULES: &[(&str, usize, bool)] = &[
-        ("ghp_", 36, false),
-        ("gho_", 36, false),
-        ("ghu_", 36, false),
-        ("ghs_", 36, false),
-        ("ghr_", 36, false),
-        ("github_pat_", 22, false),
-        ("glpat-", 20, false),
-        ("sk-", 20, false),
-        ("xoxa-", 8, false),
-        ("xoxb-", 8, false),
-        ("xoxp-", 8, false),
-        ("xoxr-", 8, false),
-        ("AKIA", 16, true),
-        ("AIza", 35, false),
-        ("npm_", 36, false),
-        ("pypi-", 50, false),
-    ];
-    for &(prefix, min, upper_digit) in RULES {
-        for (i, _) in t.match_indices(prefix) {
+    PREFIXES.iter().any(|&(prefix, body, len)| {
+        t.match_indices(prefix).any(|(i, _)| {
             // The prefix must start a word, so "task-..." is not "sk-...".
             let boundary = t[..i].chars().next_back().is_none_or(|c| !c.is_ascii_alphanumeric());
-            if !boundary {
-                continue;
-            }
             let rest = &t[i + prefix.len()..];
-            let run: Vec<char> = rest.chars().take_while(|&c| is_token_char(c)).collect();
-            if upper_digit {
-                let n = run
-                    .iter()
-                    .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-                    .count();
-                if n >= min {
-                    return true;
-                }
-            } else if run.len() >= min {
-                return true;
+            let run = &rest[..rest.find(|c| !is_token_char(c)).unwrap_or(rest.len())];
+            boundary && prefix_body_matches(run, body, len)
+        })
+    })
+}
+
+/// `run` is every token character after the prefix (ASCII, so `len` counts characters).
+fn prefix_body_matches(run: &str, body: Body, len: Len) -> bool {
+    let len_ok = match len {
+        Len::Exact(n) => run.len() == n,
+        Len::AtLeast(n) => run.len() >= n,
+    };
+    len_ok
+        && match body {
+            Body::Alnum => run.bytes().all(|c| c.is_ascii_alphanumeric()),
+            Body::UpperDigit => run.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()),
+            Body::Token => true,
+            Body::Mixed => {
+                run.bytes().any(|c| c.is_ascii_alphabetic())
+                    && run.bytes().any(|c| c.is_ascii_digit())
+                    && !looks_like_identifier(run)
             }
         }
+}
+
+/// Splits `t` into runs of ASCII letters or digits: at every other character, between a
+/// letter and a digit, before an uppercase letter that follows a lowercase one, and before
+/// the last capital of a capital run that goes on in lowercase ("HTMLParser" -> "HTML",
+/// "Parser").
+fn segments(t: &str) -> Vec<&str> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, &c) in b.iter().enumerate() {
+        if !c.is_ascii_alphanumeric() {
+            if let Some(s) = start.take() {
+                out.push(&t[s..i]);
+            }
+            continue;
+        }
+        let Some(s) = start else {
+            start = Some(i);
+            continue;
+        };
+        let prev = b[i - 1];
+        let next = b.get(i + 1).copied().unwrap_or(0);
+        let split = prev.is_ascii_digit() != c.is_ascii_digit()
+            || (prev.is_ascii_lowercase() && c.is_ascii_uppercase())
+            || (prev.is_ascii_uppercase() && c.is_ascii_uppercase() && next.is_ascii_lowercase());
+        if split {
+            out.push(&t[s..i]);
+            start = Some(i);
+        }
     }
-    false
+    if let Some(s) = start {
+        out.push(&t[s..]);
+    }
+    out
+}
+
+/// Whether `t` reads as a name built from words (an identifier, a file or branch name, a
+/// slug) rather than random characters: at least 3/4 of its letters sit in word-like
+/// segments, that is 3+ letters with a vowel (a, e, i, o, u, y) or an all-capital acronym.
+/// Digit runs don't count either way. Random base62 of 32+ characters scores far lower.
+fn looks_like_identifier(t: &str) -> bool {
+    let (mut letters, mut wordy) = (0usize, 0usize);
+    for s in segments(t) {
+        if s.as_bytes()[0].is_ascii_digit() {
+            continue;
+        }
+        letters += s.len();
+        let has_vowel = s.bytes().any(|c| b"aeiouyAEIOUY".contains(&c));
+        let acronym = s.bytes().all(|c| c.is_ascii_uppercase());
+        if s.len() >= 3 && (has_vowel || acronym) {
+            wordy += s.len();
+        }
+    }
+    wordy * 4 >= letters * 3
+}
+
+/// Ends in `.` + 1-5 letters or digits, at least one a letter ("report.docx", "a.tar.gz").
+fn has_file_extension(t: &str) -> bool {
+    t.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty()
+            && (1..=5).contains(&ext.len())
+            && ext.bytes().all(|c| c.is_ascii_alphanumeric())
+            && ext.bytes().any(|c| c.is_ascii_alphabetic())
+    })
 }
 
 fn is_jwt(t: &str) -> bool {
@@ -106,7 +233,7 @@ fn is_card(t: &str) -> bool {
             return false;
         }
     }
-    if prev_sep || !(13..=19).contains(&digits.len()) {
+    if prev_sep || !(13..=19).contains(&digits.len()) || !card_network_matches(&digits) {
         return false;
     }
     let sum: u32 = digits
@@ -123,6 +250,25 @@ fn is_card(t: &str) -> bool {
         })
         .sum();
     sum.is_multiple_of(10)
+}
+
+/// A real card network's number prefix (IIN) with a length that network issues.
+fn card_network_matches(d: &[u32]) -> bool {
+    let n = d.len();
+    let lead = |k: usize| d.iter().take(k).fold(0u32, |a, &x| a * 10 + x);
+    let between = |k: usize, lo: u32, hi: u32| (lo..=hi).contains(&lead(k));
+    let visa = lead(1) == 4;
+    let mastercard = between(2, 51, 55) || between(4, 2221, 2720);
+    let amex = matches!(lead(2), 34 | 37);
+    let diners = between(3, 300, 305) || matches!(lead(2), 36 | 38);
+    let discover = lead(4) == 6011 || between(3, 644, 649) || lead(2) == 65;
+    let jcb = between(4, 3528, 3589);
+    let unionpay = lead(2) == 62;
+    (visa && matches!(n, 13 | 16 | 19))
+        || (mastercard && n == 16)
+        || (amex && n == 15)
+        || (diners && (14..=19).contains(&n))
+        || ((discover || jcb || unionpay) && (16..=19).contains(&n))
 }
 
 fn is_uuid_shaped(t: &str) -> bool {
@@ -169,27 +315,26 @@ fn shannon_entropy(t: &str) -> f64 {
         .sum()
 }
 
+/// A random-looking token with no known prefix: 32-200 characters with no whitespace or
+/// `:`, upper- and lowercase letters and digits, entropy >= 3.5 bits per character, and not
+/// a path, email, file name, hex digest, UUID or word-built identifier. `/` is allowed (a
+/// base64 secret holds it); a path's `/`-separated words are caught by the identifier test.
 fn is_high_entropy_token(t: &str) -> bool {
     let len = t.chars().count();
-    if !(24..=200).contains(&len) || t.chars().any(char::is_whitespace) {
+    if !(32..=200).contains(&len) || t.chars().any(|c| c.is_whitespace() || c == ':') {
         return false;
     }
-    if t.contains("://") || looks_like_path(t) || looks_like_email(t) {
+    if looks_like_path(t) || looks_like_email(t) || has_file_extension(t) {
         return false;
     }
     if t.chars().all(|c| c.is_ascii_hexdigit()) || is_uuid_shaped(t) {
         return false;
     }
-    let classes = [
-        t.chars().any(|c| c.is_uppercase()),
-        t.chars().any(|c| c.is_lowercase()),
-        t.chars().any(|c| c.is_ascii_digit()),
-        t.chars().any(|c| !c.is_alphanumeric()),
-    ]
-    .iter()
-    .filter(|&&x| x)
-    .count();
-    classes >= 3 && shannon_entropy(t) >= 3.5
+    let has = |f: fn(&u8) -> bool| t.as_bytes().iter().any(f);
+    if !(has(u8::is_ascii_uppercase) && has(u8::is_ascii_lowercase) && has(u8::is_ascii_digit)) {
+        return false;
+    }
+    shannon_entropy(t) >= 3.5 && !looks_like_identifier(t)
 }
 
 /// Classify clipboard text. Order: empty -> link -> color -> json -> code -> text.
@@ -354,10 +499,12 @@ DEBUG=1", "a1B2c3D4".repeat(3));
         let cases = [
             format!("ghp_{}", "aB3".repeat(12)),
             format!("github_pat_11ABC{}", "x9Y".repeat(10)),
-            format!("glpat-{}", "q".repeat(20)),
+            // Was "glpat-" + 20 x "q": a letters-only run no longer counts (I3).
+            concat!("gl", "pat-by9oZnS8yeWX_2YCpI6Y").to_string(),
             format!("sk-ant-{}", "k7".repeat(20)),
-            "xoxb-123-456-abc".to_string(),
-            "AKIAIOSFODNN7EXAMPLE".to_string(),
+            // Was "xoxb-123-456-abc", which now reads as a slug (I3); a real-format token:
+            concat!("xo", "xb-2048123456-1234567890123-5VrMxd3IE7WmaJZbc3HwvDf4").to_string(),
+            concat!("AK", "IAIOSFODNN7EXAMPLE").to_string(),
             format!("AIza{}", "Z".repeat(35)),
             env,
         ];
@@ -389,11 +536,13 @@ MIIEabc
 
     #[test]
     fn detects_high_entropy_token() {
-        assert_eq!(detect_secret("aZ3$kP9!qL2@xV7#mN4%tR8&"), Some(SecretKind::Token));
+        // Was 24 characters; the high-entropy floor is now 32 (C1).
+        assert_eq!(detect_secret("aZ3$kP9!qL2@xV7#mN4%tR8&wB5^yC6*"), Some(SecretKind::Token));
     }
 
     #[test]
     fn does_not_flag_common_non_secrets() {
+        // Deliberate false negative: the spec's 50-line cap skips this 60+ line `.env`.
         let long_env = format!("{}
 API_KEY=sk-live_{}
 ", "A=1
@@ -411,6 +560,208 @@ API_KEY=sk-live_{}
         ];
         for c in &cases {
             assert_eq!(detect_secret(c), None, "case: {}", c.len());
+        }
+    }
+
+    /// Everyday text that the old "3 of 4 classes + entropy" rule masked.
+    const EVERYDAY: &[&str] = &[
+        // The reviewer's corpus, verbatim.
+        "2026-12-08-v0.1.4-design.md",
+        "report-2024-final-v3.docx",
+        "invoice_2024_03_customer.pdf",
+        "IMG_20241208_153045_HDR.jpg",
+        "feat/add-login-page-2024-v2",
+        "ID-16012-fix-dashboard-crash",
+        "ABC-1234-fix-login-redirect",
+        "useEffectHookForUser42Data",
+        "MyComponent.test.tsx:42:13",
+        "Hikae_0.1.4_x64-setup.exe",
+        // The rest of the reviewer's measurement set.
+        "Screenshot_2024-12-08-15-30.png",
+        "my-feature-branch-name-2024-v2",
+        "2026-12-08T10:30:00.000Z",
+        "getUserById2AndCacheResult",
+        "node_modules/@types/react",
+        "package-lock.json@3.2.1-beta",
+        "Hikae_0.1.4_x64_en-US.msi",
+        "rukkor-web/apps/web/src/index.ts",
+        "C3PO-R2D2-BB8-K2SO-droids!",
+        // Same families, 32+ characters so the length floor alone does not save them.
+        "useEffectHookForUser42DataLoaderWithRetryV2",
+        "getUserProfileById2AndCacheTheResultForLater",
+        "TestUserCreateWithValidEmail42ReturnsCreated",
+        "AbstractSingletonProxyFactoryBean2Configuration",
+        "HTMLToPDFConverterForSVG2024Files",
+        "XMLHttpRequestPolyfillForIE11Support",
+        "OAuth2PKCEFlowWithS3BucketUploadTest",
+        "ID-16012-fix-dashboard-crash-on-login-page-v2",
+        "PROJ-1234_Implement_User_Authentication_v2_Final",
+        "FEATURE_FLAG_enable_dark_mode_2024_v3_Rollout",
+        "Q3-2024-Sales-Report-EMEA-NA-APAC-v2",
+        "release-2024.12.08-HikaeClipboard-Win64-Build7",
+        "Order-2024-000123-Customer-JohnSmith-Invoice42",
+        "feature/JIRA-4821-add-OAuth2-login-for-Admins",
+        "apps/web/src/features/Billing2024/InvoiceList",
+        "src/components/UserProfileCard2024/index.tsx",
+        "Screenshot_2024-12-08_at_15.30.45_Final_V2.png",
+        "Hikae_0.1.4_x64_en-US-Setup-Release-Build.msi",
+        "UserProfileCardWithAvatar2024.stories.tsx",
+        "src/popup/ItemList.tsx:128:17",
+        "SettingsPrivacyPanel2024Component.test.tsx:42:13",
+        "iPhone15ProMaxCaseClearMagSafeCompatible2024",
+    ];
+
+    #[test]
+    fn identifier_segments() {
+        assert_eq!(segments("HTMLParser2Go_v3-x"), ["HTML", "Parser", "2", "Go", "v", "3", "x"]);
+        assert_eq!(segments("useEffect東京Hook"), ["use", "Effect", "Hook"]);
+        assert!(looks_like_identifier("useEffectHookForUser42DataLoaderWithRetryV2"));
+        assert!(!looks_like_identifier("GkRcI1RxuhNCoMHHM3PPNqK4C6L7Ozxe"));
+    }
+
+    #[test]
+    fn everyday_identifiers_file_names_and_branches_are_not_secrets() {
+        for c in EVERYDAY {
+            assert_eq!(detect_secret(c), None, "case: {c}");
+        }
+    }
+
+    /// Fixed random literals (generated once, offline): the rule must keep flagging these.
+    #[test]
+    fn random_tokens_are_still_detected() {
+        let cases = [
+            "GkRcI1RxuhNCoMHHM3PPNqK4C6L7Ozxe",                                 // base62, 32
+            "dHnEiTvf2SeCXuLTQjdlblvnUj0mf2kbAqpa8rPu",                         // base62, 40
+            "7AutFjyrVUdNbUuqne1UkW5AriAKZVolLEwxjADSLGVDV2FLKsXaH3QKPZjRii8W", // base62, 64
+            "oLlfzcSTnEsV4cvJRU2yxO4/+dczs4DPvJa7NZ6E",                         // AWS-secret style
+            "aZ3$kP9!qL2@xV7#mN4%tR8&wB5^yC6*",                                 // with symbols, 32
+        ];
+        for c in cases {
+            assert_eq!(detect_secret(c), Some(SecretKind::Token), "case: {c}");
+        }
+    }
+
+    #[test]
+    fn real_format_prefix_tokens_are_detected() {
+        let cases = [
+            concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRS").to_string(),
+            concat!("gh", "o_OvdPPK30tl5uzyfr8qzy3MpgTWjVMC8c3Rdp").to_string(),
+            concat!("gi", "thub_pat_SccAxC31IcniM94hRbkEkj_8geVInSnmSF76sHvz4WfAhVAxzeuqSlbJSpMBNkgaZUMHCv78J0KQ2MSCHH").to_string(),
+            concat!("np", "m_RziqHlUrt4eugUjjNJ5aHBDcV26LWIbLnJ8s").to_string(),
+            concat!("AK", "IAAC1RR6EJW7OCSKLA").to_string(),
+            concat!("AI", "zajj2tF7Rb7QyMXmZ8mAakhmN2l5XxmDjv8H8").to_string(),
+            concat!("sk", "-proj-RpdanWnm5olffvQyQheIn6Iuf7FILfIR2MTDJhdn-DPk28c2gijCZqNX5b-NmTCMZFPbfv3OoKKV541CTbg-F71HgEsRemkToKp1weMLS5ndWE-m53CJLDdSlZ-vrlfdhLX8ayKcHDJZdM1z956cSZO9UUg4").to_string(),
+            concat!("sk", "-ant-api03-1Pifq1eAfweiNcjp5rIIg-yBJTDrdk-ZYReyK8uxFutIl9DSFlE3VPxixl5wqmiBRYMK6OKSK531z1Ka4ghg9sbeoX7X5-4KrXhCAA").to_string(),
+            concat!("sk", "_live_ueT9a598ggfLoUCxLj9qIHuB").to_string(),
+            concat!("STRIPE_SECRET_KEY=sk", "_test_ueT9a598ggfLoUCxLj9qIHuBmJyRyVIZPAvxdX1OKFI5LgOczhpkIoE1cp52qKs7MfC7QX79LNpLt4OFD7Alrj8G6X2QBlyv5pF").to_string(),
+            concat!("xo", "xb-2048123456-1234567890123-5VrMxd3IE7WmaJZbc3HwvDf4").to_string(),
+            concat!("gl", "pat-by9oZnS8yeWX_2YCpI6Y").to_string(),
+        ];
+        for c in &cases {
+            assert_eq!(detect_secret(c), Some(SecretKind::ApiKey), "case: {c}");
+        }
+        assert_eq!(
+            detect_secret("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"),
+            Some(SecretKind::Token)
+        );
+        assert_eq!(detect_secret("4111 1111 1111 1111"), Some(SecretKind::Card));
+    }
+
+    #[test]
+    fn prefix_slugs_are_not_secrets() {
+        let cases = [
+            "example.com/products/sk-hynix-platinum-p41-2tb",
+            "npm_config_cache_directory_override_path",
+            "https://shop.example.com/sk-ii-facial-treatment-essence-230ml",
+            "sk-proj-2024-roadmap-and-quarterly-planning-v2",
+            "xoxb-123-456-abc",
+        ];
+        for c in cases {
+            assert_eq!(detect_secret(c), None, "case: {c}");
+        }
+        // Fixed-length formats: one character short or long is not the format (such a
+        // random run may still be caught as a plain token, but not as an API key).
+        for c in [concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLR"), concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRSx")] {
+            assert!(!has_known_prefix(c), "case: {c}");
+        }
+    }
+
+    fn pem(lines: usize) -> String {
+        let label = format!("RSA {}", "PRIVATE KEY");
+        let mut s = format!("-----BEGIN {label}-----\n");
+        for _ in 0..lines - 2 {
+            s.push_str("MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun\n");
+        }
+        s.push_str(&format!("-----END {label}-----"));
+        s
+    }
+
+    #[test]
+    fn long_pem_private_keys_are_detected() {
+        assert_eq!(pem(52).lines().count(), 52);
+        assert_eq!(detect_secret(&pem(52)), Some(SecretKind::PrivateKey));
+        assert_eq!(detect_secret(&pem(100)), Some(SecretKind::PrivateKey));
+        assert_eq!(detect_secret(&format!("\n  {}\n", pem(200))), Some(SecretKind::PrivateKey));
+        assert_eq!(detect_secret(&pem(201)), None, "over the PEM cap");
+    }
+
+    #[test]
+    fn long_document_quoting_a_key_header_is_not_a_secret() {
+        let mut doc = String::new();
+        for i in 0..60 {
+            doc.push_str(&format!("Line {i} of the deployment notes.\n"));
+        }
+        doc.push_str(&format!("Keys start with -----BEGIN RSA {}----- in the file.\n", "PRIVATE KEY"));
+        doc.push_str(&format!("-----BEGIN RSA {}-----\n", "PRIVATE KEY"));
+        for i in 0..59 {
+            doc.push_str(&format!("More notes, line {i}.\n"));
+        }
+        assert_eq!(doc.lines().count(), 121);
+        assert_eq!(detect_secret(&doc), None);
+    }
+
+    #[test]
+    fn general_line_cap_boundary() {
+        let with_lines = |n: usize| {
+            let mut s = concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRS\n").to_string();
+            for i in 1..n {
+                s.push_str(&format!("note {i}\n"));
+            }
+            assert_eq!(s.trim().lines().count(), n);
+            s
+        };
+        assert_eq!(detect_secret(&with_lines(49)), Some(SecretKind::ApiKey));
+        assert_eq!(detect_secret(&with_lines(50)), Some(SecretKind::ApiKey));
+        assert_eq!(detect_secret(&with_lines(51)), None);
+    }
+
+    #[test]
+    fn card_needs_a_network_prefix_and_length() {
+        for c in ["4111 1111 1111 1111", "5555 5555 5555 4444", "3782 822463 10005", "6011 1111 1111 1117"] {
+            assert_eq!(detect_secret(c), Some(SecretKind::Card), "case: {c}");
+        }
+        // A Luhn-valid epoch-ms timestamp, a Luhn-valid IMEI, an order number.
+        for c in ["1733650000008", "1733650000000", "490154203237518", "112-4567890-1234567"] {
+            assert_eq!(detect_secret(c), None, "case: {c}");
+        }
+    }
+
+    #[test]
+    fn card_networks_by_prefix_and_length() {
+        // Prefix and length alone; Luhn is checked separately.
+        let yes = [
+            ("4111111111111", true), ("4111111111111111", true), ("4111111111111111111", true),
+            ("411111111111111", false), // Visa is never 15
+            ("5105105105105100", true), ("2221000000000009", true), ("2720990000000000", true),
+            ("2721000000000000", false), ("5605105105105100", false),
+            ("378282246310005", true), ("371449635398431", true), ("3782822463100055", false),
+            ("6011111111111117", true), ("6445644564456445", true), ("6500000000000000000", true),
+            ("3530111333300000", true), ("3600000000000000", true), ("30569309025904", true),
+            ("6200000000000000", true), ("1733650000008", false), ("490154203237518", false),
+        ];
+        for (digits, want) in yes {
+            let d: Vec<u32> = digits.chars().map(|c| c.to_digit(10).unwrap()).collect();
+            assert_eq!(card_network_matches(&d), want, "case: {digits}");
         }
     }
 }
