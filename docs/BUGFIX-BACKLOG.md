@@ -47,3 +47,27 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [x] OCR: word boxes are scaled back with the width ratio only, so the y axis can be off by the downscale rounding (`ocr.rs:87`). Scale x/w and y/h separately.
 - [x] OCR backfill: a re-scan that finds no text overwrites the old OCR text with an empty one, removing it from search (`ocr.rs` `backfill_step_with`, `store/boards.rs:173` `set_ocr`). Keep the old text when the new one is empty.
 - [ ] v0.1.3 part 2 minors (deferred): a secondary overlay that never loads isn't caught by the watchdog; `focus_lost` from a closing page could hit a new session; `isClick` is measured in CSS px; no tests for the generation, watchdog or blur paths; the `CreateCompatibleDC` result is unchecked; the negative-origin test only documents behaviour; an OCR error maps to "No text found"; "Copied N words" still shows when the clipboard write failed (fixed in v0.1.4, X2); missing tests for the image-note paths.
+
+## From v0.1.5 (Y1–Y5 done in v0.1.5)
+
+- [x] Y1 trailing-newline link dedupe, Y2 stray `&` after cleaning, Y3 PGP private key detection, Y4 viewer text panel by keyboard, Y5 secret links findable by page title: all fixed in v0.1.5.
+
+## Deferred from v0.1.5
+
+- [ ] FTS MATCH search path has no explicit secret filter (harmless today: every secret's FTS columns are empty).
+- [ ] Viewer text list: no Home/End; the per-line copy buttons are mouse-only.
+- [ ] Quick paste: the skip when Hikae is in front returns a ClipboardOnly outcome.
+- [ ] Collect:
+  - an adopted item added to a board mid-session keeps being appended to;
+  - a copied board position may tie;
+  - a combined seed item keeps no link or colour metadata.
+- [ ] Collect UI:
+  - no collect indicator inside the image viewer;
+  - the singular-piece test lacks an await.
+- [ ] Queue:
+  - a second Ctrl+V during a re-arm can repeat an item;
+  - an item deleted mid-queue ends the queue;
+  - a busy clipboard on the very first arm fails the start;
+  - no test for the `start_paste_queue` failure note.
+- [ ] Multi-select: Ctrl+Space is swallowed in every zone; no `file` kind exists for the Paste all check.
+- [ ] Y1–Y3 test gaps: no `pgp(201)` or mid-document PGP tests; no test for a fragment-only removal combined with `&&`.

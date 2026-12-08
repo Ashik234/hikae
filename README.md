@@ -60,6 +60,17 @@ encrypted.
   copied links, and the original is kept: right-click › **Paste original link**, or **Show
   original** in the preview. To clean the clipboard too, turn on **Settings › Privacy › Links ›
   Also clean the clipboard right away**.
+- **Paste queue.** **Ctrl+click** several items in the popup, then **Enter** pastes them all
+  on separate lines (text only), or **Ctrl+Enter** pastes them one by one: each **Ctrl+V**
+  pastes the next item, in the order you picked them. The tray shows "Paste queue 2 of 5",
+  and a copy from another app ends the queue and is saved as usual. The queue never adds
+  items to history or Win+V.
+- **Collect copies.** Turn on **Tray › Collect copies** (or the Collect button in the popup)
+  and each copy is added to one growing item, one per line. Gather bits from several places,
+  then paste once. Secrets are never added.
+- **Quick paste hotkeys.** In **Settings › General › Quick paste**, turn on global keys
+  (Ctrl+Alt+1–9 by default) that paste the first nine items of a board into the app you are
+  in, without opening the popup. Off by default.
 - **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
   you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
   default), can be paused from the tray, and encrypts its database at rest.

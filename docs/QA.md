@@ -474,3 +474,80 @@ Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4
       text" and no history item appears (check this only if it happens).
 - [ ] **Shift cursor**: in the viewer, press Shift without moving the mouse. The cursor
       changes at once.
+
+## v0.1.5 owner checks
+
+Paste queue, collect mode, quick paste and five fixes. Tick them after installing v0.1.5.
+
+### Paste queue
+
+The one-by-one paste uses Windows delayed rendering, which has never been run on a real
+desktop. Check it by hand in more than one app.
+
+- [ ] **Paste all**: in the popup, Ctrl+click 3 text items, then press Enter. They paste into
+      Notepad on 3 lines.
+- [ ] **One by one**: Ctrl+click 3 items, press Ctrl+Enter in a form. Item 1 pastes. Ctrl+V in
+      the next field pastes item 2, then Ctrl+V in the next pastes item 3, in pick order.
+- [ ] **Across apps**: repeat the one-by-one paste in Notepad, in a browser text field and in
+      Word (or another rich-text app). One Ctrl+V pastes exactly one item each time.
+- [ ] **First item**: the first item is also served by delayed rendering, so Ctrl+V after
+      starting the queue pastes item 1 (when you did not paste it at once).
+- [ ] **Tray tooltip**: while a queue runs, the tray tooltip shows "Paste queue 2 of 5" (your
+      numbers) and follows each paste.
+- [ ] **Foreign copy ends it**: copy something else mid-queue. The queue ends silently and the
+      new copy is saved to history.
+- [ ] **Stop from the banner**: click "Stop" in the popup banner. The queue ends and the next
+      item stays on the clipboard.
+- [ ] **Stop from the tray**: tray "Stop paste queue" does the same.
+- [ ] **Quit**: quit Hikae while a queue is running. The clipboard still holds the current item.
+- [ ] **Image item**: an image in the queue pastes as an image (for example into Paint or Word).
+- [ ] **Invisible in history**: nothing the queue writes appears as a new Hikae item or in
+      Win+V history.
+- [ ] **Update waits**: a silent auto-update waits while a queue runs (check this only if an
+      update arrives).
+- [ ] **Busy clipboard**: if another app holds the clipboard during a re-arm, Hikae retries up
+      to 3 times, 300 ms apart, before the queue ends (hard to trigger; check only if it
+      happens).
+- [ ] **Paste all with an image**: with 2 or more picks and one of them an image, "Paste all"
+      is disabled and its tooltip says "Paste all works with text only".
+- [ ] **Delete a picked item**: deleting a picked item drops it from the selection. If pasting
+      the picks fails, the note says "Couldn’t paste the picked items".
+- [ ] **Limit**: the 51st pick is ignored.
+- [ ] **Dev check (optional)**: on an idle PC, run
+      `cargo test --test clipboard_win -- --ignored --test-threads=1 paste_queue` from
+      `src-tauri`. It overwrites the clipboard.
+
+### Collect mode
+
+- [ ] **On and banner**: tray "Collect copies" on, copy 3 bits of text. They become one item
+      with 3 lines, and the popup banner counts the pieces.
+- [ ] **Token not appended**: a copied secret token is not appended to the collect item.
+- [ ] **First copy matches a board item**: if the first copy of a session equals an item already
+      on a board, that board item is left untouched. The next copy creates a new combined item.
+- [ ] **Absorbed duplicate**: when a copy is an exact duplicate of an existing item, that item's
+      board memberships move to the collect item.
+- [ ] **Grab text**: grab text (Win+Shift+X) never collects. It makes its own item. This is a
+      known behaviour.
+- [ ] **Delete resets**: deleting the collect item resets the banner.
+- [ ] **Off keeps it**: turning collect off keeps the item.
+
+### Quick paste
+
+- [ ] **Off by default**: Settings › General › Quick paste is off on a fresh profile.
+- [ ] **Pastes**: turn it on with the Pinned board. Ctrl+Alt+1 in Notepad pastes the first
+      pinned item. Keys 1–9 follow the board's items in popup order (newest copied first).
+- [ ] **Quick presses**: pressing several keys fast pastes each item in turn, one after another.
+- [ ] **Own window**: with Hikae's own window in front, the keys do nothing.
+- [ ] **Switch keys**: changing the keys (Ctrl+Shift or Alt+Shift) and the board takes effect
+      without a restart.
+- [ ] **Taken key**: a key already used by another app shows the "Some keys are used by another
+      app" warning. The warning shows only while quick paste is on.
+
+### Fixes
+
+- [ ] **Link newline**: a link copied with a trailing newline does not make a second item.
+- [ ] **Stray &**: `?a=1&&utm_source=x` cleans to `?a=1`.
+- [ ] **PGP key**: a PGP private key block is masked.
+- [ ] **Viewer text panel**: the panel works by keyboard (Tab in, ↑/↓ between rows, Enter or
+      Space selects the line, Ctrl+C copies).
+- [ ] **Secret link**: a secret link is not found by its page title.

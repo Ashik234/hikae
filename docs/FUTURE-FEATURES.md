@@ -4,19 +4,40 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5).
 
 ## Next versions (features only, 2026-12-05)
 
 1. **v0.1.3:** select and copy text in screenshots (A3), grab text from the screen (I15), Paste as (I1), and save image as file (I18). Done; one combined release, merged to `main` but not yet published.
 2. **v0.1.4:** auto-hide secrets (I3), clean links (I2) and 4 fixes. Done; one combined release.
-3. Then the rest of the ideas, in the owner's order.
+3. **v0.1.5:** paste queue (I4), collect mode (I16), quick-paste hotkeys (I6) and 5 fixes. Done; one combined release.
+4. Then the rest of the ideas, in the owner's order.
 
 Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
 Nothing is planned yet. The owner picks the next items from the Ideas table below, minus what is done. Each feature still goes through brainstorm, spec and plan first.
+
+## Done in v0.1.5 (planned 2026-12-08, built 2026-12-08)
+
+Three features and five fixes. The owner checks are in `docs/QA.md`.
+
+### F1 — Paste queue (I4): done in v0.1.5
+Ctrl+click several items in the popup. Enter pastes them all joined by newlines (text only); Ctrl+Enter pastes them one by one, each Ctrl+V pasting the next item, using Windows delayed rendering. The tray shows "Paste queue 2 of 5". A copy from another app ends the queue. Queue writes never reach Hikae history or Win+V.
+
+### F2 — Collect mode (I16): done in v0.1.5
+Tray › Collect copies, or the popup's Collect button: each copy is added to one growing item, with a banner showing the count. Secrets are never added; Grab text never collects.
+
+### F3 — Quick-paste hotkeys (I6): done in v0.1.5
+Settings › General › Quick paste: global Ctrl+Alt+1–9 (or Ctrl+Shift, Alt+Shift) paste the first nine items of a board without opening the popup. Off by default.
+
+### Fixes: done in v0.1.5
+- **Y1** a link copied with a trailing newline is one item.
+- **Y2** a stray `&` left after cleaning a link is dropped.
+- **Y3** PGP private keys are masked.
+- **Y4** the viewer text panel works by keyboard.
+- **Y5** secret links are not findable by their page title.
 
 ## Done in v0.1.4 (planned 2026-12-05, built 2026-12-08)
 
@@ -91,9 +112,9 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I1 | **Paste as…** menu (done in v0.1.3) | Paste plain, UPPERCASE, lowercase, trimmed, joined on one line, or as a Markdown link. Shift+Enter today is only plain. | S |
 | I2 | **Clean links on copy** (done in v0.1.4) | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
 | I3 | **Auto-expire secrets** (done in v0.1.4) | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
-| I4 | **Paste queue** | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
+| I4 | **Paste queue** (done in v0.1.5) | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
 | I5 | **Snippets with placeholders** | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
-| I6 | **Quick-paste hotkeys** | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
+| I6 | **Quick-paste hotkeys** (done in v0.1.5) | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
 | I7 | **Filter by app** | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
 | I8 | **Color tools** | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
 | I9 | **QR code** | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
@@ -103,7 +124,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
 | I15 | **Grab text from the screen** (done in v0.1.3) | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
-| I16 | **Append mode** | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
+| I16 | **Append mode** (done in v0.1.5, as "Collect") | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
 | I17 | **Copied files** | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
@@ -123,4 +144,4 @@ Things that decide whether strangers install it and keep it, more than any singl
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks" sections.
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks", "v0.1.4 owner checks" and "v0.1.5 owner checks" sections.
