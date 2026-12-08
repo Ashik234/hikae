@@ -217,7 +217,9 @@ fn ingest_capped(
                     None
                 }
             };
-            let cleaned = cleaned.filter(|c| detect(&c.url).is_none());
+            // A secret in the copied text (even inside a removed parameter) or in the clean
+            // text means the link is stored as copied, never with an `original`.
+            let cleaned = cleaned.filter(|c| detect(&text).is_none() && detect(&c.url).is_none());
             let (stored, origin, secret) = match cleaned {
                 Some(c) => {
                     d = detect_text(&c.url);
@@ -661,6 +663,20 @@ mod tests {
         assert_eq!(text_of(&s, id), url);
         let sum = summary_of(&s, id);
         assert_eq!((sum.original, sum.cleaned), (None, None));
+    }
+
+    #[test]
+    fn secret_in_a_removed_tracker_is_not_kept_as_original() {
+        let (_d, s) = store();
+        let on = Settings { clean_clipboard_links: true, ..Settings::default() };
+        let url = format!("https://example.com/p?utm_content={}", fake_token());
+        let out = ingest(&s, text_clip(&url), &on, false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { secret: true, rewrite: None, .. }), "{out:?}");
+        let id = stored_id(out);
+        assert_eq!(text_of(&s, id), url);
+        let sum = summary_of(&s, id);
+        assert_eq!((sum.original, sum.cleaned), (None, None));
+        assert_eq!(sum.secret, Some(SecretKind::ApiKey));
     }
 
     #[test]
