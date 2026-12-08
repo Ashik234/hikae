@@ -90,6 +90,11 @@ export interface Settings {
   cleanClipboardLinks: boolean;
   /** The one-time pass that marks old secrets has run. */
   secretsMarked: boolean;
+  /** Ctrl+Alt+1-9 (or another modifier set) pastes the Nth item of a board. */
+  quickPaste: boolean;
+  /** null = the Pinned board. */
+  quickPasteBoard: number | null;
+  quickPasteKeys: 'ctrlAlt' | 'ctrlShift' | 'altShift';
 }
 
 export interface UiInfo {
@@ -106,6 +111,8 @@ export interface UiInfo {
   canSave: boolean;
   /** Version of an update found by the latest check. */
   updateVersion?: string | null;
+  /** Quick-paste shortcuts that could not be registered. */
+  quickPasteTaken: string[];
 }
 
 export interface PauseInfo {

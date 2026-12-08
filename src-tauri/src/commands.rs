@@ -1,4 +1,4 @@
-//! Tauri command surface and the `img` protocol (thumbnails, full images, favicons).
+﻿//! Tauri command surface and the `img` protocol (thumbnails, full images, favicons).
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -136,7 +136,7 @@ fn image_png(store: &Store, id: i64) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Writes the item's PNG into `dir` under a fresh `Hikae-….png` name; returns the path.
+/// Writes the item's PNG into `dir` under a fresh `Hikae-â€¦.png` name; returns the path.
 fn write_png_unique(dir: &std::path::Path, png: &[u8]) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     export::write_unique(dir, &export::file_name(export::local_now()), png).map_err(|e| e.to_string())
@@ -193,7 +193,11 @@ pub struct SettingsEffects {
 
 pub fn settings_effects(old: &Settings, new: &Settings) -> SettingsEffects {
     SettingsEffects {
-        hotkey: old.hotkey != new.hotkey || old.grab_hotkey != new.grab_hotkey,
+        // The board is read when a key is pressed, so changing it needs no re-register.
+        hotkey: old.hotkey != new.hotkey
+            || old.grab_hotkey != new.grab_hotkey
+            || old.quick_paste != new.quick_paste
+            || old.quick_paste_keys != new.quick_paste_keys,
         autostart: (old.autostart != new.autostart).then_some(new.autostart),
         prune: old.max_items != new.max_items || old.max_age_days != new.max_age_days,
         kick_links: !old.fetch_link_meta && new.fetch_link_meta,
@@ -270,6 +274,11 @@ fn hotkeys_for(s: &Settings) -> (String, String) {
     (s.hotkey.clone(), s.grab_hotkey.clone())
 }
 
+/// The quick-paste modifier set a settings value asks for; `None` when it is off.
+fn quick_for(s: &Settings) -> Option<settings::QuickPasteKeys> {
+    s.quick_paste.then_some(s.quick_paste_keys)
+}
+
 fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
     *app.state::<UiStatus>().hotkey.lock().unwrap() = status;
 }
@@ -301,10 +310,13 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
 
     if fx.hotkey {
         let (popup_key, grab_key) = hotkeys_for(&new);
-        let status = popup::register_hotkeys(app, &popup_key, &grab_key, crate::grab::start);
+        let status = popup::register_hotkeys(app, &popup_key, &grab_key, crate::grab::start, quick_for(&new));
         if status.active.is_none() {
             let (old_popup, old_grab) = hotkeys_for(&old);
-            set_hotkey_status(app, popup::register_hotkeys(app, &old_popup, &old_grab, crate::grab::start));
+            set_hotkey_status(
+                app,
+                popup::register_hotkeys(app, &old_popup, &old_grab, crate::grab::start, quick_for(&old)),
+            );
             return Err(format!(
                 "{} and the fallback {} are both in use by other apps. Pick another shortcut.",
                 tray::display_hotkey(&new.hotkey),
@@ -459,7 +471,7 @@ pub async fn paste_item(
         .map_err(|e| e.to_string())?
 }
 
-/// "Paste as…": pastes the item's text transformed by `transform`, as plain text. `Plain`
+/// "Paste asâ€¦": pastes the item's text transformed by `transform`, as plain text. `Plain`
 /// takes the existing plain paste. The stored item is never modified.
 #[tauri::command]
 pub async fn paste_item_as(
@@ -543,6 +555,8 @@ pub struct UiInfo {
     pub can_save: bool,
     /// Version of an update found by the latest check, if any.
     pub update_version: Option<String>,
+    /// Quick-paste shortcuts that could not be registered.
+    pub quick_paste_taken: Vec<String>,
 }
 
 #[tauri::command]
@@ -563,6 +577,7 @@ pub fn ui_info(
         store_recovered: recovered.0,
         can_save: settings.can_save,
         update_version: crate::updater::pending_version(&app),
+        quick_paste_taken: hotkey.quick_taken,
     })
 }
 
@@ -742,6 +757,7 @@ mod tests {
             store_recovered: false,
             can_save: true,
             update_version: None,
+            quick_paste_taken: vec!["Control+Alt+3".into()],
         };
         assert_eq!(
             serde_json::to_value(info).unwrap(),
@@ -754,7 +770,8 @@ mod tests {
                 "ocrAvailable": true,
                 "storeRecovered": false,
                 "canSave": true,
-                "updateVersion": null
+                "updateVersion": null,
+                "quickPasteTaken": ["Control+Alt+3"]
             })
         );
     }
@@ -767,6 +784,17 @@ mod tests {
         assert_eq!(popup::grab_to_register(&grab, Some(&popup)), Some("Super+Shift+X"));
         let off = Settings { grab_hotkey: String::new(), ..s };
         assert_eq!(popup::grab_to_register(&hotkeys_for(&off).1, Some("Control+Alt+K")), None);
+    }
+
+    #[test]
+    fn settings_effects_rehotkeys_on_quick_paste_change() {
+        let old = Settings::default();
+        let on = Settings { quick_paste: true, ..old.clone() };
+        assert!(settings_effects(&old, &on).hotkey, "toggle");
+        let keys = Settings { quick_paste_keys: crate::settings::QuickPasteKeys::AltShift, ..on.clone() };
+        assert!(settings_effects(&on, &keys).hotkey, "keys");
+        let board = Settings { quick_paste_board: Some(2), ..on.clone() };
+        assert!(!settings_effects(&on, &board).hotkey, "board is read at press time");
     }
 
     #[test]

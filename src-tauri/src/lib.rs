@@ -14,6 +14,7 @@ pub mod ocr;
 pub mod paste;
 pub mod popup;
 pub mod privacy;
+pub mod quickpaste;
 pub mod secrets;
 pub mod settings;
 pub mod store;

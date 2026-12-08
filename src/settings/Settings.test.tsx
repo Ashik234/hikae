@@ -32,6 +32,9 @@ const base: SettingsModel = {
   cleanLinks: true,
   cleanClipboardLinks: false,
   secretsMarked: false,
+  quickPaste: false,
+  quickPasteBoard: null,
+  quickPasteKeys: 'ctrlAlt',
   lastVacuum: null,
   popupPlacement: 'remembered',
   popupPos: { x: 10, y: 20, monitor: '\\.\DISPLAY1' },
@@ -46,6 +49,7 @@ const ui: UiInfo = {
   ocrAvailable: true,
   storeRecovered: false,
   canSave: true,
+  quickPasteTaken: [],
 };
 
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);

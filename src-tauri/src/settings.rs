@@ -33,6 +33,16 @@ pub enum PopupPlacement {
     Remembered,
 }
 
+/// Modifier keys of the quick-paste shortcuts (plus the digits 1-9).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum QuickPasteKeys {
+    #[default]
+    CtrlAlt,
+    CtrlShift,
+    AltShift,
+}
+
 /// A remembered popup spot: physical top-left plus the monitor's device name.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SavedPos {
@@ -72,6 +82,11 @@ pub struct Settings {
     pub clean_clipboard_links: bool,
     /// The one-time pass that marks secrets copied before v0.1.4 has run. Backend-owned.
     pub secrets_marked: bool,
+    /// Ctrl+Alt+1-9 (or another modifier set) pastes the Nth item of a board.
+    pub quick_paste: bool,
+    /// Board the quick-paste keys read from. `None` or a deleted board = Pinned.
+    pub quick_paste_board: Option<i64>,
+    pub quick_paste_keys: QuickPasteKeys,
 }
 
 fn default_grab_hotkey() -> String {
@@ -103,6 +118,9 @@ impl Default for Settings {
             clean_links: true,
             clean_clipboard_links: false,
             secrets_marked: false,
+            quick_paste: false,
+            quick_paste_board: None,
+            quick_paste_keys: QuickPasteKeys::CtrlAlt,
         }
     }
 }
@@ -479,6 +497,18 @@ mod tests {
         // An unchanged (e.g. hand-edited) hotkey does not block other changes.
         let legacy = Settings { hotkey: "Shift+A".into(), ..old.clone() };
         assert!(sanitize(&legacy, Settings { autostart: false, ..legacy.clone() }).is_ok());
+    }
+
+    #[test]
+    fn quick_paste_defaults() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!s.quick_paste);
+        assert_eq!(s.quick_paste_board, None);
+        assert_eq!(s.quick_paste_keys, QuickPasteKeys::CtrlAlt);
+        let s: Settings = serde_json::from_str(r#"{"quickPasteKeys":"ctrlShift","quickPasteBoard":3}"#).unwrap();
+        assert_eq!(s.quick_paste_keys, QuickPasteKeys::CtrlShift);
+        assert_eq!(s.quick_paste_board, Some(3));
+        assert_eq!(serde_json::to_value(QuickPasteKeys::AltShift).unwrap(), "altShift");
     }
 
     #[test]

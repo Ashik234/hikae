@@ -23,6 +23,15 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Ids of a board's items in board order.
+    pub fn board_item_ids(&self, board_id: i64) -> Result<Vec<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt =
+            conn.prepare("SELECT item_id FROM board_items WHERE board_id = ?1 ORDER BY position, item_id")?;
+        let rows = stmt.query_map([board_id], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Adds an item to a board at the end; no-op if already there.
     pub fn add_to_board(&self, item_id: i64, board_id: i64) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();

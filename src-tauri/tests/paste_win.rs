@@ -83,7 +83,7 @@ fn paste_round_trip_into_notepad() {
 
     write_text("hikae paste test").unwrap();
     take_last_input();
-    assert_eq!(send_paste(Some(top.0 as isize)), PasteOutcome::Pasted);
+    assert_eq!(send_paste(Some(top.0 as isize), Duration::from_millis(500)), PasteOutcome::Pasted);
 
     let pasted = wait_for(Duration::from_secs(2), || {
         Some(window_text(edit)).filter(|t| !t.is_empty())

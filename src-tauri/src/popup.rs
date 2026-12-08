@@ -66,6 +66,9 @@ pub struct HotkeyStatus {
     pub fell_back: bool,
     /// The grab-text shortcut when it is registered.
     pub grab_active: Option<String>,
+    /// Quick-paste shortcuts that could not be registered (taken by another app or equal to
+    /// the popup or grab shortcut).
+    pub quick_taken: Vec<String>,
 }
 
 /// Whether `hwnd` (of a window of class `class_name` owned by process `window_pid`) may
@@ -332,7 +335,12 @@ pub fn init(app: &AppHandle) {
     log::info!("popup backdrop: {backdrop}");
     let preferred = app.state::<SettingsState>().settings.read().unwrap().hotkey.clone();
     let grab = app.state::<SettingsState>().settings.read().unwrap().grab_hotkey.clone();
-    let hotkey = register_hotkeys(app, &preferred, &grab, crate::grab::start);
+    let quick = {
+        let s = app.state::<SettingsState>();
+        let s = s.settings.read().unwrap();
+        s.quick_paste.then_some(s.quick_paste_keys)
+    };
+    let hotkey = register_hotkeys(app, &preferred, &grab, crate::grab::start, quick);
     app.manage(UiStatus { hotkey: Mutex::new(hotkey), backdrop });
 }
 
@@ -385,7 +393,15 @@ pub fn grab_to_register<'a>(grab: &'a str, popup_active: Option<&str>) -> Option
 /// Registers the popup shortcut (`popup`, else [`FALLBACK_HOTKEY`], else nothing) and then
 /// the grab shortcut `grab` when [`grab_to_register`] allows. Replaces any earlier
 /// registrations. `on_grab` runs when the grab shortcut is pressed.
-pub fn register_hotkeys(app: &AppHandle, popup: &str, grab: &str, on_grab: fn(&AppHandle)) -> HotkeyStatus {
+/// When `quick` is `Some`, the nine quick-paste shortcuts follow; any that clash with the
+/// active popup or grab shortcut, or that another app holds, land in `quick_taken`.
+pub fn register_hotkeys(
+    app: &AppHandle,
+    popup: &str,
+    grab: &str,
+    on_grab: fn(&AppHandle),
+    quick: Option<crate::settings::QuickPasteKeys>,
+) -> HotkeyStatus {
     let shortcuts = app.global_shortcut();
     if let Err(e) = shortcuts.unregister_all() {
         log::warn!("unregistering hotkeys failed: {e}");
@@ -424,6 +440,30 @@ pub fn register_hotkeys(app: &AppHandle, popup: &str, grab: &str, on_grab: fn(&A
         && try_register(g, true)
     {
         status.grab_active = Some(g.to_string());
+    }
+    if let Some(keys) = quick {
+        for (i, acc) in crate::quickpaste::accelerators(keys).into_iter().enumerate() {
+            let clash = [status.active.as_deref(), status.grab_active.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|k| crate::settings::same_shortcut(k, &acc));
+            let n = i + 1;
+            let ok = !clash
+                && match shortcuts.on_shortcut(acc.as_str(), move |app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        crate::quickpaste::paste_slot(app, n);
+                    }
+                }) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        log::warn!("quick paste hotkey {acc} could not be registered: {e}");
+                        false
+                    }
+                };
+            if !ok {
+                status.quick_taken.push(acc);
+            }
+        }
     }
     status
 }

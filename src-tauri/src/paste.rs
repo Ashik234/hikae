@@ -24,6 +24,8 @@ use crate::store::Store;
 /// is sent only once they are up, else the target would get e.g. Ctrl+Shift+V.
 const MODIFIERS: [VIRTUAL_KEY; 5] = [VK_LWIN, VK_RWIN, VK_MENU, VK_CONTROL, VK_SHIFT];
 const MODIFIER_TIMEOUT: Duration = Duration::from_millis(500);
+/// Quick paste fires while the user still holds the shortcut's modifiers.
+const QUICK_MODIFIER_TIMEOUT: Duration = Duration::from_millis(1500);
 const MODIFIER_POLL: Duration = Duration::from_millis(10);
 /// Pause between restoring the target and sending Ctrl+V, so it is ready for input.
 const PASTE_DELAY: Duration = Duration::from_millis(50);
@@ -80,7 +82,7 @@ pub fn wait_modifiers_released(timeout: Duration) -> bool {
 /// target, a refused foreground switch, modifiers still held after the timeout, or a
 /// rejected `SendInput` leave the item on the clipboard only. Blocks for 50 ms or more:
 /// never call it on the UI thread.
-pub fn send_paste(target: Option<isize>) -> PasteOutcome {
+pub fn send_paste(target: Option<isize>, modifier_timeout: Duration) -> PasteOutcome {
     let Some(hwnd) = target.filter(|&h| h != 0).map(|h| HWND(h as *mut c_void)) else {
         log::info!("paste: no target window");
         return PasteOutcome::ClipboardOnly;
@@ -97,7 +99,7 @@ pub fn send_paste(target: Option<isize>) -> PasteOutcome {
             return PasteOutcome::ClipboardOnly;
         }
     }
-    if !wait_modifiers_released(MODIFIER_TIMEOUT) {
+    if !wait_modifiers_released(modifier_timeout) {
         log::warn!("paste: modifier keys still held; Ctrl+V not sent");
         return PasteOutcome::ClipboardOnly;
     }
@@ -169,13 +171,37 @@ pub fn paste_text(app: &AppHandle, store: &Store, id: i64, text: String, now_ms:
     finish_paste(app, store, id, now_ms, true)
 }
 
+/// Quick paste: writes item `id` and pastes it into whatever window has the foreground now
+/// (the popup is not involved and is not hidden). Waits up to 1.5 s for the shortcut's
+/// modifiers to be released. Records the use. Blocking: run it off the UI thread.
+pub fn paste_item_to_foreground(
+    _app: &AppHandle,
+    store: &Store,
+    id: i64,
+    now_ms: i64,
+) -> Result<PasteOutcome, String> {
+    let payload = store
+        .payload(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("item {id} not found"))?;
+    clipboard::write_payload(&payload).map_err(|e| e.to_string())?;
+    // SAFETY: plain Win32 query.
+    let target = Some(unsafe { GetForegroundWindow() }.0 as isize);
+    let outcome = send_paste(target, QUICK_MODIFIER_TIMEOUT);
+    if let Err(e) = store.record_paste(id, now_ms) {
+        log::warn!("paste: recording use of id={id} failed: {e}");
+    }
+    log::info!("quick paste id={id} outcome={outcome:?}");
+    Ok(outcome)
+}
+
 /// Shared tail: hide the popup, restore the target, send Ctrl+V, record the use.
 fn finish_paste(app: &AppHandle, store: &Store, id: i64, now_ms: i64, plain: bool) -> Result<PasteOutcome, String> {
     hide_popup_now(app);
     let target = app
         .try_state::<PasteTarget>()
         .and_then(|t| *t.0.lock().unwrap_or_else(|e| e.into_inner()));
-    let outcome = send_paste(target);
+    let outcome = send_paste(target, MODIFIER_TIMEOUT);
     if let Err(e) = store.record_paste(id, now_ms) {
         log::warn!("paste: recording use of id={id} failed: {e}");
     }
@@ -208,9 +234,9 @@ mod tests {
 
     #[test]
     fn send_paste_to_invalid_window_returns_clipboard_only() {
-        assert_eq!(send_paste(Some(0x1234_5678)), PasteOutcome::ClipboardOnly);
-        assert_eq!(send_paste(Some(0)), PasteOutcome::ClipboardOnly);
-        assert_eq!(send_paste(None), PasteOutcome::ClipboardOnly);
+        assert_eq!(send_paste(Some(0x1234_5678), MODIFIER_TIMEOUT), PasteOutcome::ClipboardOnly);
+        assert_eq!(send_paste(Some(0), MODIFIER_TIMEOUT), PasteOutcome::ClipboardOnly);
+        assert_eq!(send_paste(None, MODIFIER_TIMEOUT), PasteOutcome::ClipboardOnly);
     }
 
     #[test]
