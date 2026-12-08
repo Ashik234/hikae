@@ -79,6 +79,14 @@ impl PreparedItem {
     pub fn is_secret(&self) -> bool {
         self.item.secret.is_some()
     }
+
+    /// The text this item stores, `None` for an image.
+    pub fn text(&self) -> Option<&str> {
+        match &self.item.payload {
+            Payload::Text(t) => Some(t),
+            Payload::Image { .. } => None,
+        }
+    }
 }
 
 impl NewItem {
@@ -112,7 +120,7 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
 }
 
 /// sha256("t" + text with CRLF folded to LF).
-fn text_hash(t: &str) -> [u8; 32] {
+pub fn text_hash(t: &str) -> [u8; 32] {
     sha256(&[b"t", t.replace("\r\n", "\n").as_bytes()])
 }
 
@@ -424,6 +432,34 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(InsertOutcome { id, is_new: true })
+    }
+
+    /// Collect mode: appends `"\r\n" + piece` to the text item `id` in one transaction
+    /// (text, size, hash, search body, `last_copied_at`) and returns the new length in bytes,
+    /// or `None` when the item no longer exists or holds no text. Another item with the new
+    /// hash is deleted first: the collected item absorbs the duplicate. A link, colour or JSON
+    /// item becomes plain text, as it is no longer one line of that kind.
+    pub fn append_text(&self, id: i64, piece: &str, now_ms: i64) -> Result<Option<usize>, StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let old: Option<Option<String>> =
+            tx.query_row("SELECT text FROM items WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        let Some(Some(old)) = old else {
+            return Ok(None);
+        };
+        let text = format!("{old}\r\n{piece}");
+        let hash = text_hash(&text);
+        let dups = ids_of(&tx, "SELECT id FROM items WHERE hash = ?1 AND id != ?2", params![&hash[..], id])?;
+        delete_ids(&tx, &dups)?;
+        tx.execute(
+            "UPDATE items SET text = ?1, byte_size = ?2, hash = ?3, last_copied_at = ?4,
+                              kind = CASE WHEN kind IN ('link', 'color', 'json') THEN 'text' ELSE kind END
+             WHERE id = ?5",
+            params![text, text.len() as i64, &hash[..], now_ms, id],
+        )?;
+        tx.execute("UPDATE items_fts SET body = ?1 WHERE rowid = ?2", params![text, id])?;
+        tx.commit()?;
+        Ok(Some(text.len()))
     }
 
     pub fn item_detail(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {

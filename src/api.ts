@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   Board,
+  CollectStatus,
   Filter,
   ItemDetail,
   ItemSummary,
@@ -60,6 +61,9 @@ export const clearHistory = () => invoke<number>('clear_history');
 /** null = paused until resumed; 0 = resume; n = pause for n minutes. */
 export const setPause = (minutes: number | null) => invoke<void>('set_pause', { minutes });
 export const pauseStatus = () => invoke<PauseInfo>('pause_status');
+/** Turns Collect mode on or off; the next copy starts a new collected item. */
+export const setCollect = (on: boolean) => invoke<CollectStatus>('set_collect', { on });
+export const collectStatus = () => invoke<CollectStatus>('collect_status');
 export const acknowledgeWelcome = (fetchLinkMeta: boolean, autostart: boolean) =>
   invoke<void>('acknowledge_welcome', { fetchLinkMeta, autostart });
 export const uiInfo = () => invoke<UiInfo>('ui_info');
@@ -81,6 +85,8 @@ export const onSettingsChanged = (cb: (settings: Settings) => void): Promise<Unl
   listen<Settings>('settings-changed', (e) => cb(e.payload));
 export const onPauseChanged = (cb: (info: PauseInfo) => void): Promise<UnlistenFn> =>
   listen<PauseInfo>('pause-changed', (e) => cb(e.payload));
+export const onCollectChanged = (cb: (status: CollectStatus) => void): Promise<UnlistenFn> =>
+  listen<CollectStatus>('collect-changed', (e) => cb(e.payload));
 /** The tray asks an open Settings window to show a section (e.g. "about"). */
 export const onSettingsSection = (cb: (section: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings-section', (e) => cb(e.payload));

@@ -552,3 +552,47 @@ fn set_link_meta_skips_secret_items() {
     s.set_link_meta(id, titled("Quarterly report"), 2).unwrap();
     assert_eq!(fts_count(&t, "Quarterly"), 0);
 }
+
+fn hash_of(t: &common::TempStore, id: i64) -> Vec<u8> {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn.query_row("SELECT hash FROM items WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+}
+
+fn row_count(t: &common::TempStore) -> i64 {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn.query_row("SELECT count(*) FROM items", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn append_text_updates_text_hash_and_search() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("a"), 1).unwrap().id;
+    assert_eq!(s.append_text(id, "b", 5).unwrap(), Some(4));
+    assert_eq!(s.append_text(id, "cheese", 9).unwrap(), Some(12));
+    let detail = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(detail.text.as_deref(), Some("a\r\nb\r\ncheese"));
+    assert_eq!(detail.summary.last_copied_at, 9);
+    assert_eq!(hash_of(&t, id), text_hash("a\r\nb\r\ncheese").to_vec());
+    assert_eq!(fts_count(&t, "cheese"), 1);
+}
+
+#[test]
+fn append_text_missing_item_returns_none() {
+    let t = temp_store();
+    assert_eq!(t.store.append_text(999, "x", 1).unwrap(), None);
+}
+
+#[test]
+fn append_text_absorbs_duplicate() {
+    let t = temp_store();
+    let s = &t.store;
+    let dup = s.insert_or_bump(text("a\r\nb"), 1).unwrap().id;
+    let id = s.insert_or_bump(text("a"), 2).unwrap().id;
+    assert_eq!(s.append_text(id, "b", 3).unwrap(), Some(4));
+    assert_eq!(row_count(&t), 1);
+    assert!(s.item_detail(dup).unwrap().is_none());
+    assert!(s.item_detail(id).unwrap().is_some());
+}

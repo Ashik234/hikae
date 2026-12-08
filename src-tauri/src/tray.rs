@@ -5,13 +5,14 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuBuilder, MenuEvent};
+use tauri::menu::{CheckMenuItem, Menu, MenuBuilder, MenuEvent};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::core::w;
 
+use crate::collect::Collect;
 use crate::ingest::PauseState;
 use crate::popup::{self, UiStatus};
 use crate::settings::{SettingsState, Theme};
@@ -21,9 +22,10 @@ pub const SETTINGS_LABEL: &str = "settings";
 pub const WELCOME_LABEL: &str = "welcome";
 
 /// Every id the tray menu can carry (the paused and running menus differ in one slot).
-pub const MENU_IDS: [&str; 10] = [
+pub const MENU_IDS: [&str; 11] = [
     "open",
     "grab_text",
+    "collect",
     "pause_5",
     "pause_60",
     "pause_forever",
@@ -43,6 +45,8 @@ const ICON_PAUSED_DARK: &[u8] = include_bytes!("../icons/tray/tray-paused-dark.p
 pub enum TrayAction {
     Open,
     GrabText,
+    /// Turns Collect mode on or off.
+    ToggleCollect,
     /// `None` = until resumed.
     Pause(Option<u32>),
     Resume,
@@ -56,6 +60,7 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
     Some(match id {
         "open" => TrayAction::Open,
         "grab_text" => TrayAction::GrabText,
+        "collect" => TrayAction::ToggleCollect,
         "pause_5" => TrayAction::Pause(Some(5)),
         "pause_60" => TrayAction::Pause(Some(60)),
         "pause_forever" => TrayAction::Pause(None),
@@ -71,6 +76,8 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
 #[derive(Clone, Debug, PartialEq)]
 enum Entry {
     Item(&'static str, String),
+    /// A checkable item: id, label, checked.
+    Check(&'static str, String, bool),
     Separator,
 }
 
@@ -89,12 +96,13 @@ fn auto_install(app: &AppHandle) -> bool {
 }
 
 /// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
-fn menu_entries(paused: bool, update_item: (&'static str, String)) -> Vec<Entry> {
-    use Entry::{Item, Separator};
+fn menu_entries(paused: bool, collecting: bool, update_item: (&'static str, String)) -> Vec<Entry> {
+    use Entry::{Check, Item, Separator};
     let item = |id, label: &str| Item(id, label.to_string());
     vec![
         item("open", "Open Hikae"),
         item("grab_text", "Grab text from screen"),
+        Check("collect", "Collect copies".to_string(), collecting),
         Separator,
         item("pause_5", "Pause 5 min"),
         item("pause_60", "Pause 1 hour"),
@@ -109,10 +117,10 @@ fn menu_entries(paused: bool, update_item: (&'static str, String)) -> Vec<Entry>
 
 #[cfg(test)]
 fn menu_ids(paused: bool, install: bool) -> Vec<&'static str> {
-    menu_entries(paused, update_item(install.then_some("0.2.0"), false))
+    menu_entries(paused, false, update_item(install.then_some("0.2.0"), false))
         .into_iter()
         .filter_map(|e| match e {
-            Entry::Item(id, _) => Some(id),
+            Entry::Item(id, _) | Entry::Check(id, ..) => Some(id),
             Entry::Separator => None,
         })
         .collect()
@@ -131,7 +139,7 @@ pub fn display_hotkey(accel: &str) -> String {
         .join("+")
 }
 
-fn tooltip_text(hotkey: Option<&str>, paused: bool, update: Option<&str>) -> String {
+fn tooltip_text(hotkey: Option<&str>, paused: bool, collecting: bool, update: Option<&str>) -> String {
     let mut text = String::from("Hikae");
     match hotkey {
         Some(h) => text.push_str(&format!("\nShortcut: {}", display_hotkey(h))),
@@ -139,6 +147,9 @@ fn tooltip_text(hotkey: Option<&str>, paused: bool, update: Option<&str>) -> Str
     }
     if paused {
         text.push_str("\nRecording paused");
+    }
+    if collecting {
+        text.push_str("\nCollecting copies");
     }
     if let Some(v) = update {
         text.push_str(&format!("\nHikae {v} is available"));
@@ -201,15 +212,23 @@ fn active_hotkey(app: &AppHandle) -> Option<String> {
     app.try_state::<UiStatus>().and_then(|s| s.hotkey.lock().unwrap().active.clone())
 }
 
+fn collecting(app: &AppHandle) -> bool {
+    app.try_state::<Collect>().is_some_and(|c| c.status().on)
+}
+
 fn build_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let item = update_item(crate::updater::pending_version(app).as_deref(), auto_install(app));
-    menu_entries(paused, item)
-        .into_iter()
-        .fold(MenuBuilder::new(app), |b, e| match e {
-            Entry::Item(id, label) => b.text(id, label),
-            Entry::Separator => b.separator(),
-        })
-        .build()
+    let mut builder = MenuBuilder::new(app);
+    for entry in menu_entries(paused, collecting(app), item) {
+        builder = match entry {
+            Entry::Item(id, label) => builder.text(id, label),
+            Entry::Check(id, label, checked) => {
+                builder.item(&CheckMenuItem::with_id(app, id, label, true, checked, None::<&str>)?)
+            }
+            Entry::Separator => builder.separator(),
+        };
+    }
+    builder.build()
 }
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -218,7 +237,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayShown(Mutex::new(Some((paused, light)))));
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(icon_bytes(paused, light))?)
-        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))
+        .tooltip(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))
         .menu(&build_menu(app, paused)?)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu_event)
@@ -235,6 +254,10 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match action_for(event.id().as_ref()) {
         Some(TrayAction::Open) => popup::show(app),
         Some(TrayAction::GrabText) => crate::grab::start(app),
+        Some(TrayAction::ToggleCollect) => {
+            let on = !collecting(app);
+            crate::collect::set_and_notify(app, on);
+        }
         Some(TrayAction::Pause(minutes)) => apply_pause(app, minutes),
         Some(TrayAction::Resume) => apply_pause(app, Some(0)),
         Some(TrayAction::Settings) => open_settings(app),
@@ -258,7 +281,7 @@ pub fn set_tray_paused(app: &AppHandle, paused: bool) {
         .and_then(|icon| tray.set_icon(Some(icon)))
         .and_then(|_| build_menu(app, paused))
         .and_then(|menu| tray.set_menu(Some(menu)))
-        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))));
+        .and_then(|_| tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))));
     if let Err(e) = result {
         log::warn!("updating tray failed: {e}");
     }
@@ -277,7 +300,7 @@ pub fn refresh_tooltip(app: &AppHandle) {
             }
             Err(e) => log::warn!("building tray menu failed: {e}"),
         }
-        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, crate::updater::pending_version(app).as_deref()))) {
+        if let Err(e) = tray.set_tooltip(Some(tooltip_text(active_hotkey(app).as_deref(), paused, collecting(app), crate::updater::pending_version(app).as_deref()))) {
             log::warn!("updating tray tooltip failed: {e}");
         }
     }
@@ -484,11 +507,32 @@ mod tests {
             assert_eq!(&menu_ids(paused, install)[..2], &["open", "grab_text"]);
         }
         assert_eq!(action_for("grab_text"), Some(TrayAction::GrabText));
-        let label = menu_entries(false, update_item(None, false)).into_iter().find_map(|e| match e {
+        let label = menu_entries(false, false, update_item(None, false)).into_iter().find_map(|e| match e {
             Entry::Item("grab_text", label) => Some(label),
             _ => None,
         });
         assert_eq!(label.as_deref(), Some("Grab text from screen"));
+    }
+
+    #[test]
+    fn menu_has_collect_item() {
+        for (paused, install) in [(false, false), (true, true)] {
+            assert!(menu_ids(paused, install).contains(&"collect"));
+        }
+        assert_eq!(action_for("collect"), Some(TrayAction::ToggleCollect));
+        for on in [false, true] {
+            let entry = menu_entries(false, on, update_item(None, false))
+                .into_iter()
+                .find(|e| matches!(e, Entry::Check("collect", ..)));
+            assert_eq!(entry, Some(Entry::Check("collect", "Collect copies".to_string(), on)));
+        }
+    }
+
+    #[test]
+    fn tooltip_mentions_collecting() {
+        let on = tooltip_text(Some("Super+Alt+V"), false, true, None);
+        assert_eq!(on, "Hikae\nShortcut: Win+Alt+V\nCollecting copies");
+        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, None).contains("Collecting"));
     }
 
     #[test]
@@ -524,9 +568,9 @@ mod tests {
 
     #[test]
     fn tray_tooltip_names_hotkey_and_pause() {
-        assert_eq!(tooltip_text(Some("Super+Alt+V"), false, None), "Hikae\nShortcut: Win+Alt+V");
+        assert_eq!(tooltip_text(Some("Super+Alt+V"), false, false, None), "Hikae\nShortcut: Win+Alt+V");
         assert_eq!(
-            tooltip_text(None, true, None),
+            tooltip_text(None, true, false, None),
             "Hikae\nNo shortcut: choose one in Settings\nRecording paused"
         );
         assert_eq!(display_hotkey("Control+Alt+V"), "Ctrl+Alt+V");

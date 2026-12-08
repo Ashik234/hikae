@@ -19,6 +19,7 @@ use crate::popup::{self, HotkeyStatus, UiStatus};
 use crate::settings::{self, FALLBACK_HOTKEY, Settings, SettingsState};
 use crate::store::{SearchQuery, Store};
 use crate::transform::{self as text_transform, Transform};
+use crate::collect::{self, CollectStatus};
 use crate::tray::{self, PauseInfo};
 use crate::RecoveredFlag;
 
@@ -449,6 +450,18 @@ pub fn set_pause(app: AppHandle, minutes: Option<u32>) {
 #[tauri::command]
 pub fn pause_status(app: AppHandle) -> PauseInfo {
     tray::pause_info(&app)
+}
+
+/// Turns Collect mode on or off (the next copy starts a new collected item); also updates the
+/// tray and emits `collect-changed`.
+#[tauri::command]
+pub fn set_collect(app: AppHandle, on: bool) -> CollectStatus {
+    collect::set_and_notify(&app, on)
+}
+
+#[tauri::command]
+pub fn collect_status(collect: State<'_, collect::Collect>) -> CollectStatus {
+    collect.status()
 }
 
 /// Async and on a blocking thread: the modifier wait and paste delay must not freeze the

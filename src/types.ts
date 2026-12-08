@@ -121,6 +121,14 @@ export interface PauseInfo {
   until: number | null;
 }
 
+/** Collect mode: copies are appended into one item while `on`. */
+export interface CollectStatus {
+  on: boolean;
+  /** The item being collected into; null until the first piece is copied. */
+  itemId: number | null;
+  pieces: number;
+}
+
 /** Result of pasting an item. */
 export type PasteOutcome = 'pasted' | 'clipboardOnly';
 

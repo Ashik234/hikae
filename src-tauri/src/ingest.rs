@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 
 use crate::clipboard::{ClipHeader, RawClip};
+use crate::collect::{self, Collect, CollectAction};
 use crate::detect::{detect_secret, detect_text};
 use crate::imaging;
 use crate::linkclean::clean_url;
@@ -129,7 +130,20 @@ pub fn ingest(
     paused: bool,
     now_ms: i64,
 ) -> Result<IngestOutcome, StoreError> {
-    ingest_capped(store, clip, settings, paused, now_ms, MAX_IMAGE_PNG_BYTES)
+    ingest_capped(store, clip, settings, paused, now_ms, MAX_IMAGE_PNG_BYTES, None)
+}
+
+/// [`ingest`] with Collect mode: while `collect` is on, a text copy (cleaned, and not a
+/// secret) is appended to the collected item instead of making a new one.
+pub fn ingest_collecting(
+    store: &Store,
+    clip: RawClip,
+    settings: &Settings,
+    paused: bool,
+    now_ms: i64,
+    collect: &Collect,
+) -> Result<IngestOutcome, StoreError> {
+    ingest_capped(store, clip, settings, paused, now_ms, MAX_IMAGE_PNG_BYTES, Some(collect))
 }
 
 /// Saves text that did not come from a clipboard copy (for example grabbed from the
@@ -178,6 +192,7 @@ fn ingest_capped(
     paused: bool,
     now_ms: i64,
     max_png: usize,
+    collect: Option<&Collect>,
 ) -> Result<IngestOutcome, StoreError> {
     if let Decision::Skip(reason) =
         decide(&clip.flags, clip.source_exe.as_deref(), &settings.ignore_apps, paused)
@@ -245,7 +260,34 @@ fn ingest_capped(
     };
     let kind = prepared.kind();
     let secret = prepared.is_secret();
+    // Held from the decision to the bookkeeping, so the state always matches the database.
+    let mut collecting = collect.map(|c| c.0.lock().unwrap());
+    let mut starting = false;
+    if let Some(state) = collecting.as_deref_mut()
+        && state.on
+    {
+        let piece_len = prepared.text().map_or(0, str::len);
+        match collect::decide(true, kind, secret, state.item_id, state.len, piece_len) {
+            CollectAction::Append(id) => {
+                let piece = prepared.text().expect("a text kind has text");
+                if let Some(len) = store.append_text(id, piece, now_ms)? {
+                    state.track(id, len, state.pieces + 1);
+                    log::info!("collect: appended to id={id} pieces={}", state.pieces);
+                    return Ok(IngestOutcome::Stored { id, is_new: false, kind, secret, rewrite });
+                }
+                // The collected item was deleted meanwhile: this copy starts a new one.
+                starting = true;
+            }
+            CollectAction::Start => starting = true,
+            CollectAction::Normal => {}
+        }
+    }
+    let piece_len = prepared.text().map_or(0, str::len);
     let out = store.insert_prepared(prepared, now_ms)?;
+    if starting && let Some(state) = collecting.as_deref_mut() {
+        state.track(out.id, piece_len, 1);
+        log::info!("collect: started id={} pieces=1", out.id);
+    }
     Ok(IngestOutcome::Stored { id: out.id, is_new: out.is_new, kind, secret, rewrite })
 }
 
@@ -415,9 +457,9 @@ mod tests {
         let mut c = text_clip("");
         c.text = None;
         c.image = Some(noise(64, 64)); // ~16 KB of PNG
-        let out = ingest_capped(&s, c.clone(), &Settings::default(), false, 10, 8 * 1024).unwrap();
+        let out = ingest_capped(&s, c.clone(), &Settings::default(), false, 10, 8 * 1024, None).unwrap();
         assert_eq!(out, IngestOutcome::Ignored);
-        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 64 * 1024).unwrap();
+        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 64 * 1024, None).unwrap();
         assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Image, .. }), "{out:?}");
     }
 
@@ -426,7 +468,7 @@ mod tests {
         let (_d, s) = store();
         let mut c = text_clip("shot.png");
         c.image = Some(noise(64, 64));
-        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 8 * 1024).unwrap();
+        let out = ingest_capped(&s, c, &Settings::default(), false, 10, 8 * 1024, None).unwrap();
         assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }), "{out:?}");
     }
 
@@ -714,6 +756,66 @@ mod tests {
         let both_off = Settings { clean_links: false, clean_clipboard_links: true, ..Settings::default() };
         let out = ingest(&s, text_clip(DIRTY), &both_off, false, 12).unwrap();
         assert!(matches!(out, IngestOutcome::Stored { rewrite: None, .. }), "{out:?}");
+    }
+
+    fn collecting(s: &Store, c: RawClip, collect: &Collect, now: i64) -> IngestOutcome {
+        ingest_collecting(s, c, &Settings::default(), false, now, collect).unwrap()
+    }
+
+    #[test]
+    fn collect_appends_pieces_and_skips_secret() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let a = stored_id(collecting(&s, text_clip("a"), &collect, 1));
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: Some(a), pieces: 1 });
+        let out = collecting(&s, text_clip("b"), &collect, 2);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: false, .. }), "{out:?}");
+        assert_eq!(stored_id(out), a);
+        assert_eq!(text_of(&s, a), "a\r\nb");
+        assert_eq!(collect.status().pieces, 2);
+        // A secret is its own item and the collected one is untouched.
+        let out = collecting(&s, text_clip(&fake_token()), &collect, 3);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, secret: true, .. }), "{out:?}");
+        assert_ne!(stored_id(out), a);
+        // So is an image.
+        let mut c = text_clip("");
+        c.text = None;
+        c.image = Some(img(4, 4));
+        let out = collecting(&s, c, &collect, 4);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, kind: ItemKind::Image, .. }), "{out:?}");
+        assert_eq!(text_of(&s, a), "a\r\nb");
+        // The next text still goes to the collected item.
+        assert_eq!(stored_id(collecting(&s, text_clip("c"), &collect, 5)), a);
+        assert_eq!(text_of(&s, a), "a\r\nb\r\nc");
+        assert_eq!(collect.status().pieces, 3);
+    }
+
+    #[test]
+    fn collect_off_stores_normally_and_a_deleted_item_restarts() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        let a = stored_id(collecting(&s, text_clip("one"), &collect, 1));
+        let b = stored_id(collecting(&s, text_clip("two"), &collect, 2));
+        assert_ne!(a, b);
+        assert_eq!(collect.status(), crate::collect::CollectStatus::default());
+        collect.set(true);
+        let c = stored_id(collecting(&s, text_clip("three"), &collect, 3));
+        s.delete_item(c).unwrap();
+        let d = stored_id(collecting(&s, text_clip("four"), &collect, 4));
+        // (A freed row id may be reused, so the text is what shows it is a new item.)
+        assert_eq!(text_of(&s, d), "four");
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: Some(d), pieces: 1 });
+    }
+
+    #[test]
+    fn collect_cleans_links_before_appending() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let a = stored_id(collecting(&s, text_clip("intro"), &collect, 1));
+        collecting(&s, text_clip(DIRTY), &collect, 2);
+        assert_eq!(text_of(&s, a), format!("intro\r\n{CLEAN}"));
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

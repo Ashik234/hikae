@@ -1,4 +1,5 @@
 pub mod clipboard;
+pub mod collect;
 pub mod commands;
 pub mod crypto;
 pub mod detect;
@@ -33,7 +34,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use std::sync::atomic::Ordering;
 
 use clipboard::{LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard_gated, spawn_watcher};
-use ingest::{Gate, IngestOutcome, PauseState, Workers, ingest};
+use ingest::{Gate, IngestOutcome, PauseState, Workers, ingest_collecting};
 use model::ItemKind;
 use settings::SettingsState;
 use store::{Store, open_or_recover};
@@ -101,7 +102,14 @@ fn spawn_ingest_thread(app: AppHandle, store: Arc<Store>, rx: Receiver<u32>) {
                 }
             };
             let captured_seq = clip.sequence;
-            match ingest(&store, clip, &snapshot, paused, now) {
+            let collect = app.state::<collect::Collect>();
+            let collect_before = collect.status();
+            let outcome = ingest_collecting(&store, clip, &snapshot, paused, now, &collect);
+            let collect_after = collect.status();
+            if collect_after != collect_before {
+                collect::notify(&app, collect_after);
+            }
+            match outcome {
                 Ok(IngestOutcome::Stored { id, is_new, kind, secret, rewrite }) => {
                     log::info!("stored id={id} kind={kind:?} new={is_new}");
                     if let Some(clean) = rewrite {
@@ -278,6 +286,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
         cfg!(debug_assertions),
     )));
     app.manage(PauseState::default());
+    app.manage(collect::Collect::default());
     app.manage(grab::GrabSession::default());
     app.manage(updater::UpdateState::default());
     app.manage(store.clone());
@@ -441,6 +450,8 @@ pub fn run() {
             commands::clear_history,
             commands::set_pause,
             commands::pause_status,
+            commands::set_collect,
+            commands::collect_status,
             commands::acknowledge_welcome,
             commands::open_settings,
             commands::open_licenses,
