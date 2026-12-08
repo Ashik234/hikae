@@ -279,7 +279,10 @@ test('quick_paste_section', async () => {
   expect(toggle).not.toBeChecked();
   expect(board).toBeDisabled();
   expect(keys).toBeDisabled();
-  expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Work']);
+  // The board list loads after the section renders.
+  await vi.waitFor(() =>
+    expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Work']),
+  );
   expect(within(keys).getAllByRole('option').map((o) => o.textContent)).toEqual([
     'Ctrl+Alt+1–9',
     'Ctrl+Shift+1–9',
