@@ -1,5 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+/// What sort of secret the detector thinks a text is. Drives the list label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretKind {
+    ApiKey,
+    Token,
+    Card,
+    PrivateKey,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemKind {
