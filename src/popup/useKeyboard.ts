@@ -171,6 +171,14 @@ function handleViewerKey(e: KeyboardEvent) {
       break;
     case 'Tab':
       e.preventDefault(); // no stray focus on the strip buttons
+      if (s.viewerPanelOpen) {
+        // Tab goes into the text panel's list and back out; nothing else takes focus.
+        const list = document.querySelector<HTMLElement>('.viewer-ocr-text[role="listbox"]');
+        if (list) {
+          if (document.activeElement === list) list.blur();
+          else list.focus();
+        }
+      }
       break;
     case 'Enter':
       // Same locked path as the list: Shift pastes the image's OCR text as plain text.

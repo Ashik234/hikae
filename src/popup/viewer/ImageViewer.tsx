@@ -88,6 +88,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   const selectWords = usePopupStore((s) => s.selectWords);
   const hoverLine = usePopupStore((s) => s.hoverLine);
   const [fb, setFb] = useState<{ key: CopyKey; state: 'copied' | 'failed' } | null>(null);
+  const [activeId, setActiveId] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const mounted = useRef(true);
   useEffect(() => {
@@ -147,24 +148,70 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
     selectWords(linesRange(model, lineId, lineId));
   };
 
+  const lineIds = model.paragraphs.flat();
+  const active = lineIds.includes(activeId) ? activeId : (lineIds[0] ?? 0);
+  const rowId = (id: number) => `viewer-line-${id}`;
+  const moveActive = (delta: number) => {
+    const at = lineIds.indexOf(active);
+    const next = lineIds[Math.min(lineIds.length - 1, Math.max(0, at + delta))];
+    if (next === undefined) return;
+    setActiveId(next);
+    document.getElementById(rowId(next))?.scrollIntoView?.({ block: 'nearest' });
+  };
+  // Keys the list uses stop here, so the viewer's own handler (flip, paste, close) never sees them.
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return;
+    switch (e.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        e.preventDefault();
+        e.stopPropagation();
+        moveActive(e.key === 'ArrowDown' ? 1 : -1);
+        break;
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) onRowClick(active, e.shiftKey);
+        break;
+    }
+  };
+
   return (
     <section className="viewer-ocr" aria-label="Text in image">
-      <div className="viewer-ocr-text">
+      <div
+        className="viewer-ocr-text"
+        role="listbox"
+        aria-label="Lines of text"
+        aria-multiselectable="true"
+        tabIndex={0}
+        aria-activedescendant={rowId(active)}
+        onKeyDown={onListKey}
+      >
         {model.paragraphs.map((para, pi) => (
-          <div key={pi} className="viewer-para">
+          <div key={pi} className="viewer-para" role="presentation">
             {para.map((id) => {
               const line = model.lines[id];
               const key: CopyKey = `line-${id}`;
               return (
                 <div
                   key={id}
-                  className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}`}
+                  role="presentation"
+                  className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}${id === active ? ' active' : ''}`}
                   onMouseDown={keepFocus}
                   onMouseEnter={() => canSelect && hoverLine(id)}
                   onMouseLeave={() => canSelect && hoverLine(null)}
-                  onClick={(e) => onRowClick(id, e.shiftKey)}
+                  onClick={(e) => {
+                    setActiveId(id);
+                    onRowClick(id, e.shiftKey);
+                  }}
                 >
-                  <span className="viewer-row-text">
+                  <span
+                    id={rowId(id)}
+                    role="option"
+                    aria-selected={selectedLines.has(id)}
+                    className="viewer-row-text"
+                  >
                     {highlightSegments(line.text, terms).map((seg, i) =>
                       seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
                     )}

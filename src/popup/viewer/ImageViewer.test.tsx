@@ -359,6 +359,50 @@ test('panel_rows_have_no_nested_button', async () => {
   expect(panel.querySelectorAll('.viewer-row button')).toHaveLength(3);
 });
 
+test('text_panel_rows_reachable_by_keyboard', async () => {
+  const panel = await openPanel();
+  const list = within(panel).getByRole('listbox');
+  expect(list).toHaveAttribute('tabindex', '0');
+  const options = within(list).getAllByRole('option');
+  expect(options).toHaveLength(3);
+  await userEvent.keyboard('{Tab}');
+  expect(list).toHaveFocus();
+  expect(list).toHaveAttribute('aria-activedescendant', options[0].id);
+  await userEvent.keyboard('{ArrowDown}');
+  expect(list).toHaveAttribute('aria-activedescendant', options[1].id);
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  expect(list).toHaveAttribute('aria-activedescendant', options[2].id);
+  await userEvent.keyboard('{ArrowUp}');
+  expect(list).toHaveAttribute('aria-activedescendant', options[1].id);
+  await userEvent.keyboard('{Enter}');
+  expect(usePopupStore.getState().viewerSelection).toMatchObject(linesRange(model(), 1, 1));
+  await userEvent.keyboard('{ArrowUp}');
+  await userEvent.keyboard(' ');
+  expect(usePopupStore.getState().viewerSelection).toMatchObject(linesRange(model(), 0, 0));
+  await userEvent.keyboard('{Control>}c{/Control}');
+  await vi.waitFor(() => expect(called('copy_text')[0]?.args).toEqual({ text: 'alpha one' }));
+});
+
+test('panel_keys_do_not_flip_images', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}');
+  expect(within(panel).getByRole('listbox')).toHaveFocus();
+  await userEvent.keyboard('{ArrowDown}{ArrowUp}{Enter} ');
+  expect(usePopupStore.getState()).toMatchObject({ viewerOpen: true, viewerItemId: 1 });
+  expect(called('paste_item')).toHaveLength(0);
+  expect(called('viewer_mode')).toHaveLength(1);
+});
+
+test('no_nested_interactive', async () => {
+  const panel = await openPanel();
+  expect(panel.querySelectorAll('[role="option"] button')).toHaveLength(0);
+  expect(panel.querySelectorAll('[role="option"] [tabindex]')).toHaveLength(0);
+  for (const row of rows(panel)) {
+    expect(row.querySelector('[role="option"]')).not.toBeNull();
+    expect(row.querySelector(':scope > button.viewer-row-copy')).not.toBeNull();
+  }
+});
+
 test('panel_shows_paragraphs_in_ui_font', async () => {
   const panel = await openPanel();
   expect(panel.querySelector('pre')).toBeNull();
