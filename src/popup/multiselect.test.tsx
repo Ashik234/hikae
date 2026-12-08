@@ -11,6 +11,7 @@ type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 let items: ItemSummary[];
 let queue: QueueStatus;
+let pasteAllFails = false;
 let restoreLayout: () => void;
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   calls = [];
   items = Array.from({ length: 60 }, (_, i) => makeItem(i + 1));
   queue = { active: false, next: 0, total: 0 };
+  pasteAllFails = false;
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [], queue });
   mockIPC(
@@ -40,6 +42,8 @@ beforeEach(() => {
         case 'queue_status':
           return queue;
         case 'paste_all':
+          if (pasteAllFails) throw 'item 1 not found';
+          return 'pasted';
         case 'start_paste_queue':
         case 'paste_item':
           return 'pasted';
@@ -226,4 +230,27 @@ test('regression_zero_or_one_picked_keys_unchanged', async () => {
   expect(called('paste_item')[2].args).toMatchObject({ id: 3 });
   expect(called('paste_all')).toHaveLength(0);
   expect(called('start_paste_queue')).toHaveLength(0);
+});
+
+test('deleting_a_picked_item_drops_it_from_the_selection', async () => {
+  await open();
+  ctrlClick(rows()[0]);
+  ctrlClick(rows()[1]);
+  ctrlClick(rows()[2]);
+  expect(screen.getByText(/3 selected/)).toBeInTheDocument();
+  fireEvent.mouseDown(rows()[0]); // select row 1 (plain click)
+  await userEvent.keyboard('{Delete}');
+  await vi.waitFor(() => expect(called('delete_item')).toHaveLength(1));
+  expect(usePopupStore.getState().multi).toEqual([2, 3]);
+  expect(usePopupStore.getState().multiKinds[1]).toBeUndefined();
+  expect(screen.getByText(/2 selected/)).toBeInTheDocument();
+});
+
+test('failed_paste_all_shows_a_note', async () => {
+  pasteAllFails = true;
+  await open();
+  ctrlClick(rows()[0]);
+  ctrlClick(rows()[1]);
+  await userEvent.keyboard('{Enter}');
+  await vi.waitFor(() => expect(usePopupStore.getState().note?.text).toBe('Couldn’t paste the picked items'));
 });

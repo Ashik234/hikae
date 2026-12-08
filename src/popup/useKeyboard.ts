@@ -41,6 +41,9 @@ export async function pasteOriginalGuarded(id: number): Promise<void> {
   }
 }
 
+/** Shown when the backend refuses the picked items (one may have expired or been deleted meanwhile). */
+const PICKED_FAILED = 'Couldn’t paste the picked items';
+
 /** True when 2 or more items are picked and "Paste all" can run (every picked item is text). */
 export function canPasteAll(): boolean {
   const { multi, multiKinds } = usePopupStore.getState();
@@ -55,6 +58,7 @@ export async function pasteAllGuarded(): Promise<void> {
     await pasteAll(usePopupStore.getState().multi);
   } catch (err) {
     console.warn('paste all failed', err);
+    usePopupStore.getState().showNote(PICKED_FAILED);
   } finally {
     pasting = false;
   }
@@ -69,6 +73,7 @@ export async function startQueueGuarded(): Promise<void> {
     await startPasteQueue(multi);
   } catch (err) {
     console.warn('paste one by one failed', err);
+    usePopupStore.getState().showNote(PICKED_FAILED);
   } finally {
     pasting = false;
   }
@@ -122,6 +127,8 @@ export async function pinToBoard(itemId: number, toggle = false) {
 export async function removeItem(itemId: number) {
   try {
     await deleteItem(itemId);
+    // A deleted item must not stay picked (a filtered-out one is not deleted, so only deletes prune).
+    usePopupStore.getState().dropMulti(itemId);
     await usePopupStore.getState().refresh();
   } catch (err) {
     console.warn('delete failed', err);

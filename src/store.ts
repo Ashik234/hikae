@@ -86,6 +86,8 @@ export interface PopupState {
   /** Adds or removes an item; a pick beyond MULTI_MAX is refused. */
   toggleMulti(id: number): void;
   clearMulti(): void;
+  /** Removes a deleted item from the selection. */
+  dropMulti(id: number): void;
   setQuery(q: string): void;
   setFilter(f: Filter): void;
   setBoard(id: number | null): void;
@@ -170,6 +172,13 @@ export const usePopupStore = create<PopupState>((set, get) => ({
       if (s.multi.length >= MULTI_MAX) return {};
       const item = s.items.find((i) => i.id === id) ?? s.frequent.find((i) => i.id === id);
       return { multi: [...s.multi, id], multiKinds: { ...s.multiKinds, [id]: item?.kind ?? 'text' } };
+    });
+  },
+  dropMulti(id) {
+    set((s) => {
+      if (!s.multi.includes(id)) return {};
+      const { [id]: _gone, ...kinds } = s.multiKinds;
+      return { multi: s.multi.filter((m) => m !== id), multiKinds: kinds };
     });
   },
   clearMulti() {
