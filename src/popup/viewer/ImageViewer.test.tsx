@@ -350,7 +350,14 @@ const openPanel = async (over: Partial<ItemDetail> = { ocrText: LINE_TEXT, ocrWo
   return panel;
 };
 const rows = (panel: HTMLElement) =>
-  Array.from(panel.querySelectorAll<HTMLElement>('[role="button"].viewer-row'));
+  Array.from(panel.querySelectorAll<HTMLElement>('.viewer-row'));
+
+test('panel_rows_have_no_nested_button', async () => {
+  const panel = await openPanel();
+  expect(rows(panel)).toHaveLength(3);
+  expect(panel.querySelectorAll('[role="button"] button')).toHaveLength(0);
+  expect(panel.querySelectorAll('.viewer-row button')).toHaveLength(3);
+});
 
 test('panel_shows_paragraphs_in_ui_font', async () => {
   const panel = await openPanel();

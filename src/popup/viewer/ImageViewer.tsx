@@ -158,7 +158,6 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
               return (
                 <div
                   key={id}
-                  role="button"
                   className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}`}
                   onMouseDown={keepFocus}
                   onMouseEnter={() => canSelect && hoverLine(id)}

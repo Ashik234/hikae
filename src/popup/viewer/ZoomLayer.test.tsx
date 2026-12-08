@@ -386,3 +386,16 @@ test('pointer_cancel_on_an_unmoved_press_keeps_the_selection', () => {
   fireEvent.pointerCancel(stage(), pt(1));
   expect(st().viewerSelection).toEqual({ itemId: 1, anchor: 0, focus: 2 });
 });
+
+test('shift_press_updates_cursor', () => {
+  const words = centreRow();
+  load(words);
+  render(<ZoomLayer item={item} detail={detail(words)} query="" />);
+  zoomed();
+  fireEvent.pointerMove(stage(), { clientX: 400, clientY: 250 });
+  expect(stage().style.cursor).toBe('text');
+  fireEvent.keyDown(window, { key: 'Shift', shiftKey: true });
+  expect(stage().style.cursor).toBe('grab');
+  fireEvent.keyUp(window, { key: 'Shift', shiftKey: false });
+  expect(stage().style.cursor).toBe('text');
+});

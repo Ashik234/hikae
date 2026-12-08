@@ -48,6 +48,17 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   const [dragging, setDragging] = useState(false);
   const failed = failedId === item.id;
   const [overWord, setOverWord] = useState(false);
+  // Shift turns a press into a pan, so the cursor follows it even while the mouse is still.
+  const [shiftHeld, setShiftHeld] = useState(false);
+  useEffect(() => {
+    const sync = (e: KeyboardEvent) => setShiftHeld(e.shiftKey);
+    window.addEventListener('keydown', sync);
+    window.addEventListener('keyup', sync);
+    return () => {
+      window.removeEventListener('keydown', sync);
+      window.removeEventListener('keyup', sync);
+    };
+  }, []);
   const [selecting, setSelecting] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -170,7 +181,8 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) {
-      setOverWord(canSelect && !e.shiftKey && mine !== null && wordAt(mine.words, toImage(e), WORD_PAD) !== null);
+      setShiftHeld(e.shiftKey);
+      setOverWord(canSelect && mine !== null && wordAt(mine.words, toImage(e), WORD_PAD) !== null);
       return;
     }
     if (d.kind === 'pan') {
@@ -247,7 +259,7 @@ export default function ZoomLayer({ item, detail, query }: ZoomLayerProps) {
       className="viewer-stage"
       style={{
         cursor:
-          canSelect && (overWord || selecting)
+          canSelect && ((overWord && !shiftHeld) || selecting)
             ? 'text'
             : current.scale > fit + EPS
               ? dragging

@@ -65,10 +65,12 @@ impl GrabSession {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 pub enum GrabNote {
     Copied(usize),
     NoText,
     Unavailable,
+    CopyFailed,
 }
 
 /// Smallest box (in snapshot pixels) that counts as a drag rather than a click.
@@ -154,6 +156,27 @@ pub fn note_text(n: &GrabNote) -> String {
         GrabNote::Copied(c) => format!("✓ Copied {c} words"),
         GrabNote::NoText => "No text found".to_string(),
         GrabNote::Unavailable => "Text reading isn’t available on this PC".to_string(),
+        GrabNote::CopyFailed => "Couldn’t copy the text".to_string(),
+    }
+}
+
+/// What a finished OCR amounts to: the note to show (`None` means success, the caller
+/// supplies `Copied(words)`) and whether to save the text to history.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub note: Option<GrabNote>,
+    pub save: bool,
+}
+
+/// `write_ok` is `None` when no write was attempted (no text found, or the result is not
+/// wanted any more). Nothing is saved unless the text was found, wanted and really copied.
+pub fn after_ocr(text_found: bool, wanted: bool, write_ok: Option<bool>) -> Outcome {
+    if !wanted || !text_found {
+        return Outcome { note: Some(GrabNote::NoText), save: false };
+    }
+    match write_ok {
+        Some(true) => Outcome { note: None, save: true },
+        _ => Outcome { note: Some(GrabNote::CopyFailed), save: false },
     }
 }
 
@@ -294,22 +317,30 @@ pub fn finish(app: &AppHandle, monitor: u32, a: (f64, f64), b: (f64, f64), inner
             return GrabNote::NoText;
         }
     };
-    if !result_wanted(started, GENERATION.load(Ordering::SeqCst)) {
-        return GrabNote::NoText; // cancelled while reading: no clipboard, no history
-    }
+    let wanted = result_wanted(started, GENERATION.load(Ordering::SeqCst));
     let text = text.trim().to_string();
-    if text.is_empty() {
-        return GrabNote::NoText;
+    let text_found = !text.is_empty();
+    // Cancelled while reading (not wanted) or nothing read: no clipboard, no history.
+    if !wanted || !text_found {
+        return after_ocr(text_found, wanted, None).note.unwrap_or(GrabNote::NoText);
     }
     let words = if words == 0 { text.split_whitespace().count() } else { words };
 
     let now = now_ms();
     let paused = app.state::<PauseState>().is_paused(now);
-    let (write, save) = grab_actions(true, paused);
-    if write && let Err(e) = crate::clipboard::write_text(&text) {
-        log::warn!("grab clipboard write failed: {e}");
+    let (_, may_save) = grab_actions(true, paused);
+    let write_ok = match crate::clipboard::write_text(&text) {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn!("grab clipboard write failed: {e}");
+            false
+        }
+    };
+    let outcome = after_ocr(true, wanted, Some(write_ok));
+    if let Some(note) = outcome.note {
+        return note;
     }
-    if save {
+    if outcome.save && may_save {
         let store = app.state::<Arc<Store>>();
         let snapshot = app.state::<SettingsState>().settings.read().unwrap().clone();
         match ingest::ingest_text(&store, &text, "Hikae", &snapshot, paused, now) {
@@ -518,14 +549,37 @@ fn open_overlays(app: &AppHandle, generation: u64) {
 /// Cleans up after a failed or late build: the whole session if this grab is still current,
 /// otherwise only the windows this run built (a newer grab's session and windows stay).
 fn finish_cleanup(app: &AppHandle, generation: u64, built: &[WebviewWindow]) {
-    match cleanup_scope(current(generation)) {
-        Cleanup::Session => close(app),
+    // The currency check and the close share one guard, so a newer grab can't slip in between.
+    let scope = {
+        let state = app.state::<GrabSession>();
+        let mut session = state.lock();
+        cleanup_under_guard(&mut session, generation)
+    };
+    match scope {
+        Cleanup::Session => destroy_overlays(app),
         Cleanup::OwnWindows => {
             for win in built {
                 let _ = win.destroy();
             }
         }
     }
+}
+
+/// With the session lock held: if `generation` is still current, closes the session (bump and
+/// take together); otherwise leaves it alone.
+fn cleanup_under_guard(session: &mut Option<Vec<MonitorShot>>, generation: u64) -> Cleanup {
+    let scope = cleanup_scope(current(generation));
+    if scope == Cleanup::Session {
+        drop(bump_and_take(session));
+    }
+    scope
+}
+
+/// With the session lock held: bumps the generation and takes the snapshots in one step, so a
+/// `finish` can never see the session of a grab that was already cancelled.
+fn bump_and_take(session: &mut Option<Vec<MonitorShot>>) -> Option<Vec<MonitorShot>> {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    session.take()
 }
 
 /// One borderless, always-on-top overlay covering `rect` (physical pixels) exactly. It is
@@ -603,9 +657,16 @@ fn force_foreground(hwnd: HWND) {
 
 /// Closes every overlay and drops the snapshot.
 pub fn close(app: &AppHandle) {
-    GENERATION.fetch_add(1, Ordering::SeqCst);
-    let shots = app.state::<GrabSession>().lock().take();
+    let shots = {
+        let state = app.state::<GrabSession>();
+        let mut session = state.lock();
+        bump_and_take(&mut session)
+    };
     drop(shots);
+    destroy_overlays(app);
+}
+
+fn destroy_overlays(app: &AppHandle) {
     for win in overlay_windows(app) {
         if let Err(e) = win.destroy() {
             log::warn!("closing grab overlay failed: {e}");
@@ -763,6 +824,34 @@ mod tests {
         let back = image::load_from_memory_with_format(&bytes, image::ImageFormat::Bmp).unwrap().to_rgba8();
         assert_eq!(back.dimensions(), (3, 2));
         assert_eq!(back.as_raw(), img.as_raw());
+    }
+
+    #[test]
+    fn copy_failure_is_reported_and_not_saved() {
+        assert_eq!(after_ocr(true, true, Some(false)), Outcome { note: Some(GrabNote::CopyFailed), save: false });
+        assert_eq!(after_ocr(true, true, Some(true)), Outcome { note: None, save: true });
+        assert_eq!(after_ocr(false, true, None), Outcome { note: Some(GrabNote::NoText), save: false });
+        assert_eq!(after_ocr(true, false, None), Outcome { note: Some(GrabNote::NoText), save: false });
+        assert_eq!(note_text(&GrabNote::CopyFailed), "Couldn’t copy the text");
+    }
+
+    #[test]
+    fn close_and_generation_are_atomic() {
+        let mut session = Some(vec![]);
+        let started = GENERATION.load(Ordering::SeqCst);
+        assert!(result_wanted(started, GENERATION.load(Ordering::SeqCst)));
+        drop(bump_and_take(&mut session));
+        // After the close, a finish that carries the old generation is rejected, and no
+        // session is left for a new finish to crop.
+        assert!(session.is_none());
+        assert!(!result_wanted(started, GENERATION.load(Ordering::SeqCst)));
+        // A late cleanup of the same (now stale) generation leaves the session alone.
+        let mut newer = Some(vec![]);
+        assert_eq!(cleanup_under_guard(&mut newer, started), Cleanup::OwnWindows);
+        assert!(newer.is_some());
+        let now = GENERATION.load(Ordering::SeqCst);
+        assert_eq!(cleanup_under_guard(&mut newer, now), Cleanup::Session);
+        assert!(newer.is_none());
     }
 
     #[test]
