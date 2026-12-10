@@ -1,4 +1,5 @@
 mod boards;
+mod dedupe;
 mod items;
 mod migrations;
 mod search;
@@ -11,6 +12,7 @@ use rusqlite::{Connection, ErrorCode};
 
 use crate::crypto::{self, CryptoError};
 pub use boards::*;
+pub use dedupe::*;
 pub use items::*;
 pub use search::*;
 pub use migrations::LATEST_VERSION;

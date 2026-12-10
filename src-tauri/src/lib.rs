@@ -3,6 +3,7 @@ pub mod collect;
 pub mod colorfmt;
 pub mod commands;
 pub mod crypto;
+pub mod dedupe;
 pub mod detect;
 pub mod export;
 pub mod frecency;
@@ -321,6 +322,8 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     spawn_vacuum_thread(app.handle().clone(), store.clone());
     // Marks secrets from before v0.1.4 once, then the timer's first pass sweeps expired ones.
     secrets::upgrade_pass(app.handle(), &store);
+    // Then, once, merges duplicates the whitespace-insensitive key reveals (background).
+    dedupe::startup_pass(app.handle(), &store);
     secrets::start(app.handle());
     popup::init(app.handle());
     // The hotkey still opens the popup without a tray, so this is not fatal.
