@@ -13,6 +13,7 @@ export const makeItem = (id: number, over: Partial<ItemSummary> = {}): ItemSumma
   sourceApp: null,
   lastCopiedAt: 0,
   useCount: 0,
+  copyCount: 1,
   boardIds: [],
   byteSize: 0,
   secret: null,

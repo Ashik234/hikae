@@ -65,7 +65,12 @@ function ItemRow({ item, index, hint, selected, order, top, onSelect }: ItemRowP
       </span>
       <Card item={item} />
       <div className="row-meta">
-        <time dateTime={new Date(item.lastCopiedAt).toISOString()}>{relativeTime(item.lastCopiedAt)}</time>
+        <span className="row-when">
+          <time dateTime={new Date(item.lastCopiedAt).toISOString()}>{relativeTime(item.lastCopiedAt)}</time>
+          {item.copyCount > 1 && (
+            <span className="row-copies" title={`Copied ${item.copyCount} times`}>{`×${item.copyCount}`}</span>
+          )}
+        </span>
         {item.sourceApp && (
           // A plain span, not a button: the row is already an option, and nothing interactive nests in one.
           <span

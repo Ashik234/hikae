@@ -116,6 +116,12 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
   }
 }
 
+/** "Copied 3 times" under the preview; nothing for an item copied once. */
+function CopyInfo({ item }: { item: ItemSummary }) {
+  if (item.copyCount <= 1) return null;
+  return <div className="preview-info">{`Copied ${item.copyCount} times`}</div>;
+}
+
 /** Quick Look style overlay for the selected item. */
 export default function Preview() {
   const open = usePopupStore((s) => s.previewOpen);
@@ -162,12 +168,14 @@ export default function Preview() {
           </button>
         </div>
         {revealed ? <CodeBlock kind="text" text={text} /> : <pre className="preview-code">{SECRET_MASK}</pre>}
+        <CopyInfo item={item} />
       </div>
     );
   }
   return (
     <div className="preview" role="dialog" aria-label="Preview">
       <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} />
+      <CopyInfo item={item} />
     </div>
   );
 }

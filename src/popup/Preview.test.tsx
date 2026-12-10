@@ -188,3 +188,25 @@ describe('cleaned links', () => {
     expect(screen.getByRole('button', { name: 'Show original' })).toBeInTheDocument();
   });
 });
+
+test('preview_info_line_shows_copy_count', async () => {
+  const item = makeItem(1, { preview: 'hello', copyCount: 3 });
+  texts[1] = 'hello';
+  usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
+  const view = render(<Preview />);
+  await vi.waitFor(() => expect(view.container.querySelector('pre')?.textContent).toBe('hello'));
+  expect(screen.getByText('Copied 3 times')).toBeTruthy();
+});
+
+test('preview_info_line_hidden_for_one_copy', async () => {
+  const view = await show('text', 'hello');
+  expect(view.container.querySelector('.preview-info')).toBeNull();
+  expect(screen.queryByText(/Copied \d+ times?/)).toBeNull();
+});
+
+test('secret_preview_shows_copy_count', () => {
+  const item = makeItem(1, { secret: 'apiKey', copyCount: 2 });
+  usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
+  render(<Preview />);
+  expect(screen.getByText('Copied 2 times')).toBeTruthy();
+});

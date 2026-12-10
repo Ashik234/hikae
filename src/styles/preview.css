@@ -119,6 +119,13 @@
   background: var(--hover);
 }
 
+/* "Copied 3 times" at the foot of the preview */
+.preview-info {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* "Cleaned N trackers · Show original" under a link's URL */
 .preview-cleaned {
   font-size: 12px;

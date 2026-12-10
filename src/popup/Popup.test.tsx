@@ -103,3 +103,15 @@ test('shelf hidden when empty', async () => {
   expect(screen.queryByRole('region', { name: 'Frequent' })).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Boards' })).not.toBeInTheDocument();
 });
+
+test('row_meta_shows_copy_count_above_one', async () => {
+  results = () => [makeItem(1, { copyCount: 3 }), makeItem(2, { copyCount: 1 })];
+  await renderPopup();
+  const row1 = await screen.findByRole('option', { name: /item 1/ });
+  const row2 = screen.getByRole('option', { name: /item 2/ });
+  const meta1 = row1.querySelector('.row-meta') as HTMLElement;
+  expect(within(meta1).getByText('×3')).toBeTruthy();
+  expect(within(meta1).getByText('×3').getAttribute('title')).toBe('Copied 3 times');
+  expect(row2.querySelector('.row-meta')?.textContent).not.toMatch(/×/);
+  expect(row2.querySelector('.row-copies')).toBeNull();
+});

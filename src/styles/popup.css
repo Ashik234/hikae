@@ -310,6 +310,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Time, then "×3" when the item was copied more than once. */
+.row-when {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.row-copies {
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
 .row-app {
   cursor: pointer;
   max-width: 96px;

@@ -16,7 +16,10 @@ export interface ItemSummary {
   sourceApp: string | null;
   /** Unix ms. */
   lastCopiedAt: number;
+  /** Pastes from Hikae. */
   useCount: number;
+  /** Copies: 1, plus one for each duplicate copy. */
+  copyCount: number;
   boardIds: number[];
   /** Stored size in bytes (PNG for images, UTF-8 for text). */
   byteSize: number;
