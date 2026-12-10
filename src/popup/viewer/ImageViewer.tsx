@@ -151,9 +151,10 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   const lineIds = model.paragraphs.flat();
   const active = lineIds.includes(activeId) ? activeId : (lineIds[0] ?? 0);
   const rowId = (id: number) => `viewer-line-${id}`;
-  const moveActive = (delta: number) => {
+  const moveActive = (delta: number | 'first' | 'last') => {
     const at = lineIds.indexOf(active);
-    const next = lineIds[Math.min(lineIds.length - 1, Math.max(0, at + delta))];
+    const to = delta === 'first' ? 0 : delta === 'last' ? lineIds.length - 1 : at + delta;
+    const next = lineIds[Math.min(lineIds.length - 1, Math.max(0, to))];
     if (next === undefined) return;
     setActiveId(next);
     document.getElementById(rowId(next))?.scrollIntoView?.({ block: 'nearest' });
@@ -167,6 +168,12 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
         e.preventDefault();
         e.stopPropagation();
         moveActive(e.key === 'ArrowDown' ? 1 : -1);
+        break;
+      case 'Home':
+      case 'End':
+        e.preventDefault();
+        e.stopPropagation();
+        moveActive(e.key === 'Home' ? 'first' : 'last');
         break;
       case 'Enter':
       case ' ':

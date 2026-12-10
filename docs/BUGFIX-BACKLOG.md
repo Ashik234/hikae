@@ -6,7 +6,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 
 - [ ] The hidden popup refreshes on every copy (3 IPC calls). Refreshing on `popup-shown` is enough once B9 lands.
 - [ ] Key recovery runs on any DPAPI failure, transient ones included, and runs automatically; the spec says Hikae "offers" a fresh start. Retry once first.
-- [ ] Set `PRAGMA secure_delete = ON`.
+- [x] Set `PRAGMA secure_delete = ON` (tools batch, Z3).
 - [ ] The img protocol spawns one OS thread per request; use `spawn_blocking`.
 - [ ] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
 - [x] Updater: a failed install retries hourly with a full re-download (no backoff).
@@ -62,7 +62,8 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 ## Deferred from v0.1.5
 
 - [ ] FTS MATCH search path has no explicit secret filter (harmless today: every secret's FTS columns are empty).
-- [ ] Viewer text list: no Home/End; the per-line copy buttons are mouse-only.
+- [x] Viewer text list: Home/End jump to the first/last row (tools batch, Z2).
+- [ ] Viewer text list: the per-line copy buttons are mouse-only.
 - [ ] Quick paste: the skip when Hikae is in front returns a ClipboardOnly outcome.
 - [ ] Collect:
   - an adopted item added to a board mid-session keeps being appended to;
@@ -71,9 +72,9 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Collect UI: no collect indicator inside the image viewer.
 - [ ] Queue:
   - a second Ctrl+V during a re-arm can repeat an item;
-  - a busy clipboard on the very first arm fails the start;
+  - [x] a busy clipboard on the very first arm fails the start (tools batch, Z1: retried like a re-arm);
   - no test for the `start_paste_queue` failure note.
 - [ ] Multi-select: Ctrl+Space is swallowed in every zone; no `file` kind exists for the Paste all check.
 - [ ] Y1–Y3 test gaps: no `pgp(201)` or mid-document PGP tests; no test for a fragment-only removal combined with `&&`.
-- [ ] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. The `temp_store()` retry only covers I/O errors.
+- [x] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. Fixed in the tools batch (Z4): `temp_store()` retries any error, on a fresh dir each time.
 - [ ] `stop_paste_queue` can block briefly while a re-arm is running (bounded).

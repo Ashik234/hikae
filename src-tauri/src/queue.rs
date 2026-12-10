@@ -412,6 +412,33 @@ impl ArmError {
     }
 }
 
+/// The first arm: skips missing items and retries a busy clipboard (waiting one settle
+/// window between tries) through the same state machine as a later re-arm.
+fn arm_first_with(
+    len: usize,
+    mut arm: impl FnMut(usize) -> Result<(), ArmError>,
+    mut wait: impl FnMut(),
+    mut step_ev: impl FnMut(QueueEvent) -> QueueAction,
+) -> Result<(), ArmError> {
+    let mut i = 0;
+    loop {
+        match arm(i) {
+            Err(ArmError::Missing) => {
+                log::info!("queue: item {} of {} is gone, skipped", i + 1, len);
+                match step_ev(QueueEvent::ItemMissing) {
+                    QueueAction::ArmNext(next) => i = next,
+                    _ => return Err(ArmError::Missing),
+                }
+            }
+            Err(ArmError::Busy) => match step_ev(QueueEvent::ArmBusy) {
+                QueueAction::RetryArm(_) => wait(),
+                _ => return Err(ArmError::Busy),
+            },
+            other => return other,
+        }
+    }
+}
+
 /// One running queue. Win32 calls made from here can re-enter the window procedure (our
 /// own `EmptyClipboard` sends WM_DESTROYCLIPBOARD; waits answer sent messages), so state
 /// sits in cells and no borrow is held across a call that may re-enter mutably.
@@ -474,19 +501,12 @@ impl Ctx {
     /// Arms the first item that still exists, from item 1, before the queue reports ready.
     /// Fails if none is left, or as arming fails.
     fn arm_first(&self) -> Result<(), ArmError> {
-        let mut i = 0;
-        loop {
-            match self.arm(i) {
-                Err(ArmError::Missing) => {
-                    log::info!("queue: item {} of {} is gone, skipped", i + 1, self.ids.len());
-                    match self.update(|s| step(s, QueueEvent::ItemMissing)) {
-                        QueueAction::ArmNext(next) => i = next,
-                        _ => return Err(ArmError::Missing),
-                    }
-                }
-                other => return other,
-            }
-        }
+        arm_first_with(
+            self.ids.len(),
+            |i| self.arm(i),
+            || std::thread::sleep(Duration::from_millis(SETTLE_MS.into())),
+            |ev| self.update(|s| step(s, ev)),
+        )
     }
 
     /// RETRY_TIMER: arms the current item again.
@@ -743,6 +763,34 @@ mod tests {
         step(&mut s, E::Rendered);
         assert_eq!(step(&mut s, E::SettleElapsed), A::ArmNext(2));
         assert_eq!(s.retries, 0);
+    }
+
+    /// Runs `arm_first_with` over a fake arm that answers from `script` (then `Ok`), counting waits.
+    fn run_first_arm(script: Vec<ArmError>) -> (Result<(), ArmError>, usize) {
+        let mut script = script.into_iter();
+        let mut s = state(3, 0);
+        let mut waits = 0;
+        let r = arm_first_with(
+            3,
+            |_| script.next().map_or(Ok(()), Err),
+            || waits += 1,
+            |ev| step(&mut s, ev),
+        );
+        (r, waits)
+    }
+
+    #[test]
+    fn first_arm_retries_busy_then_starts() {
+        let (r, waits) = run_first_arm(vec![ArmError::Busy, ArmError::Busy]);
+        assert!(r.is_ok());
+        assert_eq!(waits, 2);
+    }
+
+    #[test]
+    fn first_arm_gives_up_after_three_busy() {
+        let (r, waits) = run_first_arm(vec![ArmError::Busy, ArmError::Busy, ArmError::Busy, ArmError::Busy]);
+        assert!(matches!(r, Err(ArmError::Busy)));
+        assert_eq!(waits, 3);
     }
 
     #[test]

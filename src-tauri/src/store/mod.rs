@@ -74,7 +74,8 @@ impl Store {
         }
         conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0))?;
         conn.execute_batch(
-            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -8192;",
+            "PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -8192; \
+             PRAGMA secure_delete = ON;",
         )?;
 
         if version < LATEST_VERSION {
@@ -130,6 +131,16 @@ pub fn open_or_recover(dir: &Path, now_ms: i64) -> Result<(Store, bool), StoreEr
 mod tests {
     use super::*;
     use crate::model::Filter;
+
+    /// Deleted rows are overwritten, not left in free pages. (A unit test: the pragma is
+    /// per connection and only the store's own connection can be asked.)
+    #[test]
+    fn secure_delete_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join(DB_FILE), &[7u8; 32]).unwrap();
+        let on: i64 = store.conn.lock().unwrap().query_row("PRAGMA secure_delete", [], |r| r.get(0)).unwrap();
+        assert_eq!(on, 1);
+    }
 
     /// Spec testing section: create → migrate → verify against a temp encrypted DB file.
     #[test]

@@ -393,6 +393,29 @@ test('panel_keys_do_not_flip_images', async () => {
   expect(called('viewer_mode')).toHaveLength(1);
 });
 
+test('text_list_home_end_move_rows', async () => {
+  const panel = await openPanel();
+  const list = within(panel).getByRole('listbox');
+  const options = within(list).getAllByRole('option');
+  await userEvent.keyboard('{Tab}');
+  expect(list).toHaveFocus();
+  await userEvent.keyboard('{End}');
+  expect(list).toHaveAttribute('aria-activedescendant', options[2].id);
+  expect(usePopupStore.getState().viewerItemId).toBe(1);
+  await userEvent.keyboard('{Home}');
+  expect(list).toHaveAttribute('aria-activedescendant', options[0].id);
+  expect(usePopupStore.getState().viewerItemId).toBe(1);
+});
+
+test('home_end_outside_text_list_still_flip_images', async () => {
+  await openPanel();
+  expect(screen.getByRole('listbox')).not.toHaveFocus();
+  await userEvent.keyboard('{End}');
+  expect(usePopupStore.getState().viewerItemId).toBe(3);
+  await userEvent.keyboard('{Home}');
+  expect(usePopupStore.getState().viewerItemId).toBe(1);
+});
+
 test('no_nested_interactive', async () => {
   const panel = await openPanel();
   expect(panel.querySelectorAll('[role="option"] button')).toHaveLength(0);
