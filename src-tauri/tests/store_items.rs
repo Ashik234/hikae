@@ -684,3 +684,218 @@ fn append_text_with_hiding_off_keeps_the_text_searchable() {
     });
     assert_eq!(fts_count(&t, "intro"), 1);
 }
+
+// T4: duplicates by a whitespace-insensitive key, the newest copy wins, copies are counted.
+
+fn raw_conn(t: &common::TempStore) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(t.dir.path().join("hikae.db")).unwrap();
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "07".repeat(32))).unwrap();
+    conn
+}
+
+/// The search row of `id`: (body, title).
+fn fts_row(t: &common::TempStore, id: i64) -> (String, String) {
+    raw_conn(t)
+        .query_row("SELECT body, title FROM items_fts WHERE rowid = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+}
+
+fn copy_count_of(s: &Store, id: i64) -> i64 {
+    s.item_detail(id).unwrap().unwrap().summary.copy_count
+}
+
+fn all_items(s: &Store) -> Vec<i64> {
+    let q = SearchQuery { text: String::new(), filter: hikae_lib::model::Filter::All, board_id: None, limit: 50 };
+    s.search(&q, 100).unwrap().iter().map(|i| i.id).collect()
+}
+
+#[test]
+fn text_key_normalises_edges_and_line_ends() {
+    assert_eq!(text_key("  a  \r\n\tb\t \n\n"), "a\n\tb");
+    assert_eq!(text_key("a  b"), "a  b");
+    assert_eq!(text_hash("hello\n"), text_hash("  hello  "));
+    assert_ne!(text_hash("a  b"), text_hash("a b"));
+}
+
+#[test]
+fn whitespace_variants_are_one_item() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = s.insert_or_bump(text("hello\n"), 1).unwrap();
+    let b = s.insert_or_bump(text("hello"), 2).unwrap();
+    let other = s.insert_or_bump(text("other"), 3).unwrap().id;
+    let c = s.insert_or_bump(text("  hello  "), 4).unwrap();
+    assert!(a.is_new);
+    assert_eq!((b.id, b.is_new), (a.id, false));
+    assert_eq!((c.id, c.is_new), (a.id, false));
+    assert_eq!(row_count(&t), 2);
+    let d = s.item_detail(a.id).unwrap().unwrap();
+    assert_eq!(d.text.as_deref(), Some("  hello  "), "the newest copy wins");
+    assert_eq!(d.summary.byte_size, "  hello  ".len() as i64);
+    assert_eq!(d.summary.copy_count, 3);
+    assert_eq!(d.summary.last_copied_at, 4);
+    assert_eq!(all_items(s), vec![a.id, other], "first by last_copied_at");
+    assert_eq!(copy_count_of(s, other), 1);
+}
+
+#[test]
+fn newest_copy_updates_search() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(text("report v1 "), 1).unwrap().id;
+    assert_eq!(s.insert_or_bump(text("report v1"), 2).unwrap().id, id);
+    let q = SearchQuery { text: "report".into(), filter: hikae_lib::model::Filter::All, board_id: None, limit: 50 };
+    assert_eq!(s.search(&q, 100).unwrap().iter().map(|i| i.id).collect::<Vec<_>>(), vec![id]);
+    assert_eq!(s.item_detail(id).unwrap().unwrap().text.as_deref(), Some("report v1"));
+    assert_eq!(fts_row(&t, id).0, "report v1");
+}
+
+#[test]
+fn duplicate_meta_rules() {
+    let t = temp_store();
+    let s = &t.store;
+    // Same kind (link): the page title and its search entry stay.
+    let l = s.insert_or_bump(link("https://example.com/zebrapath"), 1).unwrap().id;
+    s.set_link_meta(l, titled("Quarterly report"), 2).unwrap();
+    assert_eq!(s.insert_or_bump(link(" https://example.com/zebrapath\n"), 3).unwrap().id, l);
+    let sum = s.item_detail(l).unwrap().unwrap().summary;
+    assert_eq!((sum.kind, sum.title.as_deref()), (ItemKind::Link, Some("Quarterly report")));
+    assert_eq!(fts_row(&t, l), (" https://example.com/zebrapath\n".to_string(), "Quarterly report".to_string()));
+
+    // Same kind (colour): still a colour, `meta.color` from the new copy.
+    let color = |s: &str| NewItem { kind: ItemKind::Color, color: Some(s.trim().into()), ..text(s) };
+    let c = s.insert_or_bump(color("#fff"), 4).unwrap().id;
+    assert_eq!(s.insert_or_bump(color("#fff\n"), 5).unwrap().id, c);
+    let sum = s.item_detail(c).unwrap().unwrap().summary;
+    assert_eq!((sum.kind, sum.color.as_deref()), (ItemKind::Color, Some("#fff")));
+    assert_eq!(meta_of(&t, c)["color"], "#fff");
+
+    // Different kind: kind and meta replaced, any link meta deleted.
+    let j = s.insert_or_bump(text("{\"a\":1}"), 6).unwrap().id;
+    s.set_link_meta(j, titled("Stale title"), 7).unwrap();
+    let json = NewItem { kind: ItemKind::Json, ..text("{\"a\":1}\n") };
+    assert_eq!(s.insert_or_bump(json, 8).unwrap().id, j);
+    let d = s.item_detail(j).unwrap().unwrap();
+    assert_eq!(d.summary.kind, ItemKind::Json);
+    assert_eq!(d.summary.title, None);
+    assert_eq!(d.text.as_deref(), Some("{\"a\":1}\n"));
+    let meta = meta_of(&t, j);
+    assert_eq!(meta, serde_json::json!({ "color": null, "w": null, "h": null, "truncated": false }));
+    let link_rows: i64 =
+        raw_conn(&t).query_row("SELECT count(*) FROM link_meta WHERE item_id = ?1", [j], |r| r.get(0)).unwrap();
+    assert_eq!(link_rows, 0);
+    assert_eq!(fts_row(&t, j), ("{\"a\":1}\n".to_string(), String::new()));
+}
+
+#[test]
+fn duplicate_of_another_kind_drops_link_origin_and_keeps_a_secret_mark() {
+    let t = temp_store();
+    let s = &t.store;
+    // A cleaned link carries `original`/`cleaned`; a copy of another kind drops them.
+    let id = s
+        .insert_prepared(link("https://example.com/zebrapath").prepare().with_origin("https://example.com/zebrapath?utm_source=x".into(), 1), 1)
+        .unwrap()
+        .id;
+    assert_eq!(meta_of(&t, id)["cleaned"], 1);
+    assert_eq!(s.insert_or_bump(text("https://example.com/zebrapath "), 2).unwrap().id, id);
+    let sum = s.item_detail(id).unwrap().unwrap().summary;
+    assert_eq!((sum.kind, sum.original, sum.cleaned), (ItemKind::Text, None, None));
+
+    // A secret's mark survives a kind change when the new copy is not detected as one.
+    let sec = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 3).unwrap().id;
+    let as_code = NewItem { kind: ItemKind::Code, ..text(&format!("{}\n", secret_text())) };
+    assert_eq!(s.insert_or_bump(as_code, 4).unwrap().id, sec);
+    let sum = s.item_detail(sec).unwrap().unwrap().summary;
+    assert_eq!((sum.kind, sum.secret.is_some(), sum.expires_at), (ItemKind::Code, true, Some(100)));
+    assert_eq!(fts_row(&t, sec), (String::new(), String::new()));
+}
+
+#[test]
+fn secret_on_board_duplicate_stays_masked() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 1).unwrap().id;
+    let board = s.create_board("Keep").unwrap().id;
+    s.add_to_board(id, board).unwrap();
+    assert_eq!(expiry_of(s, id), None);
+    // Copied again with surrounding blank space; the capture rule marks it with an expiry.
+    let again = format!("  {}\r\n", secret_text());
+    let out = s.insert_or_bump(secret_item(&again, Some(5_000)), 2).unwrap();
+    assert_eq!((out.id, out.is_new), (id, false));
+    let d = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(d.text.as_deref(), Some(again.as_str()), "the newest text replaces the old");
+    assert_eq!(d.summary.board_ids, vec![board]);
+    assert!(d.summary.secret.is_some());
+    assert_eq!(d.summary.expires_at, None, "a board item never expires");
+    assert_eq!(d.summary.copy_count, 2);
+    assert_eq!(fts_row(&t, id), (String::new(), String::new()));
+    assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+}
+
+#[test]
+fn non_secret_duplicate_of_secret_keeps_mark() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(secret_item(&secret_text(), Some(100)), 1).unwrap().id;
+    // Copied again with hiding off: not detected, so nothing about the mark changes.
+    let again = format!("{}\n", secret_text());
+    assert_eq!(s.insert_or_bump(text(&again), 2).unwrap().id, id);
+    let d = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(d.text.as_deref(), Some(again.as_str()));
+    assert_eq!((d.summary.secret, d.summary.expires_at), (Some(hikae_lib::model::SecretKind::ApiKey), Some(100)));
+    assert_eq!(fts_row(&t, id), (String::new(), String::new()));
+}
+
+#[test]
+fn image_duplicate_counts() {
+    let t = temp_store();
+    let s = &t.store;
+    let a = image_at(s, 9, 1);
+    let b = image_at(s, 9, 2);
+    assert_eq!(a, b);
+    assert_eq!(copy_count_of(s, a), 2);
+    assert_eq!(s.item_detail(a).unwrap().unwrap().summary.last_copied_at, 2);
+}
+
+#[test]
+fn whitespace_only_is_not_stored() {
+    use hikae_lib::ingest::{IngestOutcome, ingest_text};
+    use hikae_lib::settings::Settings;
+    let t = temp_store();
+    let s = &t.store;
+    let settings = Settings::default();
+    let empty = ingest_text(s, "", "notepad.exe", &settings, false, 1).unwrap();
+    let blank = ingest_text(s, "  \n\t ", "notepad.exe", &settings, false, 2).unwrap();
+    assert_eq!(empty, IngestOutcome::Ignored);
+    assert_eq!(blank, IngestOutcome::Ignored, "same outcome as empty text");
+    assert_eq!(text_key("  \n\t "), "");
+    assert_eq!(row_count(&t), 0);
+}
+
+#[test]
+fn append_text_collision_absorbs() {
+    let t = temp_store();
+    let s = &t.store;
+    // The other item: copied twice (its key is "a\nb"), pasted once, on a board.
+    let dup = s.insert_or_bump(text("a\nb  "), 1).unwrap().id;
+    assert_eq!(s.insert_or_bump(text("a\nb"), 2).unwrap().id, dup);
+    s.record_paste(dup, 50).unwrap();
+    let board = s.create_board("keep").unwrap().id;
+    s.add_to_board(dup, board).unwrap();
+    let id = s.insert_or_bump(text("a"), 3).unwrap().id;
+    s.record_paste(id, 40).unwrap();
+    // The grown text "a\r\nb" has the same key: the collect item absorbs the other one.
+    assert_eq!(s.append_text(id, "b", 4, HIDE).unwrap(), Appended::Done { len: 4, secret: false });
+    assert_eq!(row_count(&t), 1);
+    assert!(s.item_detail(dup).unwrap().is_none());
+    let d = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(d.text.as_deref(), Some("a\r\nb"));
+    assert_eq!(d.summary.board_ids, vec![board]);
+    assert_eq!(d.summary.copy_count, 3, "1 + 2");
+    assert_eq!(d.summary.use_count, 2, "1 + 1");
+    let (created, last_used): (i64, Option<i64>) = raw_conn(&t)
+        .query_row("SELECT created_at, last_used_at FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!((created, last_used), (1, Some(50)), "earliest created, latest used");
+    assert_eq!(hash_of(&t, id), text_hash("a\nb").to_vec());
+}

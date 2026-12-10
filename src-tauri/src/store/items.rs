@@ -119,9 +119,18 @@ fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// sha256("t" + text with CRLF folded to LF).
+/// The form of a text that decides whether two copies are the same item: CRLF folded to LF,
+/// trailing spaces and tabs removed from every line, then leading and trailing blank space of
+/// the whole text removed. Inner spacing and the indentation of inner lines are kept.
+pub fn text_key(t: &str) -> String {
+    let lf = t.replace("\r\n", "\n");
+    let lines: Vec<&str> = lf.split('\n').map(|l| l.trim_end_matches([' ', '\t'])).collect();
+    lines.join("\n").trim().to_string()
+}
+
+/// sha256("t" + [`text_key`]).
 pub fn text_hash(t: &str) -> [u8; 32] {
-    sha256(&[b"t", t.replace("\r\n", "\n").as_bytes()])
+    sha256(&[b"t", text_key(t).as_bytes()])
 }
 
 /// sha256("i" + w + h + RGBA pixels).
@@ -153,7 +162,7 @@ fn meta_json(
 }
 
 /// Who marked an item as a secret.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SecretSource {
     /// Detected when it was copied.
     Capture,
@@ -248,6 +257,118 @@ fn set_existing_origin(conn: &Connection, id: i64, original: &str, cleaned: u32)
     Ok(())
 }
 
+/// A text copy that matches item `id` (same [`text_key`]): the newest copy wins. Its text
+/// replaces the stored one (size, search body) and the item moves to the top with one more
+/// copy counted. Same kind as before: meta and link meta stay, except a colour's
+/// `meta.color` is the new one. Another kind: kind and meta are replaced (an existing secret
+/// mark and its expiry are kept) and link meta is deleted. While the item is a secret its
+/// search body and title stay empty; a secret detected in `item` is marked by the caller.
+fn replace_with_copy(conn: &Connection, id: i64, item: &NewItem, t: &str, now_ms: i64) -> rusqlite::Result<()> {
+    let (old_kind, meta): (String, Option<String>) =
+        conn.query_row("SELECT kind, meta_json FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (stored, truncated) = truncate_text(t);
+    let old_meta = meta
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let same_kind = old_kind == kind_str(item.kind);
+    let mut v = if same_kind {
+        let mut v = old_meta;
+        if item.kind == ItemKind::Color {
+            v["color"] = serde_json::json!(item.color);
+        }
+        v
+    } else {
+        let mut v: serde_json::Value =
+            serde_json::from_str(&meta_json(item.color.as_deref(), None, truncated, None)).expect("our own json");
+        for key in ["secret", "secret_src", "expires_at"] {
+            if let Some(x) = old_meta.get(key) {
+                v[key] = x.clone();
+            }
+        }
+        // Its page title and icon described the old kind.
+        conn.execute("DELETE FROM link_meta WHERE item_id = ?1", [id])?;
+        v
+    };
+    v["truncated"] = serde_json::json!(truncated);
+    let secret = item.secret.is_some() || v.get("secret").is_some_and(|s| !s.is_null());
+    conn.execute(
+        "UPDATE items SET text = ?1, byte_size = ?2, last_copied_at = ?3, copy_count = copy_count + 1,
+                          kind = ?4, meta_json = ?5
+         WHERE id = ?6",
+        params![stored, stored.len() as i64, now_ms, kind_str(item.kind), v.to_string(), id],
+    )?;
+    if secret {
+        conn.execute("UPDATE items_fts SET body = '', title = '' WHERE rowid = ?1", [id])?;
+    } else if same_kind {
+        conn.execute("UPDATE items_fts SET body = ?1 WHERE rowid = ?2", params![stored, id])?;
+    } else {
+        conn.execute("UPDATE items_fts SET body = ?1, title = '' WHERE rowid = ?2", params![stored, id])?;
+    }
+    Ok(())
+}
+
+/// Merges item `other` into `survivor`, then deletes `other`. Its boards (Pinned included) now
+/// hold the survivor, without duplicates; copies and pastes are summed; the latest
+/// `last_used_at` and the earliest `created_at` are kept. A secret mark is never lost: if
+/// either item is a secret the survivor is one, with no `expires_at` if either had none
+/// (else the later one), and none at all while it is on a board. The survivor's text, kind,
+/// meta, link meta and OCR stay. Does nothing if either item is gone or they are the same.
+pub(crate) fn absorb_into(tx: &rusqlite::Transaction, survivor: i64, other: i64) -> Result<(), StoreError> {
+    if survivor == other {
+        return Ok(());
+    }
+    type Row = (i64, i64, Option<i64>, i64, Option<String>);
+    let row = |id: i64| -> rusqlite::Result<Option<Row>> {
+        tx.query_row(
+            "SELECT copy_count, use_count, last_used_at, created_at, meta_json FROM items WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+    };
+    let (Some((copies, uses, last_used, created, other_meta)), Some((.., survivor_meta))) = (row(other)?, row(survivor)?)
+    else {
+        return Ok(());
+    };
+    tx.execute(
+        "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
+         SELECT board_id, ?1, position FROM board_items WHERE item_id = ?2",
+        params![survivor, other],
+    )?;
+    tx.execute(
+        "UPDATE items SET copy_count = copy_count + ?1, use_count = use_count + ?2,
+                          last_used_at = COALESCE(MAX(last_used_at, ?3), last_used_at, ?3),
+                          created_at = MIN(created_at, ?4)
+         WHERE id = ?5",
+        params![copies, uses, last_used, created, survivor],
+    )?;
+    let merged = match (secret_of(survivor_meta.as_deref()), secret_of(other_meta.as_deref())) {
+        (_, None) => None,
+        (None, Some(mark)) => Some(mark),
+        (Some((kind, mine, my_src)), Some((_, theirs, their_src))) => {
+            let expires_at = mine.zip(theirs).map(|(a, b)| a.max(b));
+            let source = if my_src == SecretSource::Upgrade && their_src == SecretSource::Upgrade {
+                SecretSource::Upgrade
+            } else {
+                SecretSource::Capture
+            };
+            Some((kind, expires_at, source))
+        }
+    };
+    if let Some((kind, expires_at, source)) = merged {
+        mark_existing_secret(tx, survivor, kind, expires_at, source)?;
+    }
+    delete_ids(tx, &[other])?;
+    // A board item never expires (it may have just joined one).
+    let on_board: bool =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM board_items WHERE item_id = ?1)", [survivor], |r| r.get(0))?;
+    if on_board {
+        clear_expiry(tx, survivor)?;
+    }
+    Ok(())
+}
+
 fn truncate_text(t: &str) -> (String, bool) {
     if t.len() <= MAX_TEXT_BYTES {
         return (t.to_string(), false);
@@ -308,7 +429,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
     let mut stmt = conn.prepare(&format!(
         "SELECT i.id, i.kind, substr(i.text, 1, ?1), i.source_app, i.meta_json, i.last_copied_at,
                 i.use_count, lm.title, COALESCE(lm.favicon IS NOT NULL, 0), substr(o.text, 1, ?2),
-                i.byte_size
+                i.byte_size, i.copy_count
          FROM items i
          LEFT JOIN link_meta lm ON lm.item_id = i.id
          LEFT JOIN ocr o ON o.item_id = i.id
@@ -329,6 +450,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 r.get::<_, bool>(8)?,
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, i64>(10)?,
+                r.get::<_, i64>(11)?,
             ))
         },
     )?;
@@ -345,6 +467,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
             has_favicon,
             ocr_text,
             byte_size,
+            copy_count,
         ) = row?;
         let kind = parse_kind(&kind);
         let meta_value =
@@ -382,6 +505,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 source_app,
                 last_copied_at,
                 use_count,
+                copy_count,
                 board_ids: boards.remove(&id).unwrap_or_default(),
                 byte_size,
                 secret,
@@ -416,7 +540,15 @@ impl Store {
             .query_row("SELECT id FROM items WHERE hash = ?1", [&hash[..]], |r| r.get(0))
             .optional()?;
         if let Some(id) = existing {
-            tx.execute("UPDATE items SET last_copied_at = ?1 WHERE id = ?2", params![now_ms, id])?;
+            match &item.payload {
+                Payload::Text(t) => replace_with_copy(&tx, id, &item, t, now_ms)?,
+                Payload::Image { .. } => {
+                    tx.execute(
+                        "UPDATE items SET last_copied_at = ?1, copy_count = copy_count + 1 WHERE id = ?2",
+                        params![now_ms, id],
+                    )?;
+                }
+            }
             if let Some((kind, expires_at)) = item.secret {
                 mark_existing_secret(&tx, id, kind, expires_at, SecretSource::Capture)?;
             }
@@ -474,8 +606,8 @@ impl Store {
 
     /// Collect mode: appends `"\r\n" + piece` to the text item `id` in one transaction
     /// (text, size, hash, search body, `last_copied_at`). Refused, with nothing changed, when
-    /// the item no longer exists, holds no text or is a secret. Another item with the new hash
-    /// is deleted first: the collected item absorbs the duplicate. A link, colour or JSON item
+    /// the item no longer exists, holds no text or is a secret. Another item with the new key
+    /// ([`text_hash`]) is merged into it first ([`absorb_into`]). A link, colour or JSON item
     /// becomes plain text, as it is no longer one line of that kind.
     ///
     /// The combined text is checked with `rule` like a fresh capture; if it is a secret, or an
@@ -498,19 +630,12 @@ impl Store {
         let text = format!("{old}\r\n{piece}");
         let hash = text_hash(&text);
         let dups = ids_of(&tx, "SELECT id FROM items WHERE hash = ?1 AND id != ?2", params![&hash[..], id])?;
-        let mut absorbed_secret = None;
-        for dup in &dups {
-            let meta: Option<String> =
-                tx.query_row("SELECT meta_json FROM items WHERE id = ?1", [dup], |r| r.get(0))?;
-            absorbed_secret = absorbed_secret.or(secret_of(meta.as_deref()));
-            // The absorbed item's boards (Pinned included) now hold the collected item.
-            tx.execute(
-                "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
-                 SELECT board_id, ?1, position FROM board_items WHERE item_id = ?2",
-                params![id, dup],
-            )?;
+        for dup in dups {
+            absorb_into(&tx, id, dup)?;
         }
-        delete_ids(&tx, &dups)?;
+        // The collected item was no secret (checked above): a mark now came with an absorbed item.
+        let meta: Option<String> = tx.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0))?;
+        let absorbed_secret = secret_of(meta.as_deref());
         if old_kind == "link" {
             // No longer a link: its page title and icon do not describe this text.
             tx.execute("DELETE FROM link_meta WHERE item_id = ?1", [id])?;
@@ -776,5 +901,102 @@ impl Store {
         let conn = self.conn.lock().unwrap();
         conn.execute_batch("VACUUM")?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::SecretKind;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("hikae.db"), &[7; 32]).unwrap();
+        (dir, s)
+    }
+
+    fn add(s: &Store, text: &str, secret: Option<(SecretKind, Option<i64>)>, at: i64) -> i64 {
+        let item = NewItem { kind: ItemKind::Text, payload: Payload::Text(text.into()), color: None, source_app: None, secret };
+        s.insert_or_bump(item, at).unwrap().id
+    }
+
+    fn absorb(s: &Store, survivor: i64, other: i64) {
+        let mut conn = s.conn.lock().unwrap();
+        let tx = conn.transaction().unwrap();
+        absorb_into(&tx, survivor, other).unwrap();
+        tx.commit().unwrap();
+    }
+
+    fn mark(s: &Store, id: i64) -> Option<(SecretKind, Option<i64>, SecretSource)> {
+        let conn = s.conn.lock().unwrap();
+        let meta: Option<String> = conn.query_row("SELECT meta_json FROM items WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+        secret_of(meta.as_deref())
+    }
+
+    fn fts_body(s: &Store, id: i64) -> String {
+        let conn = s.conn.lock().unwrap();
+        conn.query_row("SELECT body FROM items_fts WHERE rowid = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn absorb_keeps_the_later_expiry_of_two_secrets() {
+        let (_d, s) = store();
+        let a = add(&s, "one", Some((SecretKind::Token, Some(100))), 1);
+        let b = add(&s, "two", Some((SecretKind::ApiKey, Some(200))), 2);
+        absorb(&s, b, a);
+        assert!(!s.item_exists(a).unwrap());
+        assert_eq!(mark(&s, b), Some((SecretKind::ApiKey, Some(200), SecretSource::Capture)));
+        assert_eq!(s.item_detail(b).unwrap().unwrap().summary.copy_count, 2);
+    }
+
+    #[test]
+    fn absorb_clears_the_expiry_when_either_secret_never_expires() {
+        let (_d, s) = store();
+        let a = add(&s, "one", Some((SecretKind::Token, None)), 1);
+        let b = add(&s, "two", Some((SecretKind::Token, Some(200))), 2);
+        absorb(&s, b, a);
+        assert_eq!(mark(&s, b).map(|m| m.1), Some(None));
+    }
+
+    #[test]
+    fn absorbing_a_secret_masks_a_plain_survivor() {
+        let (_d, s) = store();
+        let a = add(&s, "hidden words", Some((SecretKind::Token, Some(300))), 1);
+        let b = add(&s, "plain words", None, 2);
+        absorb(&s, b, a);
+        assert_eq!(mark(&s, b), Some((SecretKind::Token, Some(300), SecretSource::Capture)));
+        assert_eq!(fts_body(&s, b), "");
+    }
+
+    #[test]
+    fn absorbing_a_board_item_clears_the_survivors_expiry() {
+        let (_d, s) = store();
+        let a = add(&s, "plain", None, 1);
+        let b = add(&s, "secret", Some((SecretKind::Token, Some(300))), 2);
+        let board = s.create_board("Keep").unwrap().id;
+        s.add_to_board(a, board).unwrap();
+        absorb(&s, b, a);
+        let sum = s.item_detail(b).unwrap().unwrap().summary;
+        assert_eq!((sum.board_ids, sum.secret.is_some(), sum.expires_at), (vec![board], true, None));
+    }
+
+    #[test]
+    fn absorb_of_a_plain_item_leaves_the_survivors_mark_alone() {
+        let (_d, s) = store();
+        let a = add(&s, "plain", None, 1);
+        let b = add(&s, "secret", Some((SecretKind::Card, Some(300))), 2);
+        absorb(&s, b, a);
+        assert_eq!(mark(&s, b), Some((SecretKind::Card, Some(300), SecretSource::Capture)));
+    }
+
+    #[test]
+    fn absorb_with_a_missing_or_same_item_changes_nothing() {
+        let (_d, s) = store();
+        let a = add(&s, "kept", None, 1);
+        absorb(&s, a, a);
+        absorb(&s, 999, a);
+        absorb(&s, a, 999);
+        assert!(s.item_exists(a).unwrap());
+        assert_eq!(s.item_detail(a).unwrap().unwrap().summary.copy_count, 1);
     }
 }

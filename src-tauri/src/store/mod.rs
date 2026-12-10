@@ -171,7 +171,7 @@ mod tests {
 
         let store = Store::open(&path, &key).unwrap();
 
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
         assert!(with_suffix(&path, ".bak-v1").exists());
         let conn = store.conn.lock().unwrap();
         let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };

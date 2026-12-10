@@ -50,7 +50,10 @@ pub struct ItemSummary {
     pub source_app: Option<String>,
     /// Unix ms.
     pub last_copied_at: i64,
+    /// Pastes from Hikae.
     pub use_count: i64,
+    /// Copies: 1 for the first, plus one for each duplicate copy.
+    pub copy_count: i64,
     pub board_ids: Vec<i64>,
     /// Stored size: PNG bytes for images, UTF-8 bytes for text.
     pub byte_size: i64,
@@ -125,6 +128,7 @@ mod tests {
             source_app: None,
             last_copied_at: 0,
             use_count: 0,
+            copy_count: 1,
             board_ids: vec![],
             byte_size: 0,
             secret: None,

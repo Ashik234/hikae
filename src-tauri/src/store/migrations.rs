@@ -1,9 +1,9 @@
 use rusqlite::Connection;
 
-pub const LATEST_VERSION: i64 = 3;
+pub const LATEST_VERSION: i64 = 4;
 
 /// Forward-only migrations; index `n` upgrades version `n` to `n + 1`.
-const MIGRATIONS: [&str; 3] = [V1, V2, V3];
+const MIGRATIONS: [&str; 4] = [V1, V2, V3, V4];
 
 const V1: &str = "
 CREATE TABLE items(
@@ -95,6 +95,41 @@ UPDATE items SET frecency = 0, frecency_updated_at = NULL WHERE use_count = 0;
 
 /// Word boxes of the OCR text, as JSON; NULL until a row is (re)scanned. Add-column only.
 const V3: &str = "ALTER TABLE ocr ADD COLUMN words_json TEXT NULL;";
+
+/// `items.copy_count INTEGER NOT NULL DEFAULT 1`: how many times an item was copied (a
+/// duplicate copy adds 1; pastes are `use_count`). Every existing item reads 1. Added by the
+/// V2 rebuild, not `ADD COLUMN`: an added column goes last, behind the image blobs, and every
+/// list row reads it (see [`V2`]). Also a small key/value table for one-time jobs (the
+/// duplicate cleanup records `dedupe_v1` there).
+const V4: &str = "
+CREATE TABLE items_v4(
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  hash BLOB NOT NULL UNIQUE,
+  byte_size INTEGER NOT NULL DEFAULT 0,
+  source_app TEXT NULL,
+  created_at INTEGER NOT NULL,
+  last_copied_at INTEGER NOT NULL,
+  last_used_at INTEGER NULL,
+  use_count INTEGER NOT NULL DEFAULT 0,
+  copy_count INTEGER NOT NULL DEFAULT 1,
+  frecency REAL NOT NULL DEFAULT 0,
+  frecency_updated_at INTEGER NULL,
+  meta_json TEXT NULL,
+  text TEXT NULL,
+  thumb BLOB NULL,
+  image BLOB NULL
+);
+INSERT INTO items_v4(id, kind, hash, byte_size, source_app, created_at, last_copied_at, last_used_at,
+                     use_count, frecency, frecency_updated_at, meta_json, text, thumb, image)
+  SELECT id, kind, hash, byte_size, source_app, created_at, last_copied_at, last_used_at,
+         use_count, frecency, frecency_updated_at, meta_json, text, thumb, image FROM items;
+DROP TABLE items;
+ALTER TABLE items_v4 RENAME TO items;
+CREATE INDEX idx_items_last_copied_at ON items(last_copied_at);
+CREATE INDEX idx_items_frecency ON items(frecency);
+CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+";
 
 pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
     migrate_to(conn, from, LATEST_VERSION)
@@ -210,5 +245,52 @@ mod tests {
             .unwrap();
         assert_eq!(row, ("invoice".into(), "en-US".into(), 7, "ok".into(), None));
         assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    }
+
+    #[test]
+    fn v3_to_v4_adds_copy_count_before_the_blobs_and_keeps_everything() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 0, 3).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items(id, kind, text, image, thumb, hash, byte_size, source_app, created_at,
+                               last_copied_at, last_used_at, use_count, frecency, frecency_updated_at, meta_json)
+             VALUES (5, 'image', NULL, x'0102', x'03', x'aa', 2, 'app.exe', 10, 20, 30, 4, 1.5, 40, '{}'),
+                    (9, 'link', 'https://x.y', NULL, NULL, x'bb', 11, NULL, 11, 21, NULL, 0, 0, NULL, NULL);
+             INSERT INTO items_fts(rowid, body, title, ocr) VALUES (5, '', '', 'invoice'), (9, 'https://x.y', 'Title', '');
+             INSERT INTO link_meta(item_id, title, status) VALUES (9, 'Title', 'ok');
+             INSERT INTO ocr(item_id, text, status, words_json) VALUES (5, 'invoice', 'ok', '[]');
+             INSERT INTO board_items(board_id, item_id, position) VALUES (1, 5, 0);",
+        )
+        .unwrap();
+        let all = "SELECT quote(id) || quote(kind) || quote(text) || quote(image) || quote(thumb) || quote(hash) || quote(byte_size) || quote(source_app) || quote(created_at) || quote(last_copied_at) || quote(last_used_at) || quote(use_count) || quote(frecency) || quote(frecency_updated_at) || quote(meta_json) FROM items ORDER BY id";
+        let rows = |conn: &Connection| -> Vec<String> {
+            let mut st = conn.prepare(all).unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+        let before = rows(&conn);
+
+        migrate_to(&conn, 3, 4).unwrap();
+
+        assert_eq!(count(&conn, "PRAGMA user_version"), 4);
+        assert_eq!(rows(&conn), before);
+        assert_eq!(count(&conn, "SELECT count(*) FROM items WHERE copy_count = 1"), 2);
+        let cols = columns(&conn);
+        assert_eq!(cols[cols.len() - 3..], ["text", "thumb", "image"]);
+        assert!(cols.iter().any(|c| c == "copy_count"));
+        assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 2);
+        assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 1);
+        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+        assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+        for idx in ["idx_items_last_copied_at", "idx_items_frecency"] {
+            assert_eq!(count(&conn, &format!("SELECT count(*) FROM sqlite_master WHERE name = '{idx}'")), 1, "{idx}");
+        }
+        assert_eq!(count(&conn, "SELECT count(*) FROM items_fts WHERE items_fts MATCH '\"invoice\"'"), 1);
+        assert!(conn.execute("INSERT INTO items(kind, hash, created_at, last_copied_at) VALUES ('text', x'aa', 1, 1)", []).is_err());
+        conn.execute("INSERT INTO app_state(key, value) VALUES ('dedupe_v1', 'done')", []).unwrap();
+        assert!(conn.execute("INSERT INTO app_state(key, value) VALUES ('dedupe_v1', 'again')", []).is_err());
+        conn.execute("DELETE FROM items WHERE id IN (5, 9)", []).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 0);
+        assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 0);
     }
 }
