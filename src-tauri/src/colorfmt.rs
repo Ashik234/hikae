@@ -31,7 +31,7 @@ fn alpha(p: &str) -> Option<f64> {
         Some(n) => num(n)? / 100.0,
         None => num(p)?,
     };
-    Some(v.clamp(0.0, 1.0))
+    Some(v.clamp(0.0, 1.0) + 0.0) // + 0.0 turns -0.0 into 0.0
 }
 
 /// Saturation / lightness as a 0-1 fraction (the `%` is optional).
@@ -55,30 +55,20 @@ pub fn parse_color(s: &str) -> Option<Rgba> {
         };
         return Some(Rgba { r: r as u8, g: g as u8, b: b as u8, a: f64::from(a as u8) / 255.0 });
     }
-    let lower = t.to_ascii_lowercase();
-    let (is_rgb, inner) = ["rgba(", "rgb("]
-        .iter()
-        .find_map(|p| lower.strip_prefix(p).map(|r| (true, r)))
-        .or_else(|| {
-            ["hsla(", "hsl("].iter().find_map(|p| lower.strip_prefix(p).map(|r| (false, r)))
-        })?;
-    let inner = inner.strip_suffix(')')?;
-    let parts: Vec<&str> = inner
-        .split(|c: char| c == ',' || c == '/' || c.is_whitespace())
-        .filter(|p| !p.is_empty())
-        .collect();
-    if !(3..=4).contains(&parts.len()) {
-        return None;
-    }
+    // Same shape as `detect::is_color` (shared splitter). Deliberately narrower: `deg` is
+    // only valid on an hsl hue and `%` only on rgb channels / alpha / hsl s and l, and
+    // non-finite numbers (`inf`, `nan`) are rejected; those give None (text left unchanged)
+    // even though `is_color` still classes them as colours.
+    let (is_rgb, parts) = crate::detect::color_func_parts(t)?;
     let a = match parts.get(3) {
         Some(p) => alpha(p)?,
         None => 1.0,
     };
     if is_rgb {
-        return Some(Rgba { r: channel(parts[0])?, g: channel(parts[1])?, b: channel(parts[2])?, a });
+        return Some(Rgba { r: channel(&parts[0])?, g: channel(&parts[1])?, b: channel(&parts[2])?, a });
     }
-    let h = num(parts[0].strip_suffix("deg").unwrap_or(parts[0]))?.rem_euclid(360.0);
-    let (s, l) = (pct(parts[1])?, pct(parts[2])?);
+    let h = num(parts[0].strip_suffix("deg").unwrap_or(&parts[0]))?.rem_euclid(360.0);
+    let (s, l) = (pct(&parts[1])?, pct(&parts[2])?);
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
     let m = l - c / 2.0;
@@ -93,21 +83,25 @@ pub fn parse_color(s: &str) -> Option<Rgba> {
     Some(Rgba { r: byte((r + m) * 255.0), g: byte((g + m) * 255.0), b: byte((b + m) * 255.0), a })
 }
 
-/// Alpha with at most 2 decimals, trailing zeros dropped; `None` when fully opaque.
+/// Alpha rounded to 2 decimals (half away from zero); one rule shared by every output.
+fn alpha2(a: f64) -> f64 {
+    (a * 100.0).round() / 100.0
+}
+
+/// Alpha text with trailing zeros dropped; `None` when it rounds to fully opaque.
 fn alpha_text(a: f64) -> Option<String> {
-    let s = format!("{a:.2}");
-    if s == "1.00" {
+    let a = alpha2(a);
+    if a >= 1.0 {
         return None;
     }
-    Some(s.trim_end_matches('0').trim_end_matches('.').to_string())
+    Some(format!("{a:.2}").trim_end_matches('0').trim_end_matches('.').to_string())
 }
 
 pub fn to_hex(c: Rgba) -> String {
-    let a = byte(c.a * 255.0);
-    if a == 255 {
+    if alpha2(c.a) >= 1.0 {
         format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)
     } else {
-        format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, a)
+        format!("#{:02X}{:02X}{:02X}{:02X}", c.r, c.g, c.b, byte(c.a * 255.0))
     }
 }
 
@@ -166,6 +160,30 @@ mod tests {
             assert_eq!(to_rgb(c), rgb, "rgb {input}");
             assert_eq!(to_hsl(c), hsl, "hsl {input}");
         }
+    }
+
+    #[test]
+    fn alpha_rounding_and_edges() {
+        let rgba = |s: &str| to_rgb(parse_color(s).unwrap());
+        assert_eq!(rgba("rgba(1, 2, 3, 0.125)"), "rgba(1, 2, 3, 0.13)");
+        assert_eq!(rgba("rgba(1, 2, 3, 0.625)"), "rgba(1, 2, 3, 0.63)");
+        let z = parse_color("rgba(1, 2, 3, -0)").unwrap();
+        assert_eq!(to_rgb(z), "rgba(1, 2, 3, 0)");
+        assert_eq!(to_hex(z), "#01020300");
+        let z = parse_color("rgba(1, 2, 3, -0%)").unwrap();
+        assert_eq!(to_rgb(z), "rgba(1, 2, 3, 0)");
+        // 0.996 rounds to opaque in every output.
+        let o = parse_color("rgba(1, 2, 3, 0.996)").unwrap();
+        assert_eq!(to_hex(o), "#010203");
+        assert_eq!(to_rgb(o), "rgb(1, 2, 3)");
+        assert_eq!(to_hsl(o), "hsl(210, 50%, 1%)");
+    }
+
+    #[test]
+    fn hue_wraps_and_hex_alpha_reads_back() {
+        assert_eq!(to_hex(parse_color("hsl(360, 100%, 50%)").unwrap()), "#FF0000");
+        assert_eq!(to_hex(parse_color("hsl(-120, 100%, 50%)").unwrap()), "#0000FF");
+        assert_eq!(to_rgb(parse_color("#FF000080").unwrap()), "rgba(255, 0, 0, 0.5)");
     }
 
     #[test]

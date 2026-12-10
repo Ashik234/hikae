@@ -113,6 +113,16 @@ mod tests {
     }
 
     #[test]
+    fn nested_empties_top_array_and_trailing_backslash() {
+        assert_eq!(reflow("[[],{}]", Some(2)).unwrap(), "[\n  [],\n  {}\n]");
+        assert_eq!(reflow("[1,[2]]", Some(2)).unwrap(), "[\n  1,\n  [\n    2\n  ]\n]");
+        let min = r#"{"a":"x\\"}"#;
+        let pretty = reflow(min, Some(2)).unwrap();
+        assert_eq!(pretty, "{\n  \"a\": \"x\\\\\"\n}");
+        assert_eq!(reflow(&pretty, None).unwrap(), min);
+    }
+
+    #[test]
     fn duplicate_keys_kept() {
         assert_eq!(reflow(r#"{"a":1,"a":2}"#, None).unwrap(), r#"{"a":1,"a":2}"#);
     }

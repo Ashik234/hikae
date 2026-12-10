@@ -370,25 +370,35 @@ fn is_link(t: &str) -> bool {
     url::Url::parse(t).map(|u| u.host_str().is_some()).unwrap_or(false)
 }
 
+/// Splits a `rgb(`/`rgba(`/`hsl(`/`hsla(` colour (case-insensitive) into `(is_rgb, parts)`:
+/// 3 or 4 parts separated by commas, `/` or whitespace. Shared by `is_color` and
+/// `colorfmt::parse_color` so the two cannot drift; the parts are not validated here.
+pub(crate) fn color_func_parts(t: &str) -> Option<(bool, Vec<String>)> {
+    let lower = t.to_ascii_lowercase();
+    let (is_rgb, inner) = ["rgba(", "rgb("]
+        .iter()
+        .find_map(|p| lower.strip_prefix(p).map(|r| (true, r)))
+        .or_else(|| {
+            ["hsla(", "hsl("].iter().find_map(|p| lower.strip_prefix(p).map(|r| (false, r)))
+        })?;
+    let inner = inner.strip_suffix(')')?;
+    let parts: Vec<String> = inner
+        .split(|c: char| c == ',' || c == '/' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
+    (3..=4).contains(&parts.len()).then_some((is_rgb, parts))
+}
+
 fn is_color(t: &str) -> bool {
     if let Some(hex) = t.strip_prefix('#') {
         return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
     }
-    let lower = t.to_ascii_lowercase();
-    let inner = ["rgba(", "rgb(", "hsla(", "hsl("]
-        .iter()
-        .find_map(|p| lower.strip_prefix(p))
-        .and_then(|r| r.strip_suffix(')'));
-    let Some(inner) = inner else { return false };
-    let parts: Vec<&str> = inner
-        .split(|c: char| c == ',' || c == '/' || c.is_whitespace())
-        .filter(|p| !p.is_empty())
-        .collect();
-    (3..=4).contains(&parts.len())
-        && parts.iter().all(|p| {
-            let n = p.strip_suffix('%').or_else(|| p.strip_suffix("deg")).unwrap_or(p);
-            n.parse::<f64>().is_ok()
-        })
+    let Some((_, parts)) = color_func_parts(t) else { return false };
+    parts.iter().all(|p| {
+        let n = p.strip_suffix('%').or_else(|| p.strip_suffix("deg")).unwrap_or(p);
+        n.parse::<f64>().is_ok()
+    })
 }
 
 fn is_json(t: &str) -> bool {
