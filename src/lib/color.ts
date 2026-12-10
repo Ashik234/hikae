@@ -164,6 +164,14 @@ export function contrastRatio(c: Rgba, bg: 'white' | 'black'): number {
   return (Math.max(l, lb) + 0.05) / (Math.min(l, lb) + 0.05);
 }
 
+/**
+ * The ratio as shown, `4.478` -> `4.4`: truncated to one decimal, never rounded up, so the number
+ * never reaches a threshold (3, 4.5, 7) that its badge from `wcagBadge` did not.
+ */
+export function ratioText(ratio: number): string {
+  return (Math.floor(ratio * 10) / 10).toFixed(1);
+}
+
 export function wcagBadge(ratio: number): 'AAA' | 'AA' | 'AA large' | 'Fail' {
   if (ratio >= 7) return 'AAA';
   if (ratio >= 4.5) return 'AA';

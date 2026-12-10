@@ -96,8 +96,15 @@ test('colour_preview_formats_and_contrast', () => {
   expect(t).toContain('#5B5BD6');
   expect(t).toContain('rgb(91, 91, 214)');
   expect(t).toContain('hsl(240, 60%, 60%)');
-  expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/White\s*5\.4:1\s*AA(?! large)/);
+  expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/White\s*5\.3:1\s*AA(?! large)/); // 5.368, truncated
   expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/Black\s*3\.9:1\s*AA large/);
+});
+
+test('colour_contrast_ratio_matches_its_badge', () => {
+  // #777777 on white is 4.478: below AA, so the ratio must not print as 4.5.
+  usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: '#777777', color: '#777777' })], selected: 0, previewOpen: true });
+  const { container } = render(<Preview />);
+  expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/White\s*4\.4:1\s*AA large/);
 });
 
 test('json_preview_keeps_order_and_number_text', async () => {

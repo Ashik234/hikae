@@ -1,4 +1,4 @@
-import { contrastRatio, parseColor, toHex, toHsl, toRgb, wcagBadge } from './color';
+import { contrastRatio, parseColor, ratioText, toHex, toHsl, toRgb, wcagBadge } from './color';
 
 const rows: [string, string, string, string][] = [
   ['#5B5BD6', '#5B5BD6', 'rgb(91, 91, 214)', 'hsl(240, 60%, 60%)'],
@@ -70,4 +70,15 @@ test('wcag badges', () => {
   expect(wcagBadge(4.5)).toBe('AA');
   expect(wcagBadge(3)).toBe('AA large');
   expect(wcagBadge(2.99)).toBe('Fail');
+});
+
+test('ratio text never rounds up across a badge threshold', () => {
+  // #777777 on white is 4.478: "4.5" would sit beside an "AA large" badge.
+  const r = contrastRatio(parseColor('#777777')!, 'white');
+  expect(wcagBadge(r)).toBe('AA large');
+  expect(ratioText(r)).toBe('4.4');
+  expect(ratioText(6.999)).toBe('6.9');
+  expect(ratioText(2.96)).toBe('2.9');
+  expect(ratioText(7)).toBe('7.0');
+  expect(ratioText(21)).toBe('21.0');
 });

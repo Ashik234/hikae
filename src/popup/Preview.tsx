@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail } from '../api';
-import { contrastRatio, parseColor, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
+import { contrastRatio, parseColor, ratioText, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
 import { highlightCode, withinHighlightLimits } from '../lib/highlight';
 import { reflowJson } from '../lib/json';
 import { usePopupStore } from '../store';
@@ -39,7 +39,7 @@ function ContrastLine({ c, bg, name }: { c: Rgba; bg: 'white' | 'black'; name: s
   return (
     <div className="preview-contrast-line">
       <span>{name}</span>
-      <span>{ratio.toFixed(1)}:1</span>
+      <span>{ratioText(ratio)}:1</span>
       <span className={`preview-badge${badge === 'Fail' ? ' fail' : ''}`}>{badge}</span>
     </div>
   );
