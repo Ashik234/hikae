@@ -71,10 +71,10 @@ export function escapeHtml(text: string): string {
  * Auto-detects the language and returns highlighted HTML (hljs-* spans, safe to inject).
  * Weak matches fall back to escaped plain text with `language: null`.
  */
-export function highlightCode(text: string): { html: string; language: string | null } {
+export function highlightCode(text: string): { html: string; language: string | null; label: string | null } {
   const result = hljs.highlightAuto(text);
   if (!result.language || result.relevance < MIN_RELEVANCE) {
-    return { html: escapeHtml(text), language: null };
+    return { html: escapeHtml(text), language: null, label: null };
   }
-  return { html: result.value, language: result.language };
+  return { html: result.value, language: result.language, label: hljs.getLanguage(result.language)?.name ?? result.language };
 }

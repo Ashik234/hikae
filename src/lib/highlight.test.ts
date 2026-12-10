@@ -26,3 +26,9 @@ test('highlightCode escapes html in plain fallback', () => {
   expect(language).toBeNull();
   expect(html).toBe('Remember: &lt;script&gt; tags &amp; quotes &quot; are not allowed');
 });
+
+test('highlightCode returns a display label, null for prose', () => {
+  const ts = 'interface User {\n  id: number;\n  name: string;\n}\nconst u: User = { id: 1, name: "a" };\nexport function f(x: User): string { return x.name; }';
+  expect(highlightCode(ts).label).toBe('TypeScript');
+  expect(highlightCode('hello there, this is just some prose').label).toBeNull();
+});

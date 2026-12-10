@@ -89,6 +89,42 @@ test('highlight_not_rerun_for_same_text', async () => {
   expect(highlight.highlightCode).toHaveBeenCalledTimes(1);
 });
 
+test('colour_preview_formats_and_contrast', () => {
+  usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: '#5B5BD6', color: '#5B5BD6' })], selected: 0, previewOpen: true });
+  const { container } = render(<Preview />);
+  const t = container.textContent ?? '';
+  expect(t).toContain('#5B5BD6');
+  expect(t).toContain('rgb(91, 91, 214)');
+  expect(t).toContain('hsl(240, 60%, 60%)');
+  expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/White\s*5\.4:1\s*AA(?! large)/);
+  expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/Black\s*3\.9:1\s*AA large/);
+});
+
+test('json_preview_keeps_order_and_number_text', async () => {
+  const text = '{"b":1,"a":1.0}';
+  texts[1] = text;
+  usePopupStore.setState({ items: [makeItem(1, { kind: 'json', preview: text })], selected: 0, previewOpen: true });
+  const { container } = render(<Preview />);
+  await vi.waitFor(() => expect(container.querySelector('pre')?.textContent).toBe('{\n  "b": 1,\n  "a": 1.0\n}'));
+});
+
+test('invalid_json_shows_raw_text', async () => {
+  const raw = '{"b":1,"a":';
+  const { container } = await show('json', raw);
+  expect(container.querySelector('pre')?.textContent).toBe(raw);
+});
+
+test('code_preview_shows_language_label', async () => {
+  const ts = 'interface User {\n  id: number;\n  name: string;\n}\nconst u: User = { id: 1, name: "a" };\nexport function f(x: User): string { return x.name; }';
+  const { container } = await show('code', ts);
+  await vi.waitFor(() => expect(container.querySelector('.preview-lang')?.textContent).toBe('TypeScript'));
+});
+
+test('no_language_label_when_unrecognised', async () => {
+  const { container } = await show('code', 'hello there, this is just some prose');
+  expect(container.querySelector('.preview-lang')).toBeNull();
+});
+
 describe('cleaned links', () => {
   const link = (cleaned: number) =>
     makeItem(1, {

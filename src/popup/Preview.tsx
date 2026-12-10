@@ -1,31 +1,67 @@
 import { useEffect, useMemo, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail } from '../api';
-import { swatchColor } from '../lib/color';
+import { contrastRatio, parseColor, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
 import { highlightCode, withinHighlightLimits } from '../lib/highlight';
+import { reflowJson } from '../lib/json';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind, ItemSummary } from '../types';
 import { SECRET_LABELS, SECRET_MASK } from './secret';
 import '../styles/preview.css';
 
-function prettyJson(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 function CodeBlock({ kind, text }: { kind: ItemKind; text: string }) {
   // Only code/json are highlighted, only under the size caps, and only re-run when kind or text change.
-  const html = useMemo(() => {
+  const out = useMemo(() => {
     if ((kind !== 'code' && kind !== 'json') || !withinHighlightLimits(text)) return null;
-    const source = kind === 'json' ? prettyJson(text) : text;
+    const source = kind === 'json' ? (reflowJson(text, 2) ?? text) : text;
     // highlightCode returns HTML-escaped text with hljs-* spans only, so injecting it is safe.
     // Never pass anything else to dangerouslySetInnerHTML.
-    return highlightCode(source).html;
+    const r = highlightCode(source);
+    return { html: r.html, label: kind === 'code' ? r.label : null };
   }, [kind, text]);
-  if (html === null) return <pre className="preview-code">{text}</pre>;
-  return <pre className="preview-code" dangerouslySetInnerHTML={{ __html: html }} />;
+  if (out === null) return <pre className="preview-code">{text}</pre>;
+  return (
+    <>
+      {out.label && <div className="preview-lang">{out.label}</div>}
+      <pre className="preview-code" dangerouslySetInnerHTML={{ __html: out.html }} />
+    </>
+  );
+}
+
+function ContrastLine({ c, bg, name }: { c: Rgba; bg: 'white' | 'black'; name: string }) {
+  const ratio = contrastRatio(c, bg);
+  const badge = wcagBadge(ratio);
+  return (
+    <div className="preview-contrast-line">
+      <span>{name}</span>
+      <span>{ratio.toFixed(1)}:1</span>
+      <span className={`preview-badge${badge === 'Fail' ? ' fail' : ''}`}>{badge}</span>
+    </div>
+  );
+}
+
+function ColorPreview({ item }: { item: ItemSummary }) {
+  const raw = item.preview.trim();
+  const c = parseColor(raw);
+  return (
+    <div className="preview-color">
+      <span className="preview-swatch" style={{ background: swatchColor(item.color) }} />
+      {c ? (
+        <>
+          <div className="preview-color-values">
+            <span>{toHex(c)}</span>
+            <span>{toRgb(c)}</span>
+            <span>{toHsl(c)}</span>
+          </div>
+          <div className="preview-contrast">
+            <ContrastLine c={c} bg="white" name="White" />
+            <ContrastLine c={c} bg="black" name="Black" />
+          </div>
+        </>
+      ) : (
+        <span className="preview-color-value">{raw}</span>
+      )}
+    </div>
+  );
 }
 
 function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
@@ -68,12 +104,7 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
         </div>
       );
     case 'color':
-      return (
-        <div className="preview-color">
-          <span className="preview-swatch" style={{ background: swatchColor(item.color) }} />
-          <span className="preview-color-value">{item.preview.trim()}</span>
-        </div>
-      );
+      return <ColorPreview item={item} />;
     default:
       return <CodeBlock kind={item.kind} text={text} />;
   }

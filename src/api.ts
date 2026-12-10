@@ -42,7 +42,19 @@ export const startPasteQueue = (ids: number[]) => invoke<PasteOutcome>('start_pa
 export const stopPasteQueue = () => invoke<void>('stop_paste_queue');
 export const queueStatus = () => invoke<QueueStatus>('queue_status');
 
-export type PasteTransform = 'plain' | 'upper' | 'lower' | 'title' | 'trimmed' | 'oneLine' | 'markdownLink';
+export type PasteTransform =
+  | 'plain'
+  | 'upper'
+  | 'lower'
+  | 'title'
+  | 'trimmed'
+  | 'oneLine'
+  | 'markdownLink'
+  | 'colorHex'
+  | 'colorRgb'
+  | 'colorHsl'
+  | 'jsonPretty'
+  | 'jsonMinify';
 
 /** "Paste as…": pastes the item's text changed by `transform`; the stored item is untouched. */
 export const pasteItemAs = (id: number, transform: PasteTransform) =>

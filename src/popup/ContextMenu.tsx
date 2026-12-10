@@ -20,13 +20,26 @@ interface Entry {
   run(): void;
 }
 
-const PASTE_AS: { label: string; transform: PasteTransform }[] = [
+const TEXT_PASTE_AS: { label: string; transform: PasteTransform }[] = [
   { label: 'UPPERCASE', transform: 'upper' },
   { label: 'lowercase', transform: 'lower' },
   { label: 'Title Case', transform: 'title' },
   { label: 'Trimmed', transform: 'trimmed' },
   { label: 'One line', transform: 'oneLine' },
 ];
+
+const PASTE_AS_BY_KIND: Partial<Record<string, { label: string; transform: PasteTransform }[]>> = {
+  color: [
+    { label: 'HEX', transform: 'colorHex' },
+    { label: 'RGB', transform: 'colorRgb' },
+    { label: 'HSL', transform: 'colorHsl' },
+  ],
+  json: [
+    { label: 'Formatted JSON', transform: 'jsonPretty' },
+    { label: 'Minified JSON', transform: 'jsonMinify' },
+    ...TEXT_PASTE_AS,
+  ],
+};
 
 const closeMenu = () => usePopupStore.setState({ menu: null, menuSubOpen: false });
 
@@ -54,7 +67,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const subEntries: Entry[] = canPasteAs
     ? [
         { label: 'Plain text', run: () => void pasteGuarded(menu.id, true) },
-        ...PASTE_AS.map((p) => ({ label: p.label, run: () => void pasteAsGuarded(menu.id, p.transform) })),
+        ...(PASTE_AS_BY_KIND[kind] ?? TEXT_PASTE_AS).map((p) => ({ label: p.label, run: () => void pasteAsGuarded(menu.id, p.transform) })),
         ...(kind === 'link'
           ? [{ label: 'Markdown link', run: () => void pasteAsGuarded(menu.id, 'markdownLink') }]
           : []),

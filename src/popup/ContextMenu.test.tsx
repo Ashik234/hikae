@@ -76,11 +76,30 @@ test('paste_as_hidden_for_images', () => {
   expect(screen.getByText('Paste')).toBeInTheDocument();
 });
 
-test.each(['json', 'color'] as const)('paste_as_available_for_%s_items', async (kind) => {
-  open(makeItem(1, { kind }));
+test('paste_as_for_colour_items', async () => {
+  open(makeItem(1, { kind: 'color' }));
   expect(screen.getByText('Paste')).toBeInTheDocument();
   await userEvent.hover(screen.getByText('Paste as ▸'));
-  expect(subLabels()).toEqual(['Plain text', 'UPPERCASE', 'lowercase', 'Title Case', 'Trimmed', 'One line']);
+  expect(subLabels()).toEqual(['Plain text', 'HEX', 'RGB', 'HSL']);
+  await userEvent.click(screen.getByText('HEX'));
+  await vi.waitFor(() => expect(called('paste_item_as')[0]?.args).toEqual({ id: 1, transform: 'colorHex' }));
+});
+
+test('paste_as_for_json_items', async () => {
+  open(makeItem(1, { kind: 'json' }));
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  expect(subLabels()).toEqual([
+    'Plain text',
+    'Formatted JSON',
+    'Minified JSON',
+    'UPPERCASE',
+    'lowercase',
+    'Title Case',
+    'Trimmed',
+    'One line',
+  ]);
+  await userEvent.click(screen.getByText('Formatted JSON'));
+  await vi.waitFor(() => expect(called('paste_item_as')[0]?.args).toEqual({ id: 1, transform: 'jsonPretty' }));
 });
 
 test('markdown_link_only_for_links', async () => {
