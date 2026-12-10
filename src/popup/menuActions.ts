@@ -21,10 +21,17 @@ export function withAppFilter(query: string, app: string): string {
   return rest === '' ? `app:${app} ` : `app:${app} ${rest}`;
 }
 
+/**
+ * The `app:` token for `exe`: its name up to the first whitespace. The search splits terms on
+ * whitespace, so `github desktop.exe` filters as `app:github` (a prefix match still finds it)
+ * rather than `app:github` plus a stray text term `desktop`.
+ */
+export const appFilterToken = (exe: string) => appName(exe).trim().split(/\s+/)[0];
+
 /** Restricts the list to one source app: rewrites the search box and puts the caret at its end. */
 export function filterByApp(exe: string) {
   const { query, setQuery } = usePopupStore.getState();
-  const next = withAppFilter(query, appName(exe));
+  const next = withAppFilter(query, appFilterToken(exe));
   setQuery(next);
   const input = document.querySelector<HTMLInputElement>('.search-input');
   if (input) {
