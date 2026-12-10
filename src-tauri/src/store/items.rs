@@ -310,7 +310,9 @@ fn replace_with_copy(conn: &Connection, id: i64, item: &NewItem, t: &str, now_ms
 
 /// Merges item `other` into `survivor`, then deletes `other`. Its boards (Pinned included) now
 /// hold the survivor, without duplicates; copies and pastes are summed; the latest
-/// `last_used_at` and the earliest `created_at` are kept. A secret mark is never lost: if
+/// `last_used_at` and the earliest `created_at` are kept. The higher frecency wins, both
+/// decayed to the later of their two times, and it keeps its own timestamp (so its value
+/// decays on exactly as before). A secret mark is never lost: if
 /// either item is a secret the survivor is one. It keeps an `expires_at` (the later one) only
 /// when both items are secrets with one; a plain item counts as never expiring, and a board
 /// item never expires. The survivor's text, kind,
@@ -319,19 +321,31 @@ pub(crate) fn absorb_into(tx: &rusqlite::Transaction, survivor: i64, other: i64)
     if survivor == other {
         return Ok(());
     }
-    type Row = (i64, i64, Option<i64>, i64, Option<String>);
+    type Row = (i64, i64, Option<i64>, i64, Option<String>, f64, Option<i64>);
     let row = |id: i64| -> rusqlite::Result<Option<Row>> {
         tx.query_row(
-            "SELECT copy_count, use_count, last_used_at, created_at, meta_json FROM items WHERE id = ?1",
+            "SELECT copy_count, use_count, last_used_at, created_at, meta_json, frecency, frecency_updated_at
+             FROM items WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .optional()
     };
-    let (Some((copies, uses, last_used, created, other_meta)), Some((.., survivor_meta))) = (row(other)?, row(survivor)?)
+    let (
+        Some((copies, uses, last_used, created, other_meta, their_score, their_at)),
+        Some((.., survivor_meta, my_score, my_at)),
+    ) = (row(other)?, row(survivor)?)
     else {
         return Ok(());
     };
+    // Decayed to one common time (the later of the two) so the scores compare fairly.
+    let common = my_at.max(their_at).unwrap_or(0);
+    if frecency::decayed(their_score, their_at, common) > frecency::decayed(my_score, my_at, common) {
+        tx.execute(
+            "UPDATE items SET frecency = ?1, frecency_updated_at = ?2 WHERE id = ?3",
+            params![their_score, their_at, survivor],
+        )?;
+    }
     tx.execute(
         "INSERT OR IGNORE INTO board_items(board_id, item_id, position)
          SELECT board_id, ?1, position FROM board_items WHERE item_id = ?2",
@@ -1001,6 +1015,57 @@ mod tests {
         absorb(&s, b, a);
         assert_eq!(mark(&s, b), Some((SecretKind::Card, None, SecretSource::Capture)));
         assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
+    }
+
+    fn frecency_of(s: &Store, id: i64) -> (f64, Option<i64>) {
+        let conn = s.conn.lock().unwrap();
+        conn.query_row("SELECT frecency, frecency_updated_at FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+    }
+
+    #[test]
+    fn absorb_keeps_the_higher_frecency() {
+        const DAY: i64 = 24 * 3600 * 1000;
+        let t = 100 * DAY;
+        // A never-pasted survivor takes the absorbed item's score.
+        let (_d, s) = store();
+        let a = add(&s, "pasted often", None, 1);
+        let b = add(&s, "never pasted", None, 2);
+        for _ in 0..3 {
+            s.record_paste(a, t).unwrap();
+        }
+        absorb(&s, b, a);
+        assert_eq!(frecency_of(&s, b), (3.0, Some(t)));
+
+        // Compared at the later of the two times: 3 pasted a day earlier is still 2.7 > 1.
+        let (_d, s) = store();
+        let a = add(&s, "older score", None, 1);
+        let b = add(&s, "newer score", None, 2);
+        for _ in 0..3 {
+            s.record_paste(a, t).unwrap();
+        }
+        s.record_paste(b, t + DAY).unwrap();
+        absorb(&s, b, a);
+        assert_eq!(frecency_of(&s, b), (3.0, Some(t)));
+
+        // ...but two half-lives earlier it has decayed to 0.75 < 1: the survivor keeps its own.
+        let (_d, s) = store();
+        let a = add(&s, "stale score", None, 1);
+        let b = add(&s, "fresh score", None, 2);
+        for _ in 0..3 {
+            s.record_paste(a, t).unwrap();
+        }
+        s.record_paste(b, t + 14 * DAY).unwrap();
+        absorb(&s, b, a);
+        assert_eq!(frecency_of(&s, b), (1.0, Some(t + 14 * DAY)));
+
+        // A never-pasted item absorbed into a pasted one changes nothing.
+        let (_d, s) = store();
+        let a = add(&s, "plain copy", None, 1);
+        let b = add(&s, "pasted copy", None, 2);
+        s.record_paste(b, t).unwrap();
+        absorb(&s, b, a);
+        assert_eq!(frecency_of(&s, b), (1.0, Some(t)));
     }
 
     #[test]
