@@ -3,7 +3,7 @@ import { relativeTime } from '../lib/time';
 import type { ItemKind, ItemSummary } from '../types';
 import CodeCard from './cards/CodeCard';
 import { usePopupStore } from '../store';
-import { openMenu } from './menuActions';
+import { appName, filterByApp, openMenu } from './menuActions';
 import { pasteGuarded } from './useKeyboard';
 import ColorCard from './cards/ColorCard';
 import ImageCard from './cards/ImageCard';
@@ -19,9 +19,6 @@ const CARDS: Record<ItemKind, (p: { item: ItemSummary }) => React.JSX.Element> =
   image: ImageCard,
   text: TextCard,
 };
-
-/** `chrome.exe` → `chrome`. */
-const appName = (exe: string) => exe.replace(/\.exe$/i, '');
 
 export interface ItemRowProps {
   item: ItemSummary;
@@ -69,7 +66,24 @@ function ItemRow({ item, index, hint, selected, order, top, onSelect }: ItemRowP
       <Card item={item} />
       <div className="row-meta">
         <time dateTime={new Date(item.lastCopiedAt).toISOString()}>{relativeTime(item.lastCopiedAt)}</time>
-        {item.sourceApp && <span className="row-app">{appName(item.sourceApp)}</span>}
+        {item.sourceApp && (
+          // A plain span, not a button: the row is already an option, and nothing interactive nests in one.
+          <span
+            className="row-app"
+            title={`Show only from ${appName(item.sourceApp)}`}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              filterByApp(item.sourceApp!);
+            }}
+          >
+            {appName(item.sourceApp)}
+          </span>
+        )}
       </div>
     </div>
   );

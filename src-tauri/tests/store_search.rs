@@ -432,3 +432,95 @@ fn search_10k_seed_corpus_under_50ms() {
     // "handle4324" is in exactly one item.
     assert_search_budget(&t.store, &["invoice", "github", "receipt", "a", "co", "handle4324"], now + 1);
 }
+
+fn app_item(kind: ItemKind, s: &str, app: Option<&str>) -> NewItem {
+    NewItem { source_app: app.map(String::from), ..item(kind, s) }
+}
+
+/// chrome x2 (one a link), WindowsTerminal, Code, codex, my_app, and one with no source app.
+fn app_store() -> TempStore {
+    let t = temp_store();
+    let s = &t.store;
+    s.insert_or_bump(app_item(ItemKind::Text, "chrome note invoice", Some("chrome.exe")), 1).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Link, "https://a.test/invoice", Some("chrome.exe")), 2).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Text, "terminal invoice", Some("WindowsTerminal.exe")), 3).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Text, "vscode invoice", Some("Code.exe")), 4).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Text, "codex invoice", Some("codex.exe")), 5).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Text, "special invoice", Some("my_app.exe")), 6).unwrap();
+    s.insert_or_bump(app_item(ItemKind::Text, "orphan invoice", None), 7).unwrap();
+    t
+}
+
+fn run(t: &TempStore, text_q: &str) -> Vec<String> {
+    t.store.search(&q(text_q), 10).unwrap().iter().map(|i| i.preview.clone()).collect()
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
+#[test]
+fn app_prefix_filters_by_source_app() {
+    let t = app_store();
+    let want = vec!["chrome note invoice".to_string(), "https://a.test/invoice".to_string()];
+    assert_eq!(sorted(run(&t, "app:chrome")), sorted(want.clone()));
+    assert_eq!(sorted(run(&t, "app:CHROME")), sorted(want));
+}
+
+#[test]
+fn app_prefix_is_a_prefix_match() {
+    let t = app_store();
+    assert_eq!(run(&t, "app:windowst"), vec!["terminal invoice"]);
+    assert_eq!(sorted(run(&t, "app:code")), vec!["codex invoice", "vscode invoice"]);
+}
+
+#[test]
+fn app_terms_are_ored() {
+    let t = app_store();
+    assert_eq!(run(&t, "app:chrome app:code").len(), 4);
+}
+
+#[test]
+fn app_prefix_combines_with_text_and_filter() {
+    let t = app_store();
+    let mut query = q("app:chrome invoice");
+    query.filter = Filter::Links;
+    let r = t.store.search(&query, 10).unwrap();
+    assert_eq!(previews(&r), vec!["https://a.test/invoice"]);
+    query.text = "app:chrome in".into();
+    let r = t.store.search(&query, 10).unwrap();
+    assert_eq!(previews(&r), vec!["https://a.test/invoice"]);
+    assert_eq!(run(&t, "app:chrome note"), vec!["chrome note invoice"]);
+}
+
+#[test]
+fn app_prefix_alone_lists_newest_first() {
+    let t = app_store();
+    assert_eq!(run(&t, "app:chrome"), vec!["https://a.test/invoice", "chrome note invoice"]);
+}
+
+#[test]
+fn empty_app_prefix_is_ignored() {
+    let t = app_store();
+    assert_eq!(run(&t, "app:"), run(&t, ""));
+    assert_eq!(run(&t, "app: app:").len(), 7);
+}
+
+#[test]
+fn app_prefix_special_chars_are_literal() {
+    let t = app_store();
+    for term in ["app:%", "app:_", "app:'", "app:\\", "app:x')--"] {
+        assert!(run(&t, term).is_empty(), "{term}");
+    }
+    assert_eq!(run(&t, "app:my_"), vec!["special invoice"]);
+    assert!(run(&t, "app:my%").is_empty());
+}
+
+#[test]
+fn no_source_app_never_matches() {
+    let t = app_store();
+    for term in ["app:orphan", "app:%", "app:n", "app:null", "app:chrome app:null"] {
+        assert!(!run(&t, term).contains(&"orphan invoice".to_string()), "{term}");
+    }
+}

@@ -47,14 +47,25 @@ const BOOSTED_IDS: &str = "SELECT item_id FROM board_items
 const COLS: &str = "i.id, 0.0, i.last_copied_at, i.frecency, i.frecency_updated_at,
     EXISTS(SELECT 1 FROM board_items bi WHERE bi.item_id = i.id)";
 
-fn like_pattern(term: &str) -> String {
-    let mut p = String::from("%");
+fn escape_like(term: &str, out: &mut String) {
     for c in term.chars() {
         if matches!(c, '%' | '_' | '\\') {
-            p.push('\\');
+            out.push('\\');
         }
-        p.push(c);
+        out.push(c);
     }
+}
+
+fn like_pattern(term: &str) -> String {
+    let mut p = String::from("%");
+    escape_like(term, &mut p);
+    p.push('%');
+    p
+}
+
+fn like_prefix(term: &str) -> String {
+    let mut p = String::new();
+    escape_like(term, &mut p);
     p.push('%');
     p
 }
@@ -69,9 +80,28 @@ fn fts_phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
-/// SQL conditions (on alias `i`) for the filter and optional board scope.
-fn scope_sql(filter: Filter, board_id: Option<i64>) -> String {
+/// Splits a query into `app:<name>` terms (names, in order) and the remaining search terms.
+/// An `app:` with nothing after it is dropped from both.
+pub(crate) fn split_app_terms(text: &str) -> (Vec<String>, Vec<&str>) {
+    let mut apps = Vec::new();
+    let mut rest = Vec::new();
+    for t in text.split_whitespace() {
+        match t.strip_prefix("app:") {
+            Some("") => {}
+            Some(name) => apps.push(name.to_string()),
+            None => rest.push(t),
+        }
+    }
+    (apps, rest)
+}
+
+/// SQL conditions (on alias `i`) for the filter, optional board scope and `app:` names, with
+/// the values the app conditions bind: they use `?first`, `?first+1`, ... and the caller appends
+/// the returned values to its own params at those positions. Names are matched as a
+/// case-insensitive prefix of `source_app`, with LIKE wildcards taken literally.
+fn scope_sql(filter: Filter, board_id: Option<i64>, apps: &[String], first: usize) -> (String, Vec<Value>) {
     let mut s = String::new();
+    let mut params = Vec::new();
     match filter {
         Filter::All => {}
         Filter::Links => s.push_str(" AND i.kind = 'link'"),
@@ -82,7 +112,18 @@ fn scope_sql(filter: Filter, board_id: Option<i64>) -> String {
     if let Some(b) = board_id {
         s.push_str(&format!(" AND i.id IN (SELECT item_id FROM board_items WHERE board_id = {b})"));
     }
-    s
+    if !apps.is_empty() {
+        let conds: Vec<String> = apps
+            .iter()
+            .enumerate()
+            .map(|(n, a)| {
+                params.push(Value::Text(like_prefix(a)));
+                format!("i.source_app LIKE ?{} ESCAPE '\\' COLLATE NOCASE", first + n)
+            })
+            .collect();
+        s.push_str(&format!(" AND ({})", conds.join(" OR ")));
+    }
+    (s, params)
 }
 
 fn collect(
@@ -120,21 +161,27 @@ fn collect(
 impl Store {
     pub fn search(&self, q: &SearchQuery, now_ms: i64) -> Result<Vec<ItemSummary>, StoreError> {
         let conn = self.conn.lock().unwrap();
-        let scope = scope_sql(q.filter, q.board_id);
-        let terms: Vec<&str> = q.text.split_whitespace().collect();
+        let (apps, terms) = split_app_terms(&q.text);
+        let fts_path = !terms.is_empty() && terms.iter().all(|t| t.chars().count() >= 3);
+        // FTS and the limit use ?1 only; the LIKE and board-name queries number their term
+        // params first, so the app params follow them.
+        let (scope, app_params) =
+            scope_sql(q.filter, q.board_id, &apps, if terms.is_empty() || fts_path { 2 } else { terms.len() + 1 });
 
         if terms.is_empty() {
             let mut stmt = conn.prepare(&format!(
                 "SELECT i.id FROM items i WHERE 1 = 1{scope}
                  ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?1"
             ))?;
-            let ids = stmt.query_map([q.limit], |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>()?;
+            let mut params = vec![Value::Integer(q.limit.into())];
+            params.extend(app_params);
+            let ids = stmt.query_map(params_from_iter(params), |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>()?;
             return Ok(load_summaries(&conn, &ids)?);
         }
 
         let mut cands: HashMap<i64, Cand> = HashMap::new();
 
-        if terms.iter().all(|t| t.chars().count() >= 3) {
+        if fts_path {
             let query = terms.iter().map(|t| fts_phrase(t)).collect::<Vec<_>>().join(" ");
             // Joining items_fts to items inside the MATCH query is ~4x slower than fetching
             // (rowid, bm25) alone and attaching item columns in a second pass. The scope
@@ -160,7 +207,9 @@ impl Store {
                 format!("{fts}{scoped} AND (+rowid IN ({BOOSTED_IDS}) OR +rowid IN ({recent}))"),
             ] {
                 let mut stmt = conn.prepare(&sql)?;
-                for hit in stmt.query_map([&query], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))? {
+                let mut p = vec![Value::Text(query.clone())];
+                p.extend(app_params.iter().cloned());
+                for hit in stmt.query_map(params_from_iter(p), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))? {
                     let (id, score) = hit?;
                     bm.insert(id, score);
                 }
@@ -182,6 +231,7 @@ impl Store {
                     a = params.len()
                 ));
             }
+            params.extend(app_params.iter().cloned());
             let matching = format!(
                 "SELECT {COLS} FROM items i
                  LEFT JOIN link_meta lm ON lm.item_id = i.id LEFT JOIN ocr o ON o.item_id = i.id
@@ -203,6 +253,7 @@ impl Store {
             params.push(Value::Text(like_pattern(t)));
             any.push(format!("b.name LIKE ?{} ESCAPE '\\'", params.len()));
         }
+        params.extend(app_params.iter().cloned());
         let sql = format!(
             "SELECT DISTINCT {COLS} FROM boards b
              JOIN board_items bi ON bi.board_id = b.id JOIN items i ON i.id = bi.item_id

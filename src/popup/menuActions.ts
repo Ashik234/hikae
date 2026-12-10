@@ -9,6 +9,31 @@ export function openMenu(e: MouseEvent, id: number) {
   usePopupStore.setState({ menu: { id, x: e.clientX, y: e.clientY }, pickerOpen: false });
 }
 
+/** `chrome.exe` → `chrome`. */
+export const appName = (exe: string) => exe.replace(/\.exe$/i, '');
+
+/** `query` with any `app:` terms replaced by `app:<app>` first; ends with a space when nothing else is typed. */
+export function withAppFilter(query: string, app: string): string {
+  const rest = query
+    .split(/\s+/)
+    .filter((t) => t !== '' && !t.startsWith('app:'))
+    .join(' ');
+  return rest === '' ? `app:${app} ` : `app:${app} ${rest}`;
+}
+
+/** Restricts the list to one source app: rewrites the search box and puts the caret at its end. */
+export function filterByApp(exe: string) {
+  const { query, setQuery } = usePopupStore.getState();
+  const next = withAppFilter(query, appName(exe));
+  setQuery(next);
+  const input = document.querySelector<HTMLInputElement>('.search-input');
+  if (input) {
+    input.value = next;
+    input.focus();
+    input.setSelectionRange(next.length, next.length);
+  }
+}
+
 /** "Save to Downloads": writes the PNG, then notes the file name (or the failure). */
 export async function saveImage(id: number): Promise<void> {
   const { showNote } = usePopupStore.getState();

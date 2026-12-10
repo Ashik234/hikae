@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PasteTransform } from '../api';
 import { usePopupStore } from '../store';
-import { copyImageFile, saveImage } from './menuActions';
+import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
 import { findItem, pasteAsGuarded, pasteGuarded, pasteOriginalGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
 
@@ -72,6 +72,9 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
       disabled: rowIndex < 0, // the preview follows the list selection
       run: () => usePopupStore.setState({ selected: rowIndex, previewOpen: true }),
     },
+    ...(item?.sourceApp
+      ? [{ label: `Show only from ${appName(item.sourceApp)}`, run: () => filterByApp(item.sourceApp!) }]
+      : []),
     ...(isImage
       ? [
           { label: 'Save to Downloads', run: () => void saveImage(menu.id) },

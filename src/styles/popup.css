@@ -311,6 +311,7 @@
 }
 
 .row-app {
+  cursor: pointer;
   max-width: 96px;
   overflow: hidden;
   font-size: 11px;
