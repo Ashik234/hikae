@@ -143,6 +143,14 @@ impl Store {
     pub fn set_link_meta(&self, id: i64, m: LinkMetaRow, now_ms: i64) -> Result<(), StoreError> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        // Nothing is stored for an item that is no longer a link: a newer copy changed its kind
+        // (and deleted its link meta) while the page was fetched. A deleted item still fails
+        // the foreign key below, as the worker expects.
+        let kind: Option<String> =
+            tx.query_row("SELECT kind FROM items WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        if kind.is_some_and(|k| k != "link") {
+            return Ok(());
+        }
         tx.execute(
             "INSERT INTO link_meta(item_id, title, favicon, fetched_at, status) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(item_id) DO UPDATE SET title = excluded.title, favicon = excluded.favicon,

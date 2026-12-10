@@ -765,6 +765,11 @@ fn duplicate_meta_rules() {
     // Same kind (colour): still a colour, `meta.color` from the new copy.
     let color = |s: &str| NewItem { kind: ItemKind::Color, color: Some(s.trim().into()), ..text(s) };
     let c = s.insert_or_bump(color("#fff"), 4).unwrap().id;
+    // A stale value written directly, so only the new copy can set "#fff".
+    raw_conn(&t)
+        .execute("UPDATE items SET meta_json = json_set(meta_json, '$.color', '#000000') WHERE id = ?1", [c])
+        .unwrap();
+    assert_eq!(meta_of(&t, c)["color"], "#000000");
     assert_eq!(s.insert_or_bump(color("#fff\n"), 5).unwrap().id, c);
     let sum = s.item_detail(c).unwrap().unwrap().summary;
     assert_eq!((sum.kind, sum.color.as_deref()), (ItemKind::Color, Some("#fff")));
@@ -772,7 +777,10 @@ fn duplicate_meta_rules() {
 
     // Different kind: kind and meta replaced, any link meta deleted.
     let j = s.insert_or_bump(text("{\"a\":1}"), 6).unwrap().id;
-    s.set_link_meta(j, titled("Stale title"), 7).unwrap();
+    // A link meta row written directly (set_link_meta only writes one for a link).
+    raw_conn(&t)
+        .execute("INSERT INTO link_meta(item_id, title, status) VALUES (?1, 'Stale title', 'ok')", [j])
+        .unwrap();
     let json = NewItem { kind: ItemKind::Json, ..text("{\"a\":1}\n") };
     assert_eq!(s.insert_or_bump(json, 8).unwrap().id, j);
     let d = s.item_detail(j).unwrap().unwrap();
@@ -898,4 +906,24 @@ fn append_text_collision_absorbs() {
         .unwrap();
     assert_eq!((created, last_used), (1, Some(50)), "earliest created, latest used");
     assert_eq!(hash_of(&t, id), text_hash("a\nb").to_vec());
+}
+
+#[test]
+fn late_link_title_is_not_stored_after_a_duplicate_changed_the_kind() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = s.insert_or_bump(link("https://example.com/zebrapath"), 1).unwrap().id;
+    // A copy of the same key, detected as another kind, before the title fetch returns.
+    let as_text = NewItem { kind: ItemKind::Text, ..text("https://example.com/zebrapath  ") };
+    assert_eq!(s.insert_or_bump(as_text, 2).unwrap().id, id);
+    s.set_link_meta(id, titled("Late title"), 3).unwrap();
+    let link_rows: i64 =
+        raw_conn(&t).query_row("SELECT count(*) FROM link_meta WHERE item_id = ?1", [id], |r| r.get(0)).unwrap();
+    assert_eq!(link_rows, 0, "no link meta for an item that is no longer a link");
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.title, None);
+    assert_eq!(fts_row(&t, id).1, "");
+    // A link still gets its title.
+    let other = s.insert_or_bump(link("https://example.com/other"), 4).unwrap().id;
+    s.set_link_meta(other, titled("Quarterly report"), 5).unwrap();
+    assert_eq!(s.item_detail(other).unwrap().unwrap().summary.title.as_deref(), Some("Quarterly report"));
 }

@@ -311,8 +311,9 @@ fn replace_with_copy(conn: &Connection, id: i64, item: &NewItem, t: &str, now_ms
 /// Merges item `other` into `survivor`, then deletes `other`. Its boards (Pinned included) now
 /// hold the survivor, without duplicates; copies and pastes are summed; the latest
 /// `last_used_at` and the earliest `created_at` are kept. A secret mark is never lost: if
-/// either item is a secret the survivor is one, with no `expires_at` if either had none
-/// (else the later one), and none at all while it is on a board. The survivor's text, kind,
+/// either item is a secret the survivor is one. It keeps an `expires_at` (the later one) only
+/// when both items are secrets with one; a plain item counts as never expiring, and a board
+/// item never expires. The survivor's text, kind,
 /// meta, link meta and OCR stay. Does nothing if either item is gone or they are the same.
 pub(crate) fn absorb_into(tx: &rusqlite::Transaction, survivor: i64, other: i64) -> Result<(), StoreError> {
     if survivor == other {
@@ -343,9 +344,10 @@ pub(crate) fn absorb_into(tx: &rusqlite::Transaction, survivor: i64, other: i64)
          WHERE id = ?5",
         params![copies, uses, last_used, created, survivor],
     )?;
+    // A plain item has no expiry, so it counts as "never expires": merging never deletes early.
     let merged = match (secret_of(survivor_meta.as_deref()), secret_of(other_meta.as_deref())) {
-        (_, None) => None,
-        (None, Some(mark)) => Some(mark),
+        (None, None) => None,
+        (Some((kind, _, source)), None) | (None, Some((kind, _, source))) => Some((kind, None, source)),
         (Some((kind, mine, my_src)), Some((_, theirs, their_src))) => {
             let expires_at = mine.zip(theirs).map(|(a, b)| a.max(b));
             let source = if my_src == SecretSource::Upgrade && their_src == SecretSource::Upgrade {
@@ -959,13 +961,24 @@ mod tests {
     }
 
     #[test]
-    fn absorbing_a_secret_masks_a_plain_survivor() {
+    fn absorb_keeps_the_later_of_expiries_300_and_500() {
+        let (_d, s) = store();
+        let a = add(&s, "five hundred", Some((SecretKind::Token, Some(500))), 1);
+        let b = add(&s, "three hundred", Some((SecretKind::Token, Some(300))), 2);
+        absorb(&s, b, a);
+        assert_eq!(mark(&s, b), Some((SecretKind::Token, Some(500), SecretSource::Capture)));
+    }
+
+    #[test]
+    fn absorbing_a_secret_masks_a_plain_survivor_without_an_expiry() {
         let (_d, s) = store();
         let a = add(&s, "hidden words", Some((SecretKind::Token, Some(300))), 1);
         let b = add(&s, "plain words", None, 2);
         absorb(&s, b, a);
-        assert_eq!(mark(&s, b), Some((SecretKind::Token, Some(300), SecretSource::Capture)));
+        // The plain item never expired: the merged one must not be deleted early.
+        assert_eq!(mark(&s, b), Some((SecretKind::Token, None, SecretSource::Capture)));
         assert_eq!(fts_body(&s, b), "");
+        assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
     }
 
     #[test]
@@ -981,12 +994,13 @@ mod tests {
     }
 
     #[test]
-    fn absorb_of_a_plain_item_leaves_the_survivors_mark_alone() {
+    fn absorb_of_a_plain_item_keeps_the_mark_and_drops_the_expiry() {
         let (_d, s) = store();
         let a = add(&s, "plain", None, 1);
         let b = add(&s, "secret", Some((SecretKind::Card, Some(300))), 2);
         absorb(&s, b, a);
-        assert_eq!(mark(&s, b), Some((SecretKind::Card, Some(300), SecretSource::Capture)));
+        assert_eq!(mark(&s, b), Some((SecretKind::Card, None, SecretSource::Capture)));
+        assert!(s.delete_expired_secrets(i64::MAX).unwrap().is_empty());
     }
 
     #[test]

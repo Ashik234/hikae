@@ -1029,7 +1029,8 @@ mod tests {
         assert_eq!(stored_id(out), a);
         assert!(s.item_detail(dup).unwrap().is_none(), "the duplicate is absorbed");
         let sum = summary_of(&s, a);
-        assert_eq!((sum.secret, sum.expires_at), (Some(SecretKind::Token), Some(900_000)));
+        // Marked, but the plain collect item never expired: the merged one does not either.
+        assert_eq!((sum.secret, sum.expires_at), (Some(SecretKind::Token), None));
         assert_eq!(found(&s, "alpha"), 0);
         assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: None, pieces: 0 });
     }
