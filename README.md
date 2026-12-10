@@ -11,8 +11,18 @@ paste again and again, and puts it one keystroke away. Links show their page tit
 screenshots are searchable by the text inside them, and everything stays on your PC,
 encrypted.
 
-<!-- GIF placeholder: replace with a short screen recording of Win+Alt+V → type → Enter. -->
-<p align="center"><em>[ demo GIF coming soon ]</em></p>
+<p align="center">
+  <img src="docs/media/hikae-demo.gif" width="720" alt="Hikae demo: the popup opens, arrows through the history, a search for INV-2041 finds an invoice screenshot by its text and opens it with the matches boxed, three items are Ctrl+clicked for the paste queue, and a link preview shows its trackers removed">
+</p>
+<p align="center"><sub><a href="docs/media/hikae-demo.mp4">Watch it as an MP4</a></sub></p>
+
+## Screenshots
+
+| | |
+| --- | --- |
+| <img src="docs/media/01-popup-overview.png" alt="The popup: Frequent shelf, boards and the history list with smart cards"><br>The Frequent shelf, boards, and smart cards for links, colors, code and screenshots. | <img src="docs/media/02-search-screenshot-text.png" alt="Searching INV-2041 opens an invoice screenshot with the matching words boxed"><br>Search finds a screenshot by the text inside it; **Space** opens it with the matches boxed. |
+| <img src="docs/media/03-secret-masked.png" alt="A copied API key masked with a lock label and a deletion countdown"><br>Secrets are masked, left out of search, and deleted after a few minutes. | <img src="docs/media/04-paste-queue.png" alt="Three items picked with order badges and the Paste all / Paste one by one bar"><br>**Ctrl+click** items to paste them all at once or one by one. |
+| <img src="docs/media/05-clean-link.png" alt="Link preview saying Cleaned 3 trackers with a Show original button"><br>Tracking parameters are removed from links; the original is kept. | <img src="docs/media/06-paste-as-menu.png" alt="Right-click menu with the Paste as submenu: plain text, uppercase, title case, Markdown link and more"><br>Right-click › **Paste as** plain text, other cases, one line or a Markdown link. |
 
 ## Features
 
