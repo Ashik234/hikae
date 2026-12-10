@@ -567,11 +567,12 @@ Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick the
 
 - [ ] **Filter by app**: copy something in Chrome (or another app), then type `app:chrome` in the popup search. Only items from that app show. Add another word and the list narrows further.
 - [ ] **Clickable app name**: click the app name in a row. The search box fills with `app:<name>` and the list is filtered. Right-click › "Show only from <app>" does the same.
+- [ ] **App name with a space**: click the app name of an app whose exe contains a space (for example GitHub Desktop, shown as `github desktop`). The search box fills with `app:github ` (the first word only) and all its items show.
 - [ ] **Paste as HEX/RGB/HSL**: copy a colour such as `#3366cc`. Right-click › Paste as › HEX, RGB, HSL, each into a text editor. The text matches the format chosen.
-- [ ] **Contrast lines**: the colour preview shows HEX, RGB and HSL, and the contrast against white and black with an AA, AA large or fail badge. A light colour fails on white and passes on black.
-- [ ] **JSON Formatted/Minified**: copy a JSON object with keys in a non-alphabetical order. Paste as › Formatted and Minified into a text editor. Both keep the key order.
+- [ ] **Contrast lines**: the colour preview shows HEX, RGB and HSL, and the contrast against white and black with an AAA, AA, AA large or Fail badge. A light colour gets Fail on white and passes on black. The ratio is never rounded up: `#777777` on white shows 4.4:1 with AA large.
+- [ ] **Formatted JSON / Minified JSON**: copy a JSON object with keys in a non-alphabetical order. Paste as › Formatted JSON and Minified JSON into a text editor. Both keep the key order.
 - [ ] **Code language label**: a code preview shows its language label.
 - [ ] **Same text, trailing newline**: copy `hello`, then copy `hello` with a trailing newline. There is one item, the row shows ×2, and the preview says "Copied 2 times". The newest copy's text is kept.
-- [ ] **One-time merge**: start the new build on an existing history that has whitespace duplicates. They are merged once in the background. Items that were on boards are still on their boards. A second start changes nothing.
+- [ ] **One-time merge**: start the new build on an existing history that has whitespace duplicates. They are merged once in the background. Items that were on boards are still on their boards. A second start changes nothing. The first start after updating may take longer on a large history (table rebuild and one-time merge).
 - [ ] **Queue start while the clipboard is held**: with another app holding the clipboard (for example a remote-desktop or clipboard-heavy tool), start a paste queue with Ctrl+Enter. It retries and starts instead of failing.
 - [ ] **Home/End in the viewer**: open a screenshot, press T, Tab into the text list. Home jumps to the first row and End to the last.

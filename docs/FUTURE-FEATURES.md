@@ -24,13 +24,13 @@ Nothing is planned yet. The owner picks the next items from the Ideas table belo
 Four features and four fixes. The owner checks are in `docs/QA.md`.
 
 ### I7 — Filter by app: done in the tools batch (version set at release)
-`app:chrome` in the search box limits results to that source app (prefix match, case-insensitive) and combines with other words. Clicking the app name in a row fills the search with `app:<name>`; the right-click menu has "Show only from <app>".
+`app:chrome` in the search box limits results to that source app (prefix match, case-insensitive) and combines with other words. Clicking the app name in a row fills the search with `app:<name>` (only its first word when the name has a space); the right-click menu has "Show only from <app>".
 
 ### I8 — Colour tools: done in the tools batch (version set at release)
-Paste as HEX, RGB or HSL on colour items. The preview shows the three values and the WCAG contrast against white and black, with an AA, AA large or fail badge.
+Paste as HEX, RGB or HSL on colour items. The preview shows the three values and the WCAG contrast against white and black, with an AAA, AA, AA large or Fail badge.
 
 ### I12 — JSON tools: done in the tools batch (version set at release)
-Paste as Formatted or Minified on JSON items; key order is kept. The preview shows formatted JSON and code previews show a language label.
+Paste as Formatted JSON or Minified JSON on JSON items; key order is kept. The preview shows formatted JSON and code previews show a language label.
 
 ### I19 — Duplicate cleanup: done in the tools batch (version set at release)
 Copies that differ only in surrounding whitespace are one item; the newest copy's text wins. A row shows "×N", the preview says "Copied N times". A one-time background pass on the first start merges existing duplicates (board memberships kept). Truncated very large texts are left as they are.

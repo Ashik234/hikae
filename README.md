@@ -58,9 +58,9 @@ encrypted.
 | **Keyboard first** | **Win+Alt+V** opens the popup at your text cursor. Type to search, **Enter** pastes into the app you were in. See [Keyboard shortcuts](#keyboard-shortcuts). |
 | **Paste queue** | **Ctrl+click** several items. **Enter** pastes them all on separate lines (text only); **Ctrl+Enter** pastes them one by one, each **Ctrl+V** giving the next. The tray shows "Paste queue 2 of 5". Nothing is added to history or Win+V. |
 | **Collect copies** | Turn on **Tray › Collect copies** (or **Collect** in the popup) and each copy joins one growing item, one per line. Gather bits from several places, then paste once. Secrets are never added. |
-| **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. Colours add HEX, RGB and HSL; JSON adds Formatted and Minified (key order is kept). The stored item is not changed. |
-| **Colour tools** | On a colour item, **Paste as** offers Plain text, HEX, RGB and HSL. The preview shows all three values and the WCAG contrast against white and black, with an AA, AA large or fail badge. |
-| **JSON tools** | On a JSON item, **Paste as** offers Formatted or Minified. The preview shows it formatted, and code previews carry a language label. |
+| **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. Colours add HEX, RGB and HSL; JSON adds Formatted JSON and Minified JSON (key order is kept). The stored item is not changed. |
+| **Colour tools** | On a colour item, **Paste as** offers Plain text, HEX, RGB and HSL. The preview shows all three values and the WCAG contrast against white and black, with an AAA, AA, AA large or Fail badge. |
+| **JSON tools** | On a JSON item, **Paste as** offers Formatted JSON or Minified JSON. The preview shows it formatted, and code previews carry a language label. |
 | **Grab text from the screen** | **Win+Shift+X** (or Tray › Grab text from screen), drag a box around any text on any monitor: it is read with OCR, copied and saved. The snapshot stays in memory only. |
 | **Save or copy images as files** | Right-click a screenshot to save it as a PNG in Downloads, or copy it as a file for Explorer or an upload box that won't take a pasted image. |
 
