@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Hikae demo stage</title>
+    <!--
+      The "desktop" the popup floats on. The app runs in the iframe exactly as in its own
+      640×480 window; this page only adds the backdrop, the window shadow, a pointer and
+      key captions for the video. Query: ?window=popup|settings&hash=privacy&captions=1
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        background:
+          radial-gradient(1200px 700px at 18% 0%, #f3f4f7 0%, transparent 60%),
+          radial-gradient(900px 600px at 100% 100%, #c9ced8 0%, transparent 70%),
+          linear-gradient(160deg, #e6e8ee 0%, #d3d7df 100%);
+        font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+      }
+      .win {
+        position: absolute;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 1px rgb(255 255 255 / 0.07),
+          0 0 0 1px rgb(10 12 20 / 0.55),
+          0 2px 6px rgb(16 20 32 / 0.22),
+          0 28px 64px rgb(16 20 32 / 0.34);
+        transition:
+          left 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          top 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          width 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          height 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+          opacity 160ms ease-out;
+        background: #202024;
+      }
+      .win.hidden {
+        opacity: 0;
+      }
+      .win iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      #cursor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 22px;
+        height: 22px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 200ms;
+        z-index: 20;
+        filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.45));
+      }
+      #cursor.on {
+        opacity: 1;
+      }
+      #cursor .ring {
+        position: absolute;
+        left: -9px;
+        top: -9px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: rgb(76 194 255 / 0.45);
+        transform: scale(0);
+        opacity: 0;
+      }
+      #cursor.press .ring {
+        animation: press 380ms ease-out;
+      }
+      @keyframes press {
+        from {
+          transform: scale(0.4);
+          opacity: 1;
+        }
+        to {
+          transform: scale(1.8);
+          opacity: 0;
+        }
+      }
+      #caption {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translate(-50%, 6px);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgb(24 26 32 / 0.86);
+        color: #f3f3f5;
+        font-size: 14px;
+        white-space: nowrap;
+        opacity: 0;
+        transition:
+          opacity 180ms,
+          transform 180ms;
+        z-index: 15;
+      }
+      #caption.on {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      #caption kbd {
+        display: inline-block;
+        min-width: 12px;
+        padding: 1px 7px;
+        border-radius: 5px;
+        background: #3a3b44;
+        box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.5);
+        font: 600 12.5px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+        text-align: center;
+      }
+      #caption .keys {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+      }
+      #caption .text {
+        color: #c9cad3;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="win hidden" id="win"><iframe id="app" title="Hikae popup"></iframe></div>
+    <svg id="cursor" viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M3 2 L3 18 L7.2 14.2 L10 20.5 L12.8 19.3 L10.1 13.2 L15.8 13.2 Z" fill="#fff" stroke="#111" stroke-width="1.2" stroke-linejoin="round" />
+    </svg>
+    <div id="caption"><span class="keys"></span><span class="text"></span></div>
+    <script>
+      const q = new URLSearchParams(location.search);
+      const label = q.get('window') || 'popup';
+      const hash = q.get('hash') ? '#' + q.get('hash') : '';
+      const captions = q.get('captions') === '1';
+      const SIZE = { popup: [640, 480], settings: [720, 520] }[label] || [640, 480];
+      const win = document.getElementById('win');
+      const frame = document.getElementById('app');
+      const cursor = document.getElementById('cursor');
+      const cap = document.getElementById('caption');
+
+      function place(w, h, top) {
+        const W = innerWidth;
+        const H = innerHeight;
+        win.style.width = w + 'px';
+        win.style.height = h + 'px';
+        win.style.left = Math.round((W - w) / 2) + 'px';
+        win.style.top = Math.round(top ?? (H - h) / 2) + 'px';
+      }
+      // The popup sits a little above centre when captions need room below it.
+      const popupTop = () => Math.round((innerHeight - SIZE[1]) / 2) - (captions ? 14 : 0);
+      place(SIZE[0], SIZE[1], popupTop());
+
+      let cursorPos = { x: innerWidth * 0.82, y: innerHeight * 0.9 };
+      function setCursor(x, y, ms) {
+        cursor.style.transition = `opacity 200ms, transform ${ms}ms cubic-bezier(0.3, 0.7, 0.2, 1)`;
+        cursor.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
+        cursorPos = { x, y };
+      }
+      setCursor(cursorPos.x, cursorPos.y, 0);
+
+      window.stage = {
+        label,
+        frame,
+        /** Frame offset in this page, for turning in-app rects into page coordinates. */
+        offset() {
+          const r = frame.getBoundingClientRect();
+          return { x: r.left, y: r.top };
+        },
+        show() {
+          win.classList.remove('hidden');
+        },
+        hide() {
+          win.classList.add('hidden');
+        },
+        /** viewer_mode: the real app grows the window to 80% of the monitor; here, most of the stage. */
+        viewerMode(on) {
+          if (on) {
+            const margin = 20;
+            const bottom = captions ? 64 : margin;
+            place(innerWidth - margin * 2, innerHeight - margin - bottom, margin);
+          } else place(SIZE[0], SIZE[1], popupTop());
+        },
+        cursor(on) {
+          cursor.classList.toggle('on', on);
+        },
+        moveCursor(x, y, ms = 600) {
+          setCursor(x, y, ms);
+        },
+        press() {
+          cursor.classList.remove('press');
+          void cursor.getBoundingClientRect();
+          cursor.classList.add('press');
+        },
+        cursorPos: () => cursorPos,
+        /** keys: array of key labels; text: what they do. null hides the caption. */
+        caption(keys, text) {
+          if (!keys && !text) {
+            cap.classList.remove('on');
+            return;
+          }
+          const k = cap.querySelector('.keys');
+          k.replaceChildren(
+            ...(keys || []).map((key) => {
+              if (key === '+' || key === 'then') {
+                const s = document.createElement('span');
+                s.textContent = key;
+                s.style.color = '#9a9ba6';
+                return s;
+              }
+              const el = document.createElement('kbd');
+              el.textContent = key;
+              return el;
+            }),
+          );
+          cap.querySelector('.text').textContent = text || '';
+          cap.classList.add('on');
+        },
+      };
+
+      frame.src = `/scripts/demo/popup.html?window=${label}${hash}`;
+    </script>
+  </body>
+</html>

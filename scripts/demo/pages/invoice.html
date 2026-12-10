@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Invoice INV-2041 (demo)</title>
+    <!-- A fictional invoice, rendered to PNG by record.mjs and used as the demo's screenshot item. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        width: 1200px;
+        height: 760px;
+        background: #e9ebef;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        color: #1e2330;
+        display: grid;
+        place-items: center;
+      }
+      .page {
+        width: 1080px;
+        height: 680px;
+        box-sizing: border-box;
+        padding: 48px 56px;
+        background: #fff;
+        border-radius: 4px;
+        box-shadow: 0 2px 10px rgb(20 24 40 / 0.12);
+        display: flex;
+        flex-direction: column;
+        gap: 30px;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+      }
+      .brand {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+      }
+      .logo {
+        width: 52px;
+        height: 52px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #2f7d6b, #4fb39a);
+      }
+      .brand-name {
+        font-size: 26px;
+        font-weight: 700;
+      }
+      .brand-sub {
+        font-size: 16px;
+        color: #6a7183;
+      }
+      .title {
+        text-align: right;
+      }
+      .title h1 {
+        margin: 0;
+        font-size: 34px;
+        letter-spacing: 0.04em;
+        color: #2f7d6b;
+      }
+      .title .num {
+        font-size: 24px;
+        font-weight: 600;
+      }
+      .meta {
+        display: flex;
+        gap: 72px;
+        font-size: 17px;
+        line-height: 1.5;
+      }
+      .meta .label {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #8a90a0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 17px;
+      }
+      th {
+        text-align: left;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #2f6b5d;
+        font-weight: 600;
+        padding: 10px 12px;
+        background: #dcefe9;
+      }
+      td {
+        padding-left: 12px;
+        padding-right: 12px;
+      }
+      tbody tr:nth-child(even) td {
+        background: #f5f9f8;
+      }
+      td {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid #eef0f4;
+      }
+      .r {
+        text-align: right;
+      }
+      .bottom {
+        margin-top: auto;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+      }
+      .note {
+        font-size: 15px;
+        color: #6a7183;
+        line-height: 1.5;
+      }
+      .total {
+        text-align: right;
+      }
+      .total .label {
+        font-size: 14px;
+        color: #8a90a0;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .total .amount {
+        font-size: 36px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="top">
+        <div class="brand">
+          <div class="logo"></div>
+          <div>
+            <div class="brand-name">Quillmere Supply Co.</div>
+            <div class="brand-sub">Studio furniture and fit-out</div>
+          </div>
+        </div>
+        <div class="title">
+          <h1>INVOICE</h1>
+          <div class="num">INV-2041</div>
+        </div>
+      </div>
+      <div class="meta">
+        <div>
+          <div class="label">Billed to</div>
+          <div>Tidewater Labs</div>
+          <div>18 Larkspur Row, Brightwater</div>
+        </div>
+        <div>
+          <div class="label">Issued</div>
+          <div>2 Dec 2026</div>
+        </div>
+        <div>
+          <div class="label">Due</div>
+          <div>15 Jan 2027</div>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th class="r">Qty</th>
+            <th class="r">Price</th>
+            <th class="r">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Standing desk, oak top</td>
+            <td class="r">2</td>
+            <td class="r">€420.00</td>
+            <td class="r">€840.00</td>
+          </tr>
+          <tr>
+            <td>Acoustic panel set</td>
+            <td class="r">3</td>
+            <td class="r">€96.50</td>
+            <td class="r">€289.50</td>
+          </tr>
+          <tr>
+            <td>Delivery and assembly</td>
+            <td class="r">1</td>
+            <td class="r">€155.00</td>
+            <td class="r">€155.00</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="bottom">
+        <div class="note">Please quote INV-2041 with your payment.<br />Thank you for your business.</div>
+        <div class="total">
+          <div class="label">Total due</div>
+          <div class="amount">€1,284.50</div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

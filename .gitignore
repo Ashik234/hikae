@@ -23,3 +23,6 @@ src-tauri/gen
 .superpowers/
 .claude/worktrees/
 .playwright-mcp/
+
+# Demo media harness output (scripts/demo/record.mjs)
+scripts/demo/.out/
