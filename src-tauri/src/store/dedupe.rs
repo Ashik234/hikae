@@ -8,10 +8,11 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use super::items::{absorb_into, text_hash};
 use super::{Store, StoreError};
 
-/// What [`Store::dedupe_pass`] did: items merged into another (and deleted), and items
-/// whose stored hash was rewritten to the new key.
+/// What [`Store::dedupe_pass`] did: expired secrets deleted first, items merged into another
+/// (and deleted), and items whose stored hash was rewritten to the new key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DedupeReport {
+    pub expired: usize,
     pub merged: usize,
     pub rehashed: usize,
 }
@@ -39,7 +40,9 @@ impl Store {
         Ok(())
     }
 
-    /// Recomputes the hash of every text item with [`text_hash`] and merges the items that
+    /// First deletes the secrets already due at `now_ms` ([`Store::delete_expired_secrets`]):
+    /// merged with a plain copy, one would become a secret that never expires. Then
+    /// recomputes the hash of every text item with [`text_hash`] and merges the items that
     /// now share one into the newest (by `last_copied_at`, then id), which keeps its own
     /// text ([`absorb_into`]). All merges happen before any hash is rewritten, so the UNIQUE
     /// hash never collides. Works in `batch`-sized steps (rows read, groups merged, hashes
@@ -50,8 +53,10 @@ impl Store {
     /// re-checks the row: an item whose hash changed since it was read (collect grew it) is
     /// left alone, and one that another item reached the new hash first is merged with it.
     /// Idempotent: a second run reports nothing.
-    pub fn dedupe_pass(&self, batch: usize) -> Result<DedupeReport, StoreError> {
+    pub fn dedupe_pass(&self, batch: usize, now_ms: i64) -> Result<DedupeReport, StoreError> {
         let batch = batch.max(1);
+        let expired = self.delete_expired_secrets(now_ms)?.len();
+        let mut report = DedupeReport { expired, ..DedupeReport::default() };
         let items = self.read_text_items(batch)?;
         let mut groups: HashMap<[u8; 32], Vec<usize>> = HashMap::new();
         for (i, item) in items.iter().enumerate() {
@@ -60,7 +65,6 @@ impl Store {
         let mut groups: Vec<Vec<usize>> = groups.into_values().filter(|g| g.len() > 1).collect();
         groups.sort_unstable_by_key(|g| items[g[0]].id);
 
-        let mut report = DedupeReport::default();
         for chunk in groups.chunks(batch) {
             let mut conn = self.conn.lock().unwrap();
             let tx = conn.transaction()?;

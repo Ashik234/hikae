@@ -132,7 +132,7 @@ fn merges_whitespace_duplicates() {
     set(&t, newest, "copy_count = 1, use_count = 2, last_used_at = NULL, created_at = 25");
     set(&t, c, "copy_count = 4, use_count = 3, last_used_at = 40, created_at = 15");
 
-    let report = s.dedupe_pass(500).unwrap();
+    let report = s.dedupe_pass(500, 0).unwrap();
 
     assert_eq!(report.merged, 2);
     assert_eq!(ids(&t), vec![newest, other]);
@@ -176,7 +176,7 @@ fn merge_moves_boards() {
     s.add_to_board(b, work).unwrap();
     s.add_to_board(a, pinned).unwrap();
 
-    assert_eq!(s.dedupe_pass(500).unwrap().merged, 2);
+    assert_eq!(s.dedupe_pass(500, 0).unwrap().merged, 2);
 
     assert_eq!(ids(&t), vec![survivor]);
     assert_eq!(s.board_item_ids(work).unwrap(), vec![survivor]);
@@ -202,7 +202,7 @@ fn merge_keeps_secret() {
     let g1 = seed_meta(&t, "gamma note", 1, &secret_meta(Some(100)));
     let g2 = seed(&t, "gamma note ", 2);
 
-    assert_eq!(s.dedupe_pass(500).unwrap().merged, 1 + 2 + 1);
+    assert_eq!(s.dedupe_pass(500, 0).unwrap().merged, 1 + 2 + 1);
 
     assert_eq!(ids(&t), vec![survivor, e3, g2]);
     let sum = s.item_detail(survivor).unwrap().unwrap().summary;
@@ -227,8 +227,8 @@ fn rehashes_non_colliding() {
     let s = &t.store;
     let b = seed(&t, "b\n", 1);
     let c = seed(&t, "c", 2);
-    let report = s.dedupe_pass(500).unwrap();
-    assert_eq!(report, DedupeReport { merged: 0, rehashed: 1 });
+    let report = s.dedupe_pass(500, 0).unwrap();
+    assert_eq!(report, DedupeReport { expired: 0, merged: 0, rehashed: 1 });
     assert_eq!(hash_of(&t, b), text_hash("b\n").to_vec());
     assert_eq!(hash_of(&t, c), text_hash("c").to_vec(), "already the new key");
     assert_eq!(s.item_detail(b).unwrap().unwrap().text.as_deref(), Some("b\n"), "text unchanged");
@@ -248,7 +248,7 @@ fn images_untouched() {
     let img = conn.last_insert_rowid();
     conn.execute("INSERT INTO items_fts(rowid, body, title, ocr) VALUES (?1, '', '', '')", [img]).unwrap();
     drop(conn);
-    assert_eq!(s.dedupe_pass(500).unwrap(), DedupeReport { merged: 0, rehashed: 0 });
+    assert_eq!(s.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 0, rehashed: 0 });
     assert_eq!(hash_of(&t, img), vec![0xa1, 0xb2, 0xc3]);
 }
 
@@ -261,7 +261,7 @@ fn truncated_untouched() {
     let truncated = r#"{"color":null,"w":null,"h":null,"truncated":true}"#;
     let big = seed_meta(&t, "big\n", 1, truncated);
     let plain = seed(&t, "big", 2);
-    assert_eq!(s.dedupe_pass(500).unwrap(), DedupeReport { merged: 0, rehashed: 0 });
+    assert_eq!(s.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 0, rehashed: 0 });
     assert_eq!(ids(&t), vec![big, plain]);
     assert_eq!(hash_of(&t, big), old_hash("big\n"));
 }
@@ -278,7 +278,7 @@ fn rehash_onto_a_held_hash_merges() {
     let older = seed(&t, "zeta note\n", 1);
     let work = s.create_board("Work").unwrap().id;
     s.add_to_board(older, work).unwrap();
-    assert_eq!(s.dedupe_pass(500).unwrap(), DedupeReport { merged: 1, rehashed: 0 });
+    assert_eq!(s.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 1, rehashed: 0 });
     assert_eq!(ids(&t), vec![holder]);
     assert_eq!(s.board_item_ids(work).unwrap(), vec![holder]);
     assert_eq!(s.item_detail(holder).unwrap().unwrap().summary.copy_count, 2);
@@ -289,7 +289,7 @@ fn rehash_onto_a_held_hash_merges() {
     let holder = seed_meta(&t, "eta", 1, truncated);
     set(&t, holder, &format!("hash = x'{}'", hex(&text_hash("eta note"))));
     let newer = seed(&t, "eta note\n", 5);
-    assert_eq!(s.dedupe_pass(500).unwrap(), DedupeReport { merged: 1, rehashed: 1 });
+    assert_eq!(s.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 1, rehashed: 1 });
     assert_eq!(ids(&t), vec![newer]);
     assert_eq!(hash_of(&t, newer), text_hash("eta note").to_vec());
 }
@@ -336,10 +336,10 @@ fn seed_mix(t: &TempStore) {
 fn idempotent() {
     let t = temp_store();
     seed_mix(&t);
-    let first = t.store.dedupe_pass(500).unwrap();
+    let first = t.store.dedupe_pass(500, 0).unwrap();
     assert!(first.merged > 0 && first.rehashed > 0);
     let after_first = dump(&t);
-    assert_eq!(t.store.dedupe_pass(500).unwrap(), DedupeReport { merged: 0, rehashed: 0 });
+    assert_eq!(t.store.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 0, rehashed: 0 });
     assert_eq!(dump(&t), after_first);
 }
 
@@ -349,8 +349,8 @@ fn batches_small() {
     let large = temp_store();
     seed_mix(&small);
     seed_mix(&large);
-    let small_report = small.store.dedupe_pass(2).unwrap();
-    let large_report = large.store.dedupe_pass(500).unwrap();
+    let small_report = small.store.dedupe_pass(2, 0).unwrap();
+    let large_report = large.store.dedupe_pass(500, 0).unwrap();
     assert_eq!(small_report, large_report);
     // 7 groups of 2, 3, 4, 2, 3, 4, 2 items.
     assert_eq!(small_report.merged, 1 + 2 + 3 + 1 + 2 + 3 + 1);
@@ -366,4 +366,81 @@ fn app_state_roundtrip() {
     assert_eq!(s.app_state_get("dedupe_v1").unwrap().as_deref(), Some("done"));
     s.app_state_set("dedupe_v1", "again").unwrap();
     assert_eq!(s.app_state_get("dedupe_v1").unwrap().as_deref(), Some("again"));
+}
+
+/// An expired secret is deleted before anything is merged: merged with a plain copy it would
+/// become a secret that never expires (a plain item counts as never expiring).
+#[test]
+fn expired_secret_is_swept_before_the_merge() {
+    let t = temp_store();
+    let s = &t.store;
+    let expired = seed_meta(&t, "delta note", 1, &secret_meta(Some(100)));
+    let plain = seed(&t, "delta note\n", 2);
+    let plain_before = dump(&t).into_iter().find(|r| r.starts_with(&format!("({plain},"))).unwrap();
+
+    let report = s.dedupe_pass(500, 1000).unwrap();
+
+    assert_eq!(report, DedupeReport { expired: 1, merged: 0, rehashed: 1 }, "nothing left to merge with");
+    assert_eq!(ids(&t), vec![plain]);
+    assert!(s.item_detail(expired).unwrap().is_none());
+    let sum = s.item_detail(plain).unwrap().unwrap().summary;
+    assert_eq!((sum.secret.is_some(), sum.expires_at, sum.copy_count), (false, None, 1));
+    assert_eq!(fts_row(&t, plain).0, "delta note\n", "still searchable");
+    // Only its hash moved to the new key.
+    assert_eq!(hash_of(&t, plain), text_hash("delta note\n").to_vec());
+    let plain_after = dump(&t).into_iter().find(|r| r.starts_with(&format!("({plain},"))).unwrap();
+    assert_eq!(plain_after.replace(&hex(&text_hash("delta note\n")).to_uppercase(), "H"),
+               plain_before.replace(&hex(&old_hash("delta note\n")).to_uppercase(), "H"));
+}
+
+/// A pass cut short (quit, error) and run again ends exactly where one clean run does.
+#[test]
+fn rerun_after_a_cut_short_pass_matches_a_clean_run() {
+    let clean = temp_store();
+    seed_mix(&clean);
+    clean.store.dedupe_pass(500, 0).unwrap();
+    let want = dump(&clean);
+
+    // Cut in the merge phase: group 0 merged (its chunk committed), the other groups not,
+    // and no hash rewritten. The pass is made to see only group 0 by hiding every other text
+    // row behind the truncated flag it skips, which is then put back.
+    let cut = temp_store();
+    seed_mix(&cut);
+    let hidden = r#"{"color":null,"w":null,"h":null,"truncated":true}"#;
+    let conn = raw_conn(&cut);
+    conn.execute("UPDATE items SET meta_json = ?1 WHERE kind = 'text' AND text NOT LIKE '%group 0%'", [hidden])
+        .unwrap();
+    assert!(cut.store.dedupe_pass(500, 0).unwrap().merged > 0);
+    conn.execute("UPDATE items SET meta_json = ?1 WHERE meta_json = ?2", [PLAIN_META, hidden]).unwrap();
+    let mut stmt = conn.prepare("SELECT id, text FROM items WHERE text LIKE '%group 0%'").unwrap();
+    let group0: Vec<(i64, String)> =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+    assert_eq!(group0.len(), 1, "group 0 merged into one survivor");
+    // ...whose hash was not rewritten yet.
+    set(&cut, group0[0].0, &format!("hash = x'{}'", hex(&old_hash(&group0[0].1))));
+    drop(stmt);
+    drop(conn);
+    assert_ne!(dump(&cut), want);
+    cut.store.dedupe_pass(500, 0).unwrap();
+    assert_eq!(dump(&cut), want, "cut in the merge phase");
+
+    // Cut in the rehash phase: every group merged, only some hashes rewritten.
+    let cut = temp_store();
+    seed_mix(&cut);
+    cut.store.dedupe_pass(500, 0).unwrap();
+    let conn = raw_conn(&cut);
+    let mut stmt = conn.prepare("SELECT id, text FROM items WHERE kind = 'text' ORDER BY id").unwrap();
+    let texts: Vec<(i64, String)> =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+    let reverted: Vec<&(i64, String)> =
+        texts.iter().filter(|(_, text)| old_hash(text) != text_hash(text).to_vec()).step_by(2).collect();
+    assert!(reverted.len() > 1);
+    for (id, text) in reverted {
+        set(&cut, *id, &format!("hash = x'{}'", hex(&old_hash(text))));
+    }
+    drop(stmt);
+    drop(conn);
+    assert_ne!(dump(&cut), want);
+    cut.store.dedupe_pass(500, 0).unwrap();
+    assert_eq!(dump(&cut), want, "cut in the rehash phase");
 }

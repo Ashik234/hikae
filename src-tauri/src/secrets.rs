@@ -23,7 +23,7 @@ const ERROR_WAIT: Duration = Duration::from_secs(60);
 /// Handle to the expiry thread; `arm` wakes it to recompute its wait.
 pub struct SecretTimer(Thread);
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 

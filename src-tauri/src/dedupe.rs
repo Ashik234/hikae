@@ -28,14 +28,20 @@ pub fn startup_pass(app: &AppHandle, store: &Store) {
     let handle = app.clone();
     let spawned = std::thread::Builder::new().name("dedupe-pass".into()).spawn(move || {
         let store = Arc::clone(&*handle.state::<Arc<Store>>());
-        match store.dedupe_pass(BATCH) {
+        // Expired secrets go first, so none is merged into a copy that never expires.
+        match store.dedupe_pass(BATCH, crate::secrets::now_ms()) {
             Ok(report) => {
-                log::info!("duplicate cleanup: merged {}, rehashed {}", report.merged, report.rehashed);
+                log::info!(
+                    "duplicate cleanup: expired {}, merged {}, rehashed {}",
+                    report.expired,
+                    report.merged,
+                    report.rehashed
+                );
                 if let Err(e) = store.app_state_set(FLAG, "done") {
                     log::warn!("recording the duplicate cleanup failed ({})", error_kind(&e));
                 }
-                if report.merged > 0 {
-                    // A merge can clear or move a secret's expiry.
+                if report.merged > 0 || report.expired > 0 {
+                    // A merge can clear or move a secret's expiry; the sweep deleted some.
                     crate::secrets::arm(&handle);
                     let _ = handle.emit("history-changed", json!({ "id": 0, "isNew": false }));
                 }
