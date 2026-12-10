@@ -16,78 +16,113 @@ encrypted.
 </p>
 <p align="center"><sub><a href="docs/media/hikae-demo.mp4">Watch it as an MP4</a></sub></p>
 
-## Screenshots
-
-| | |
-| --- | --- |
-| <img src="docs/media/01-popup-overview.png" alt="The popup: Frequent shelf, boards and the history list with smart cards"><br>The Frequent shelf, boards, and smart cards for links, colors, code and screenshots. | <img src="docs/media/02-search-screenshot-text.png" alt="Searching INV-2041 opens an invoice screenshot with the matching words boxed"><br>Search finds a screenshot by the text inside it; **Space** opens it with the matches boxed. |
-| <img src="docs/media/03-secret-masked.png" alt="A copied API key masked with a lock label and a deletion countdown"><br>Secrets are masked, left out of search, and deleted after a few minutes. | <img src="docs/media/04-paste-queue.png" alt="Three items picked with order badges and the Paste all / Paste one by one bar"><br>**Ctrl+click** items to paste them all at once or one by one. |
-| <img src="docs/media/05-clean-link.png" alt="Link preview saying Cleaned 3 trackers with a Show original button"><br>Tracking parameters are removed from links; the original is kept. | <img src="docs/media/06-paste-as-menu.png" alt="Right-click menu with the Paste as submenu: plain text, uppercase, title case, Markdown link and more"><br>Right-click › **Paste as** plain text, other cases, one line or a Markdown link. |
-
 ## Features
 
-- **Frequent shelf.** Hikae notices what you paste from it most (frecency, 7-day half-life)
-  and keeps those items in a row at the top of the popup.
-- **Boards.** Press **Ctrl+B** to file any item into a named board (Work, Personal, …) where
-  it stays forever, untouched by history clean-up. **Ctrl+P** adds it to the built-in
-  *Pinned* board.
-- **Smart cards.** Items are shown by what they are: links with the page title and site icon,
-  colors with a swatch, code with syntax highlighting, JSON pretty-printed, screenshots as
-  thumbnails. Screenshots of any common size are captured, 4K and 8K included; an image is
+[Find](#find-anything-you-copied) · [Keep](#keep-what-you-reuse) · [Paste](#paste-faster) ·
+[Privacy](#private-by-default) · [Light and native](#light-and-native) ·
+[Keyboard shortcuts](#keyboard-shortcuts)
+
+### Find anything you copied
+
+<p align="center">
+  <img src="docs/media/01-popup-overview.png" width="49%" alt="The popup: Frequent shelf, boards and the history list with smart cards">
+  <img src="docs/media/02-search-screenshot-text.png" width="49%" alt="Searching INV-2041 opens an invoice screenshot with the matching words boxed">
+</p>
+
+| Feature | What it does |
+| --- | --- |
+| **Search everything** | Type to search item text, link titles, the text inside screenshots and board names. Substring search works for URLs, code and Japanese/Chinese text. |
+| **Offline OCR** | Copied images are read with the OCR engine built into Windows (Windows 10 too), so a screenshot of an invoice is found by typing its number. Nothing leaves your PC. |
+| **Smart cards** | Links show the page title and site icon, colors a swatch, code is highlighted, JSON is pretty-printed, screenshots show as thumbnails. |
+| **Image viewer** | **Space** opens a screenshot large, with the words you searched for boxed. Press **T** for its text: drag across words to select and copy them. |
+
+### Keep what you reuse
+
+| Feature | What it does |
+| --- | --- |
+| **Frequent shelf** | Hikae notices what you paste most (frecency, 7-day half-life) and keeps it in a row at the top of the popup. |
+| **Boards** | **Ctrl+B** files an item into a named board (Work, Personal, …) where it stays forever, untouched by history clean-up. **Ctrl+P** adds it to *Pinned*. |
+| **Quick paste hotkeys** | Global keys (Ctrl+Alt+1–9 by default) paste a board's first nine items into the app you are in, without opening the popup. Off by default: **Settings › General › Quick paste**. |
+
+### Paste faster
+
+<p align="center">
+  <img src="docs/media/04-paste-queue.png" width="49%" alt="Three items picked with order badges and the Paste all / Paste one by one bar">
+  <img src="docs/media/06-paste-as-menu.png" width="49%" alt="Right-click menu with the Paste as submenu: plain text, uppercase, title case, Markdown link and more">
+</p>
+
+| Feature | What it does |
+| --- | --- |
+| **Keyboard first** | **Win+Alt+V** opens the popup at your text cursor. Type to search, **Enter** pastes into the app you were in. See [Keyboard shortcuts](#keyboard-shortcuts). |
+| **Paste queue** | **Ctrl+click** several items. **Enter** pastes them all on separate lines (text only); **Ctrl+Enter** pastes them one by one, each **Ctrl+V** giving the next. The tray shows "Paste queue 2 of 5". Nothing is added to history or Win+V. |
+| **Collect copies** | Turn on **Tray › Collect copies** (or **Collect** in the popup) and each copy joins one growing item, one per line. Gather bits from several places, then paste once. Secrets are never added. |
+| **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. The stored item is not changed. |
+| **Grab text from the screen** | **Win+Shift+X** (or Tray › Grab text from screen), drag a box around any text on any monitor: it is read with OCR, copied and saved. The snapshot stays in memory only. |
+| **Save or copy images as files** | Right-click a screenshot to save it as a PNG in Downloads, or copy it as a file for Explorer or an upload box that won't take a pasted image. |
+
+### Private by default
+
+<p align="center">
+  <img src="docs/media/03-secret-masked.png" width="49%" alt="A copied API key masked with a lock label and a deletion countdown">
+  <img src="docs/media/05-clean-link.png" width="49%" alt="Link preview saying Cleaned 3 trackers with a Show original button">
+</p>
+
+| Feature | What it does |
+| --- | --- |
+| **Local and encrypted** | No account, no sync, no telemetry. The database is encrypted at rest. Details in [Privacy and threat model](#privacy-and-threat-model). |
+| **Respects password managers** | Copies flagged "don't record this" are skipped, as are apps you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by default). Pause recording from the tray. |
+| **Hides secrets** | API keys, tokens, card numbers and private keys are masked as `••••••••••` with a 🔒 label, left out of search and deleted after 10 minutes (**Settings › Privacy › Secrets**). **Show** reveals one, pasting works as usual, and boards keep them. |
+| **Clean links** | Tracking parameters (`utm_*`, `fbclid`, `si` and more) are removed from copied links. The original is kept: right-click › **Paste original link**, or **Show original** in the preview. Optionally clean the clipboard too (**Settings › Privacy › Links**). |
+
+### Light and native
+
+- **No polling.** Hikae wakes up only when the clipboard changes, and the popup's web view uses
+  little memory while hidden.
+- **Feels like Windows.** Follows the light/dark theme and accent color, sits in the tray,
+  starts with Windows (optional) and updates itself from GitHub Releases.
+- **Big screenshots welcome.** Any common size is captured, 4K and 8K included; an image is
   skipped only if it is over 25 MB as a PNG or would take more than 256 MiB once decoded.
-- **Search everything.** Type to search item text, link titles, the text inside screenshots
-  and board names. Substring search works for URLs, code and Japanese/Chinese text.
-- **Offline OCR.** Copied images are read with the OCR engine built into Windows (Windows 10
-  too), so a screenshot of an invoice is found by typing its number. Nothing leaves your PC.
-- **Keyboard first.** ↑/↓ to move, **Enter** to paste into the app you were in,
-  **Shift+Enter** to paste as plain text, **Ctrl+1–9** to paste the Nth item, **Delete** to
-  remove, **Tab** to move between the shelf, boards and the list, **Esc** to close.
-  The **⚙** button at the right of the top bar (or **Ctrl+,**) opens Settings.
-- **Image viewer.** **Space** opens the selected screenshot large, with the words you
-  searched for boxed. While searching, move to it with **↑/↓** first (until then Space
-  types a space). In the viewer: **←/→** flip, **Home/End** first/last, **+/−**, the wheel
-  or a double-click to zoom, **0** fit, **1** 100%, drag to pan, **T** text panel,
-  **Enter** / **Shift+Enter** paste the image / its text, **Esc** or **Space** back.
-  With the text panel open, **drag across words** on a screenshot to select them and copy
-  with **Ctrl+C** or the Copy button (**Shift+drag** still pans; double-click a word selects
-  its line).
-- **Grab text from the screen.** Press **Win+Shift+X** (or Tray › Grab text from screen), drag a
-  box around any text on any monitor, and it is read with the built-in OCR, copied to the
-  clipboard and saved to history. Esc, right-click or switching away cancels. Change the
-  shortcut in **Settings › General › Grab text shortcut**. The screen snapshot lives in memory
-  only.
-- **Paste as…** Right-click a text, link or code item › **Paste as** for Plain text,
-  UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links only) Markdown link. The
-  stored item is not changed.
-- **Save to Downloads / Copy as file.** Right-click a screenshot (or use the viewer's button)
-  to save it as a PNG in Downloads, or copy it as a file to paste into Explorer or an upload
-  box that won't take a pasted image.
-- **Hides secrets.** API keys, tokens, card numbers and private keys are masked as `••••••••••`
-  with a 🔒 label, left out of search, and deleted after 10 minutes (change it in **Settings ›
-  Privacy › Secrets**). **Show** reveals one in the preview, and pasting works as usual. Boards
-  keep them.
-- **Clean links.** Tracking parameters (`utm_*`, `fbclid`, `si` and more) are removed from
-  copied links, and the original is kept: right-click › **Paste original link**, or **Show
-  original** in the preview. To clean the clipboard too, turn on **Settings › Privacy › Links ›
-  Also clean the clipboard right away**.
-- **Paste queue.** **Ctrl+click** several items in the popup, then **Enter** pastes them all
-  on separate lines (text only), or **Ctrl+Enter** pastes them one by one: each **Ctrl+V**
-  pastes the next item, in the order you picked them. The tray shows "Paste queue 2 of 5",
-  and a copy from another app ends the queue and is saved as usual. The queue never adds
-  items to history or Win+V.
-- **Collect copies.** Turn on **Tray › Collect copies** (or the Collect button in the popup)
-  and each copy is added to one growing item, one per line. Gather bits from several places,
-  then paste once. Secrets are never added.
-- **Quick paste hotkeys.** In **Settings › General › Quick paste**, turn on global keys
-  (Ctrl+Alt+1–9 by default) that paste the first nine items of a board into the app you are
-  in, without opening the popup. Off by default.
-- **Privacy.** Respects password managers' "don't record this" clipboard flags, skips apps
-  you list (KeePass, KeePassXC, 1Password, Bitwarden, Enpass, Dashlane and NordPass by
-  default), can be paused from the tray, and encrypts its database at rest.
-- **Light on resources.** No polling: Hikae wakes up only when the clipboard changes. The
-  popup's web view is told to use little memory while hidden.
-- Follows the Windows light/dark theme and accent color, sits in the tray, starts with
-  Windows (optional), updates itself from GitHub Releases.
+
+## Keyboard shortcuts
+
+**In the popup**
+
+| Key | Action |
+| --- | --- |
+| **Win+Alt+V** | Open Hikae (falls back to Ctrl+Alt+V if the key is taken) |
+| Type | Search |
+| **↑ / ↓** | Move |
+| **Tab** | Move between the shelf, boards and the list |
+| **Enter** | Paste into the app you were in |
+| **Shift+Enter** | Paste as plain text |
+| **Ctrl+1–9** | Paste the Nth item |
+| **Space** | Preview, or open a screenshot (while searching, press ↑/↓ first; until then Space types a space) |
+| **Ctrl+B** / **Ctrl+P** | Add to a board / Pin |
+| **Delete** | Remove |
+| **Ctrl+click** or **Ctrl+Space** | Pick items for the paste queue |
+| **Enter** / **Ctrl+Enter** with items picked | Paste all / Paste one by one |
+| **Ctrl+,** | Settings (or the **⚙** button) |
+| **Esc** | Clear picked items, then close |
+
+**In the image viewer**
+
+| Key | Action |
+| --- | --- |
+| **← / →** | Previous / next screenshot |
+| **Home / End** | First / last |
+| **+ / −**, wheel, double-click | Zoom |
+| **0** / **1** | Fit / 100% |
+| Drag | Pan |
+| **T** | Text panel: drag across words to select, **Ctrl+C** or Copy to copy, double-click a word for its line, **Shift+drag** pans |
+| **Enter** / **Shift+Enter** | Paste the image / its text |
+| **Esc** or **Space** | Back |
+
+**Anywhere**
+
+| Key | Action |
+| --- | --- |
+| **Win+Shift+X** | Grab text from the screen (change it in **Settings › General**) |
+| **Ctrl+Alt+1–9** | Quick paste from a board (off by default; Ctrl+Shift or Alt+Shift also available) |
 
 ## Install
 
