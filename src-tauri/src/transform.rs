@@ -13,6 +13,11 @@ pub enum Transform {
     Trimmed,
     OneLine,
     MarkdownLink,
+    ColorHex,
+    ColorRgb,
+    ColorHsl,
+    JsonPretty,
+    JsonMinify,
 }
 
 /// Applies `t` to `text`. `title` is only used by `MarkdownLink` (the link's fetched title).
@@ -35,6 +40,21 @@ pub fn apply(t: Transform, text: &str, title: Option<&str>) -> String {
             let label = label.replace('[', "\\[").replace(']', "\\]");
             let url = url.replace(' ', "%20").replace(')', "%29");
             if url.is_empty() { String::new() } else { format!("[{label}]({url})") }
+        }
+        // Not a colour / not JSON: the text comes back unchanged.
+        Transform::ColorHex | Transform::ColorRgb | Transform::ColorHsl => {
+            match crate::colorfmt::parse_color(text) {
+                Some(c) => match t {
+                    Transform::ColorHex => crate::colorfmt::to_hex(c),
+                    Transform::ColorRgb => crate::colorfmt::to_rgb(c),
+                    _ => crate::colorfmt::to_hsl(c),
+                },
+                None => text.to_string(),
+            }
+        }
+        Transform::JsonPretty | Transform::JsonMinify => {
+            let indent = (t == Transform::JsonPretty).then_some(2);
+            crate::jsonfmt::reflow(text, indent).unwrap_or_else(|| text.to_string())
         }
     }
 }
@@ -113,6 +133,18 @@ mod tests {
         assert_eq!(apply(Transform::Plain, " A ", None), " A ");
         let t: Transform = serde_json::from_str("\"markdownLink\"").unwrap();
         assert_eq!(t, Transform::MarkdownLink);
+    }
+
+    #[test]
+    fn colour_and_json_transforms() {
+        assert_eq!(apply(Transform::ColorHex, "#5b5bd6", None), "#5B5BD6");
+        assert_eq!(apply(Transform::ColorRgb, "not a colour", None), "not a colour");
+        assert_eq!(apply(Transform::JsonMinify, "{ \"a\" : 1 }", None), "{\"a\":1}");
+        assert_eq!(apply(Transform::JsonPretty, "[1,", None), "[1,");
+        let t: Transform = serde_json::from_str("\"jsonPretty\"").unwrap();
+        assert_eq!(t, Transform::JsonPretty);
+        let t: Transform = serde_json::from_str("\"colorHsl\"").unwrap();
+        assert_eq!(t, Transform::ColorHsl);
     }
 
     #[test]

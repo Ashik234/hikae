@@ -1,5 +1,6 @@
 pub mod clipboard;
 pub mod collect;
+pub mod colorfmt;
 pub mod commands;
 pub mod crypto;
 pub mod detect;
@@ -8,6 +9,7 @@ pub mod frecency;
 pub mod grab;
 pub mod imaging;
 pub mod ingest;
+pub mod jsonfmt;
 pub mod linkclean;
 pub mod linkmeta;
 pub mod model;
