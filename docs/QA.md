@@ -560,3 +560,18 @@ desktop. Check it by hand in more than one app.
 - [ ] **Viewer text panel**: the panel works by keyboard (Tab in, ↑/↓ between rows, Enter or
       Space selects the line, Ctrl+C copies).
 - [ ] **Secret link**: a secret link is not found by its page title.
+
+## Tools batch owner checks
+
+Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick them after installing the build that contains the tools batch (version set at release).
+
+- [ ] **Filter by app**: copy something in Chrome (or another app), then type `app:chrome` in the popup search. Only items from that app show. Add another word and the list narrows further.
+- [ ] **Clickable app name**: click the app name in a row. The search box fills with `app:<name>` and the list is filtered. Right-click › "Show only from <app>" does the same.
+- [ ] **Paste as HEX/RGB/HSL**: copy a colour such as `#3366cc`. Right-click › Paste as › HEX, RGB, HSL, each into a text editor. The text matches the format chosen.
+- [ ] **Contrast lines**: the colour preview shows HEX, RGB and HSL, and the contrast against white and black with an AA, AA large or fail badge. A light colour fails on white and passes on black.
+- [ ] **JSON Formatted/Minified**: copy a JSON object with keys in a non-alphabetical order. Paste as › Formatted and Minified into a text editor. Both keep the key order.
+- [ ] **Code language label**: a code preview shows its language label.
+- [ ] **Same text, trailing newline**: copy `hello`, then copy `hello` with a trailing newline. There is one item, the row shows ×2, and the preview says "Copied 2 times". The newest copy's text is kept.
+- [ ] **One-time merge**: start the new build on an existing history that has whitespace duplicates. They are merged once in the background. Items that were on boards are still on their boards. A second start changes nothing.
+- [ ] **Queue start while the clipboard is held**: with another app holding the clipboard (for example a remote-desktop or clipboard-heavy tool), start a paste queue with Ctrl+Enter. It retries and starts instead of failing.
+- [ ] **Home/End in the viewer**: open a screenshot, press T, Tab into the text list. Home jumps to the first row and End to the last.

@@ -4,7 +4,7 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5), then the tools batch (I7 filter by app, I8 colour tools, I12 JSON tools, I19 duplicate cleanup, plus fixes; version set at release).
 
 ## Next versions (features only, 2026-12-05)
 
@@ -18,6 +18,28 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 ## Next up
 
 Nothing is planned yet. The owner picks the next items from the Ideas table below, minus what is done. Each feature still goes through brainstorm, spec and plan first.
+
+## Done in the tools batch (built 2026-12-10, version set at release)
+
+Four features and four fixes. The owner checks are in `docs/QA.md`.
+
+### I7 — Filter by app: done in the tools batch (version set at release)
+`app:chrome` in the search box limits results to that source app (prefix match, case-insensitive) and combines with other words. Clicking the app name in a row fills the search with `app:<name>`; the right-click menu has "Show only from <app>".
+
+### I8 — Colour tools: done in the tools batch (version set at release)
+Paste as HEX, RGB or HSL on colour items. The preview shows the three values and the WCAG contrast against white and black, with an AA, AA large or fail badge.
+
+### I12 — JSON tools: done in the tools batch (version set at release)
+Paste as Formatted or Minified on JSON items; key order is kept. The preview shows formatted JSON and code previews show a language label.
+
+### I19 — Duplicate cleanup: done in the tools batch (version set at release)
+Copies that differ only in surrounding whitespace are one item; the newest copy's text wins. A row shows "×N", the preview says "Copied N times". A one-time background pass on the first start merges existing duplicates (board memberships kept). Truncated very large texts are left as they are.
+
+### Fixes: done in the tools batch
+- The queue start retries when another app holds the clipboard.
+- Home/End work in the image viewer's text list.
+- Deleted history is overwritten on disk (SQLite `secure_delete`).
+- A flaky test was fixed.
 
 ## Done in v0.1.5 (planned 2026-12-08, built 2026-12-08)
 
@@ -115,19 +137,19 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I4 | **Paste queue** (done in v0.1.5) | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
 | I5 | **Snippets with placeholders** | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
 | I6 | **Quick-paste hotkeys** (done in v0.1.5) | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
-| I7 | **Filter by app** | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
-| I8 | **Color tools** | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
+| I7 | **Filter by app** (done in the tools batch, version set at release) | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
+| I8 | **Color tools** (done in the tools batch, version set at release) | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
 | I9 | **QR code** | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
 | I10 | **Export / import** | Back up the history and boards to one encrypted file, and restore it on a new PC. Encryption is DPAPI-free, with a password. | M |
 | I11 | **Drag out of the popup** | Drag an item or image straight into another app or onto the desktop as a file. | M |
-| I12 | **JSON and code tools** | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
+| I12 | **JSON and code tools** (done in the tools batch, version set at release) | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
 | I15 | **Grab text from the screen** (done in v0.1.3) | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
 | I16 | **Append mode** (done in v0.1.5, as "Collect") | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
 | I17 | **Copied files** | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
-| I19 | **Duplicate cleanup** | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
+| I19 | **Duplicate cleanup** (done in the tools batch, version set at release) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
 
 ## Launch checklist (reference only)
 
@@ -144,4 +166,4 @@ Things that decide whether strangers install it and keep it, more than any singl
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks", "v0.1.4 owner checks" and "v0.1.5 owner checks" sections.
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks", "v0.1.4 owner checks", "v0.1.5 owner checks" and "Tools batch owner checks" sections.
