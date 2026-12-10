@@ -90,3 +90,15 @@ test('context menu has no app entry without a source app', () => {
   render(<ContextMenu />);
   expect(screen.queryByText(/Show only from/)).not.toBeInTheDocument();
 });
+
+test('click_app_name_keeps_the_other_terms', async () => {
+  results = () => [makeItem(1, { sourceApp: 'chrome.exe' })];
+  render(<Popup />);
+  await userEvent.type(screen.getByLabelText('Search'), 'invoice receipt');
+  await usePopupStore.getState().refresh();
+
+  await userEvent.click(await screen.findByText('chrome'));
+
+  expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('app:chrome invoice receipt');
+  await vi.waitFor(() => expect(searchArgs.some((a) => a.query === 'app:chrome invoice receipt')).toBe(true));
+});

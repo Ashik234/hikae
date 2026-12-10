@@ -28,6 +28,7 @@ export function filterByApp(exe: string) {
   setQuery(next);
   const input = document.querySelector<HTMLInputElement>('.search-input');
   if (input) {
+    // Set now so the caret can go to the end; the controlled input re-renders with the same value.
     input.value = next;
     input.focus();
     input.setSelectionRange(next.length, next.length);

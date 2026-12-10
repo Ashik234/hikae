@@ -253,7 +253,9 @@ impl Store {
             params.push(Value::Text(like_pattern(t)));
             any.push(format!("b.name LIKE ?{} ESCAPE '\\'", params.len()));
         }
-        params.extend(app_params.iter().cloned());
+        // Its term params come first, so the app params are numbered after them.
+        let (scope, app_params) = scope_sql(q.filter, q.board_id, &apps, terms.len() + 1);
+        params.extend(app_params);
         let sql = format!(
             "SELECT DISTINCT {COLS} FROM boards b
              JOIN board_items bi ON bi.board_id = b.id JOIN items i ON i.id = bi.item_id

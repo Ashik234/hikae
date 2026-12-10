@@ -524,3 +524,28 @@ fn no_source_app_never_matches() {
         assert!(!run(&t, term).contains(&"orphan invoice".to_string()), "{term}");
     }
 }
+
+#[test]
+fn app_prefix_with_several_fts_terms() {
+    let t = app_store();
+    assert_eq!(run(&t, "app:chrome chrome invoice"), vec!["chrome note invoice"]);
+    assert_eq!(run(&t, "app:chrome invoice https test"), vec!["https://a.test/invoice"]);
+    assert_eq!(run(&t, "app:chrome invoice https terminal"), Vec::<String>::new());
+    assert_eq!(run(&t, "app:chrome https://a.test/invoice invoice"), vec!["https://a.test/invoice"]);
+    assert_eq!(sorted(run(&t, "app:code app:chrome terminal invoice")), Vec::<String>::new());
+    assert_eq!(run(&t, "app:windowst terminal invoice"), vec!["terminal invoice"]);
+}
+
+#[test]
+fn app_prefix_with_board_name_match() {
+    let t = app_store();
+    let b = t.store.create_board("Taxes").unwrap();
+    let chrome = t.store.search(&q("app:chrome note"), 10).unwrap()[0].id;
+    let term = t.store.search(&q("app:windowst"), 10).unwrap()[0].id;
+    t.store.add_to_board(chrome, b.id).unwrap();
+    t.store.add_to_board(term, b.id).unwrap();
+    assert_eq!(run(&t, "app:chrome taxes"), vec!["chrome note invoice"]);
+    assert_eq!(run(&t, "app:chrome taxes note"), vec!["chrome note invoice"]);
+    assert_eq!(run(&t, "app:chrome taxes ta"), vec!["chrome note invoice"]);
+    assert_eq!(run(&t, "app:windowst taxes"), vec!["terminal invoice"]);
+}
