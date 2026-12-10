@@ -57,6 +57,13 @@ test('contrast ratios', () => {
   expect(contrastRatio(parseColor('rgba(0,0,0,0)')!, 'white').toFixed(1)).toBe('1.0');
 });
 
+test('partial alpha composites over the background', () => {
+  const c = parseColor('rgba(0, 0, 0, 0.5)')!;
+  // white: mid grey 127.5 -> L 0.2140 -> 1.05/0.264 = 3.98; black: stays black -> 1.0
+  expect(contrastRatio(c, 'white').toFixed(1)).toBe('4.0');
+  expect(contrastRatio(c, 'black').toFixed(1)).toBe('1.0');
+});
+
 test('wcag badges', () => {
   expect(wcagBadge(7)).toBe('AAA');
   expect(wcagBadge(6.99)).toBe('AA');

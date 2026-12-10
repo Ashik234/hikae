@@ -112,6 +112,26 @@ test('invalid_json_shows_raw_text', async () => {
   const raw = '{"b":1,"a":';
   const { container } = await show('json', raw);
   expect(container.querySelector('pre')?.textContent).toBe(raw);
+  expect(container.querySelector('[class*="hljs"]')).toBeNull();
+  expect(highlight.highlightCode).not.toHaveBeenCalled();
+});
+
+test('json_whose_reflow_exceeds_caps_shows_raw_text', async () => {
+  const raw = `[${Array.from({ length: highlight.HIGHLIGHT_MAX_LINES + 100 }, (_, i) => i).join(',')}]`;
+  expect(highlight.withinHighlightLimits(raw)).toBe(true);
+  const { container } = await show('json', raw);
+  expect(container.querySelector('pre')?.textContent).toBe(raw);
+  expect(container.querySelector('[class*="hljs"]')).toBeNull();
+  expect(highlight.highlightCode).not.toHaveBeenCalled();
+});
+
+test('hsl_deg_colour_preview_values', () => {
+  usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: 'hsl(120deg 100% 25%)', color: 'hsl(120deg 100% 25%)' })], selected: 0, previewOpen: true });
+  const { container } = render(<Preview />);
+  const t = container.textContent ?? '';
+  expect(t).toContain('#008000');
+  expect(t).toContain('rgb(0, 128, 0)');
+  expect(t).toContain('hsl(120, 100%, 25%)');
 });
 
 test('code_preview_shows_language_label', async () => {

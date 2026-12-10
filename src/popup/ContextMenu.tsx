@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PasteTransform } from '../api';
 import { usePopupStore } from '../store';
+import type { ItemKind } from '../types';
 import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
 import { findItem, pasteAsGuarded, pasteGuarded, pasteOriginalGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
@@ -28,7 +29,7 @@ const TEXT_PASTE_AS: { label: string; transform: PasteTransform }[] = [
   { label: 'One line', transform: 'oneLine' },
 ];
 
-const PASTE_AS_BY_KIND: Partial<Record<string, { label: string; transform: PasteTransform }[]>> = {
+const PASTE_AS_BY_KIND: Partial<Record<ItemKind, { label: string; transform: PasteTransform }[]>> = {
   color: [
     { label: 'HEX', transform: 'colorHex' },
     { label: 'RGB', transform: 'colorRgb' },

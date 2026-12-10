@@ -12,7 +12,13 @@ function CodeBlock({ kind, text }: { kind: ItemKind; text: string }) {
   // Only code/json are highlighted, only under the size caps, and only re-run when kind or text change.
   const out = useMemo(() => {
     if ((kind !== 'code' && kind !== 'json') || !withinHighlightLimits(text)) return null;
-    const source = kind === 'json' ? (reflowJson(text, 2) ?? text) : text;
+    let source = text;
+    if (kind === 'json') {
+      // Invalid JSON, or a re-flow that outgrows the caps, shows the raw text.
+      const f = reflowJson(text, 2);
+      if (f === null || !withinHighlightLimits(f)) return null;
+      source = f;
+    }
     // highlightCode returns HTML-escaped text with hljs-* spans only, so injecting it is safe.
     // Never pass anything else to dangerouslySetInnerHTML.
     const r = highlightCode(source);
