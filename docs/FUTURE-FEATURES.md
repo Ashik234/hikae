@@ -17,7 +17,39 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
-Nothing is planned yet. The owner picks the next items from the Ideas table below, minus what is done. Each feature still goes through brainstorm, spec and plan first.
+Chosen by the owner on 2026-12-11 for the next batch. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
+
+### Already on branch `feat/combine-copies` (not merged)
+- **Collect renamed to "Combine copies".** The bar explains itself ("copy text anywhere and it's added to one item", then "N copies joined into one item"), and the tray item and README follow.
+- **Styled tooltips** on the Combine copies and Settings buttons. This is a small in-house `Tooltip` component, a stopgap until U1 below replaces it with the shadcn Tooltip.
+
+### U1 — Move the whole UI to shadcn/ui
+- **Why:** the owner wants one consistent component library for the popup, the viewer and Settings, starting with real tooltips everywhere in place of `title` attributes.
+- **What:**
+  - Adopt [shadcn/ui](https://ui.shadcn.com) (MIT; components are copied into the repo and built on Radix primitives).
+  - Replace the hand-written buttons, chips, menus, dialogs, switches, inputs and tooltips across the popup, image viewer and Settings.
+  - Every `title=` hint becomes a shadcn `Tooltip`, including the one on Settings with its Ctrl+, keycaps.
+- **Open questions:**
+  - **Tailwind.** shadcn needs Tailwind CSS. The app has plain CSS with tokens in `src/styles/tokens.css`, so either move fully to Tailwind or map the tokens into Tailwind's theme.
+  - **The look must stay.** Keep the Windows look: Segoe UI, light/dark/acrylic backdrops, `--accent`, and the compact 52 px rows.
+  - **Keyboard and focus.** Radix focus handling must not pull focus out of the search box, and keyboard rules such as Esc order and the Tab zones must still hold.
+  - **Bundle size and start-up time** of the popup.
+  - **Tests.** jsdom tests rely on roles and names, so check them as each component is swapped.
+  - **Order of work:** popup first, then viewer, then Settings; or all at once.
+- **Size:** L.
+
+### U2 — First-run tour
+- **Why:** features such as Combine copies, Snippets, QR, Paste as and the paste queue are hard to discover; the owner did not recognise Combine copies when testing.
+- **What:**
+  - The first time the popup opens after install (or after an update that adds features), show a short, skippable step-by-step tour that points at the real controls: the hotkey, search and filters, Space to preview, Enter and Shift+Enter, boards, Combine copies, Snippets with placeholders, Ctrl+Q for QR, and Settings.
+  - Settings gets "Show the tour again".
+- **Open questions:**
+  - **Steps.** How many, and which. A separate short "What's new" tour after an update?
+  - **Where "seen" is stored** (settings.json).
+  - **Pointing at controls.** How a step points at a control inside the small popup window.
+  - **Keyboard.** The tour must work with the keyboard only.
+  - **Build order.** Build it on shadcn (U1) components, so U1 comes first or together.
+- **Size:** M.
 
 ## Done in the tools batch (built 2026-12-10, version set at release)
 
