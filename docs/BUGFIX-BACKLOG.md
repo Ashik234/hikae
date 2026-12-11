@@ -80,3 +80,18 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [x] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. Fixed in the tools batch (Z4): `temp_store()` retries any error, on a fresh dir each time.
 - [ ] `stop_paste_queue` can block briefly while a re-arm is running (bounded).
 - [x] Dedupe cleanup pass holds the store lock while hashing a batch (up to 500 texts × 1 MB); add a byte budget per batch.
+
+## Deferred from the share batch
+- [ ] Files: a queue whose file items are all missing arms CF_HDROP with no path fallback; Explorer reports the error.
+- [ ] Files: Show in Explorer and paste still check UNC paths (user clicks); the "missing" check of a removable drive calls GetDriveTypeW on an empty drive.
+- [ ] Files: reject control characters (U+0000–001F) in CF_HDROP names.
+- [ ] Files: `qr_svg` and `copy_ocr_text` use the probing `item_detail` (local paths only; the UI never offers them for files).
+- [ ] QR: rqrr's grid detection has no time bound on finder-like screenshots (it runs in the background, once per image).
+- [ ] QR: the viewer's QR button has no `aria-pressed`; the QR line's 200-character cut can split a surrogate pair.
+- [ ] QR: no test that Ctrl+Q is refused on a masked secret.
+- [ ] Snippets: `{clipboard}` repeated in a snippet with a multi-MB clipboard has no output cap (cap at `MAX_TEXT_BYTES`).
+- [ ] Snippets: a snippet's payload is decrypted twice when it uses `{clipboard}`; every paste formats the date and time even when unused.
+- [ ] Snippets: `paste_item` reads the paste target after `finish_paste` (the foreground check before the presses still guards it).
+- [ ] Logs: older lines still print Win32/tauri error text (`ocr.rs` image read, `paste.rs` `record_use`, `hide_popup_now`); `Preview.tsx` logs the raw `itemDetail` error.
+- [ ] Viewer: arrow keys while a line's copy button is focused can flip images.
+- [ ] Tidy: the `'snippets_board'` key is a repeated literal; the V5 comment overstates idempotency.
