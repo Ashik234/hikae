@@ -13,6 +13,8 @@ pub const SCAN_MAX_SIDE: u32 = 2560;
 pub const MAX_CODES: usize = 4;
 /// Each code is cut to this many characters.
 pub const MAX_CODE_CHARS: usize = 4096;
+/// The smallest QR code (version 1) is 21 modules wide: a thinner image cannot hold one.
+const MIN_SIDE: u32 = 21;
 
 /// The error `svg_for` returns when the text does not fit in any QR code.
 pub const TOO_LONG: &str = "too long";
@@ -32,9 +34,16 @@ pub fn svg_for(text: &str) -> Result<String, &'static str> {
 
 /// The texts of the QR codes in `img`, at most [`MAX_CODES`], each at most [`MAX_CODE_CHARS`]
 /// characters. Runs on the caller's thread (the OCR worker), never under the store lock.
+///
+/// The decoder (rqrr) has assertions that crafted input can reach, and release builds abort on
+/// panic: the OCR worker marks the image as scanned before calling this (`begin_qr_scan`), so a
+/// crash is never repeated. Images too small to hold a code are not handed to it at all.
 pub fn scan(img: &RgbaImage) -> Vec<String> {
     let img = crate::ocr::downscale_to_fit(img, SCAN_MAX_SIDE);
     let (w, h) = img.dimensions();
+    if w.min(h) < MIN_SIDE {
+        return Vec::new();
+    }
     let mut prepared =
         rqrr::PreparedImage::prepare_from_greyscale(w as usize, h as usize, |x, y| grey(img.get_pixel(x as u32, y as u32).0));
     let codes = prepared
@@ -106,6 +115,13 @@ mod tests {
     fn scan_of_a_plain_image_is_empty() {
         let plain = RgbaImage::from_pixel(640, 480, image::Rgba([200, 120, 40, 255]));
         assert!(scan(&plain).is_empty());
+    }
+
+    #[test]
+    fn scan_skips_images_too_small_for_a_code() {
+        for (w, h) in [(0, 0), (1, 1), (20, 400), (400, 20)] {
+            assert!(scan(&RgbaImage::new(w, h)).is_empty(), "{w}x{h}");
+        }
     }
 
     #[test]

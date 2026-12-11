@@ -151,6 +151,24 @@ fn pending_qr_lists_unscanned_images() {
     assert_eq!(s.pending_qr(1).unwrap(), vec![b]);
 }
 
+/// A scan that never completes (the app aborted inside the decoder) leaves the mark: the image
+/// is not listed again, and its OCR row and search entry are kept.
+#[test]
+fn begin_qr_scan_takes_the_image_off_pending_qr() {
+    let t = temp_store();
+    let s = &t.store;
+    let fresh = image_at(s, 4, 10);
+    let ocrd = image_at(s, 5, 20);
+    s.set_ocr(ocrd, ocr("invoice 42"), 21).unwrap();
+    s.begin_qr_scan(fresh).unwrap();
+    s.begin_qr_scan(ocrd).unwrap();
+    assert!(s.pending_qr(10).unwrap().is_empty());
+    assert_eq!(s.qr_text(fresh).unwrap().as_deref(), Some(""));
+    assert_eq!(s.pending_ocr(10).unwrap(), vec![fresh], "the mark is not an OCR result");
+    assert_eq!(search(s, "invoice"), vec![ocrd]);
+    assert_eq!(s.item_detail(ocrd).unwrap().unwrap().qr, None);
+}
+
 #[test]
 fn empty_qr_reads_as_none() {
     let t = temp_store();

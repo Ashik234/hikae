@@ -306,6 +306,13 @@ impl Store {
         Ok(())
     }
 
+    /// Marks image `id` as scanned with no codes found, before the scan runs. A panic in the
+    /// decoder aborts the app (release builds abort on panic); with the mark stored first, the
+    /// image costs only its QR text and is never picked again at the next start.
+    pub fn begin_qr_scan(&self, id: i64) -> Result<(), StoreError> {
+        self.set_qr(id, "")
+    }
+
     /// The stored QR text of `id`: `None` when not scanned yet, `""` when none was found.
     /// It may be a secret: callers never log it.
     pub fn qr_text(&self, id: i64) -> Result<Option<String>, StoreError> {

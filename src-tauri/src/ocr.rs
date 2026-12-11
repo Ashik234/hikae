@@ -23,7 +23,7 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::HSTRING;
 
 use crate::model::{OcrWordBox, Payload};
-use crate::store::{OcrRow, Store};
+use crate::store::{OcrRow, Store, StoreError};
 
 const BATCH: u32 = 16;
 
@@ -261,9 +261,12 @@ fn drain(
                     progressed = true;
                     // Whatever OCR found (or if it is unavailable), the QR scan runs too, and the
                     // list refreshes once for both.
-                    if let Some(png) = &png {
-                        // A failure is logged; the QR backfill retries an image left unscanned.
-                        let _ = store_qr(store, id, qr(png));
+                    // An image the QR backfill already read is not scanned again. A failure is
+                    // logged; the QR backfill retries an image left unscanned.
+                    if let Some(png) = &png
+                        && matches!(store.qr_text(id), Ok(None))
+                    {
+                        let _ = scan_and_store_qr(store, id, png, qr);
                     }
                     on_update(id);
                 }
@@ -360,17 +363,37 @@ fn backfill_step_with(
     BackfillStep::Processed { id, text_changed }
 }
 
+/// Logs a failed QR store call by the error's kind (never its message, never QR text).
+fn log_qr_store_error(what: &str, id: i64, e: &StoreError) {
+    if e.is_constraint() {
+        log::debug!("qr dropped id={id}: item gone");
+    } else {
+        log::warn!("{what} failed id={id} ({})", crate::dedupe::error_kind(e));
+    }
+}
+
 /// Stores the QR codes found in image `id`, joined with line breaks (none: `""`). Logs the id
 /// and the count, never the text.
-fn store_qr(store: &Store, id: i64, codes: Vec<String>) -> Result<(), crate::store::StoreError> {
+fn store_qr(store: &Store, id: i64, codes: Vec<String>) -> Result<(), StoreError> {
     let count = codes.len();
     let stored = store.set_qr(id, &codes.join("\n"));
     match &stored {
         Ok(()) => log::info!("qr id={id} codes={count}"),
-        Err(e) if e.is_constraint() => log::debug!("qr dropped id={id}: item gone"),
-        Err(e) => log::warn!("storing qr failed id={id}: {e}"),
+        Err(e) => log_qr_store_error("storing qr", id, e),
     }
     stored
+}
+
+/// Scans image `id` for QR codes and stores them; returns how many were found. The image is
+/// marked as scanned (nothing found) first: the decoder can panic on crafted input and release
+/// builds abort on panic, so a crash costs only this image's QR text and the image is never
+/// picked again at the next start. No scan runs when the mark cannot be stored.
+fn scan_and_store_qr(store: &Store, id: i64, png: &[u8], qr: &dyn Fn(&[u8]) -> Vec<String>) -> Result<usize, StoreError> {
+    store.begin_qr_scan(id).inspect_err(|e| log_qr_store_error("marking qr scan", id, e))?;
+    let codes = qr(png);
+    let count = codes.len();
+    store_qr(store, id, codes)?;
+    Ok(count)
 }
 
 /// Scans the next image not yet scanned for QR codes (the newest first). Runs whether or not
@@ -387,27 +410,26 @@ pub(crate) fn qr_backfill_step(
         },
         Err(e) => {
             // A persistent database error won't clear by waiting; the next copy re-arms us.
-            log::warn!("qr backfill scan failed: {e}");
+            log::warn!("qr backfill scan failed ({})", crate::dedupe::error_kind(&e));
             return BackfillStep::Done;
         }
     };
     if popup_visible() {
         return BackfillStep::Waited;
     }
-    let codes = match store.payload(id) {
-        Ok(Some(Payload::Image { png, .. })) => qr(&png),
+    let stored = match store.payload(id) {
+        Ok(Some(Payload::Image { png, .. })) => scan_and_store_qr(store, id, &png, qr),
         // Deleted meanwhile; the deletion refreshed the list itself.
         Ok(None) => return BackfillStep::Processed { id, text_changed: false },
         // Stored as "none found", so one broken item never blocks the older ones.
-        Ok(Some(Payload::Text(_) | Payload::Files(_))) => Vec::new(),
+        Ok(Some(Payload::Text(_) | Payload::Files(_))) => store_qr(store, id, Vec::new()).map(|()| 0),
         Err(e) => {
-            log::warn!("qr backfill: loading image failed id={id}: {e}");
-            Vec::new()
+            log::warn!("qr backfill: loading image failed id={id} ({})", crate::dedupe::error_kind(&e));
+            store_qr(store, id, Vec::new()).map(|()| 0)
         }
     };
-    let found = !codes.is_empty();
-    match store_qr(store, id, codes) {
-        Ok(()) => BackfillStep::Processed { id, text_changed: found },
+    match stored {
+        Ok(found) => BackfillStep::Processed { id, text_changed: found > 0 },
         Err(e) if e.is_constraint() => BackfillStep::Processed { id, text_changed: false },
         // Retrying the same image every few seconds would not help; the next copy re-arms us.
         Err(_) => BackfillStep::Done,
@@ -676,6 +698,71 @@ mod tests {
         let qr = |_: &[u8]| -> Vec<String> { panic!("must not run while the popup is visible") };
         assert_eq!(qr_backfill_step(&s, &qr, &|| true), BackfillStep::Waited);
         assert_eq!(s.pending_qr(10).unwrap(), vec![id]);
+    }
+
+    /// The decoder can panic on crafted input, and release builds abort on panic: the image is
+    /// marked as scanned before the scan starts, in the drain and in the backfill.
+    #[test]
+    fn drain_marks_the_image_before_scanning() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let ocr = |_: &[u8]| row("unavailable");
+        let qr = |_: &[u8]| {
+            assert_eq!(s.qr_text(id).unwrap().as_deref(), Some(""), "marked before the scan");
+            vec!["https://qr.example/a".to_string()]
+        };
+        drain(&s, &ocr, &qr, &mut |_| {});
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some("https://qr.example/a"));
+    }
+
+    #[test]
+    fn qr_backfill_marks_the_image_before_scanning() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let qr = |_: &[u8]| {
+            assert_eq!(s.qr_text(id).unwrap().as_deref(), Some(""), "marked before the scan");
+            vec!["https://qr.example/a".to_string()]
+        };
+        assert_eq!(qr_backfill_step(&s, &qr, &|| false), BackfillStep::Processed { id, text_changed: true });
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some("https://qr.example/a"));
+    }
+
+    /// Stands in for an abort inside the decoder: the step never returns.
+    fn crash(_: &[u8]) -> Vec<String> {
+        panic!("decoder crashed (test)")
+    }
+
+    #[test]
+    fn an_interrupted_qr_backfill_scan_is_not_picked_again() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| qr_backfill_step(&s, &crash, &|| false)));
+        assert!(run.is_err());
+        assert!(s.pending_qr(10).unwrap().is_empty());
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some(""));
+        assert_eq!(qr_backfill_step(&s, &crash, &|| false), BackfillStep::Done);
+    }
+
+    #[test]
+    fn an_interrupted_drain_scan_is_not_picked_again() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let ocr = |_: &[u8]| OcrRow { text: "invoice".into(), lang: "en".into(), status: "ok".into(), words: None };
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drain(&s, &ocr, &crash, &mut |_| {})));
+        assert!(run.is_err());
+        assert!(s.pending_qr(10).unwrap().is_empty());
+        assert_eq!(qr_backfill_step(&s, &crash, &|| false), BackfillStep::Done);
+        assert_eq!(search(&s, "invoice"), vec![id], "the OCR result is kept");
+    }
+
+    #[test]
+    fn drain_does_not_rescan_an_image_already_scanned_for_qr() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        s.set_qr(id, "https://qr.example/a").unwrap();
+        let ocr = |_: &[u8]| row("unavailable");
+        drain(&s, &ocr, &crash, &mut |_| {});
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some("https://qr.example/a"));
     }
 
     #[test]

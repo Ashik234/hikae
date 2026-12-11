@@ -55,7 +55,7 @@ pub fn startup_pass(app: &AppHandle, store: &Store) {
 }
 
 /// The kind of a store error, never its message (which could quote stored text).
-fn error_kind(e: &StoreError) -> String {
+pub(crate) fn error_kind(e: &StoreError) -> String {
     match e {
         StoreError::Sql(rusqlite::Error::SqliteFailure(f, _)) => format!("sqlite {:?}", f.code),
         StoreError::Sql(_) => "sql".into(),

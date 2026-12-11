@@ -219,9 +219,15 @@ pub fn qr_svg(store: State<'_, Arc<Store>>, id: i64) -> Result<String, String> {
 }
 
 /// The link a QR line's "Open" opens: the first line of the QR text, if it is an `http` or
-/// `https` URL.
+/// `https` URL. A line holding a control character, whitespace, `\` or `,` is refused even when
+/// it parses: the link comes from an image anyone could have made, and none of those should
+/// reach the shell (a comma is legal in a URL, so such a link only loses Open; Copy still works).
 pub fn qr_link(qr: &str) -> Option<String> {
-    let url = url::Url::parse(qr.lines().next()?.trim()).ok()?;
+    let line = qr.lines().next()?.trim();
+    if line.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\' || c == ',') {
+        return None;
+    }
+    let url = url::Url::parse(line).ok()?;
     matches!(url.scheme(), "http" | "https").then(|| url.to_string())
 }
 
@@ -232,15 +238,26 @@ pub fn reveal_qr(store: State<'_, Arc<Store>>, id: i64) -> Result<Option<String>
     Ok(store.qr_text(id).map_err(|e| e.to_string())?.filter(|t| !t.is_empty()))
 }
 
-/// Opens the link in an image's QR code in the default browser. The link is never logged.
+/// Opens the link in an image's QR code in the default browser, with `ShellExecuteW` "open" on
+/// the checked http(s) URL alone: no command line is built, so nothing in it can be split off
+/// as another argument. The link is never logged.
 #[tauri::command(async)]
 pub fn open_qr_link(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
     let qr = store.qr_text(id).map_err(|e| e.to_string())?.unwrap_or_default();
     let url = qr_link(&qr).ok_or_else(|| "no link".to_string())?;
-    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| {
-        log::warn!("open qr link id={id}: launch failed ({:?})", e.kind());
-        "the link could not be opened".to_string()
-    })
+    // SAFETY: valid null-terminated strings that outlive the call; null parameters and directory.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    // Values above 32 mean success (documented ShellExecute contract).
+    let code = result.0 as usize;
+    if code > 32 {
+        Ok(())
+    } else {
+        log::warn!("open qr link id={id}: launch failed (code {code})");
+        Err("the link could not be opened".to_string())
+    }
 }
 
 /// The text to copy, or None when there is nothing worth putting on the clipboard.
@@ -1020,6 +1037,26 @@ mod tests {
         for not_a_link in ["javascript:alert(1)", "ftp://x", "WIFI:T:nopass;S:cafe;;", "foo\nhttps://a.example/x", ""] {
             assert_eq!(qr_link(not_a_link), None, "{not_a_link:?}");
         }
+    }
+
+    /// The link reaches ShellExecuteW: anything a command line could split on or smuggle a path
+    /// through is refused (Copy still offers the text).
+    #[test]
+    fn qr_link_refuses_commas_backslashes_spaces_and_control_characters() {
+        use super::qr_link;
+        for risky in [
+            r"https://a.example/?,\\host\share\x.exe",
+            "https://a.example/a,b",
+            r"https://a.example\x",
+            "https://a.example/a b",
+            "https://a.example/a\tb",
+            "https://a.example/a\u{7}b",
+            "https://a.example/a\u{a0}b",
+        ] {
+            assert_eq!(qr_link(risky), None, "{risky:?}");
+        }
+        // Surrounding spaces on the line are trimmed, as before.
+        assert_eq!(qr_link("  https://a.example/x  "), Some("https://a.example/x".to_string()));
     }
 
     #[test]
