@@ -71,6 +71,9 @@ export interface PopupState {
   revealedId: number | null;
   /** The link whose original (untrimmed) URL the preview shows; same lifetime as `revealedId`. */
   originalShownId: number | null;
+  /** The preview shows the item's text as a QR code (Ctrl+Q); cleared when the preview closes or the selection moves. */
+  qrShown: boolean;
+  toggleQr(): void;
   /** Bumped on summon and once a minute while visible, so secret expiry text re-renders. */
   clock: number;
   tick(): void;
@@ -148,6 +151,7 @@ const initial = {
   note: null as PopupState['note'],
   revealedId: null as number | null,
   originalShownId: null as number | null,
+  qrShown: false,
   multi: [] as number[],
   multiKinds: {} as Record<number, ItemKind>,
 };
@@ -328,6 +332,10 @@ export const usePopupStore = create<PopupState>((set, get) => ({
       selected: at >= 0 ? at : Math.max(0, Math.min(s.selected, items.length - 1)),
     }));
     viewerMode(false).catch((err) => console.warn('viewer restore failed', err));
+  },
+
+  toggleQr() {
+    set((s) => ({ qrShown: !s.qrShown }));
   },
 
   toggleViewerPanel() {

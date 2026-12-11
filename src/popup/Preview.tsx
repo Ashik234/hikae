@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { copyOcrText, imgUrl, itemDetail } from '../api';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { copyOcrText, imgUrl, itemDetail, qrSvg } from '../api';
 import { contrastRatio, parseColor, ratioText, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
 import { highlightCode, withinHighlightLimits } from '../lib/highlight';
 import { reflowJson } from '../lib/json';
@@ -8,6 +8,90 @@ import type { ItemDetail, ItemKind, ItemSummary } from '../types';
 import { fileLabel } from './cards/FileCard';
 import { SECRET_LABELS, SECRET_MASK } from './secret';
 import '../styles/preview.css';
+
+const QR_KINDS: ItemKind[] = ['text', 'link', 'color', 'json', 'code'];
+const QR_MIN_MODULE_PX = 4;
+const QR_TOO_LONG = 'Too long for a QR code';
+
+/** True when the item can show a QR code: a text kind, and not a secret that is still masked. */
+export function qrEligible(item: ItemSummary, revealedId: number | null): boolean {
+  return QR_KINDS.includes(item.kind) && (!item.secret || revealedId === item.id);
+}
+
+/** The module count from an SVG's viewBox side (the backend renders one unit per module). */
+function moduleCount(svg: string): number {
+  const m = /viewBox="0 0 (\d+) \d+"/.exec(svg);
+  return m ? Number(m[1]) : 0;
+}
+
+/** The item's text as a QR code: dark modules on white in every theme, whole pixels per module. */
+function QrView({ id }: { id: number }) {
+  const [state, setState] = useState<{ svg: string } | { error: string } | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState(0);
+
+  useEffect(() => {
+    setState(null);
+    let stale = false;
+    qrSvg(id)
+      .then((svg) => !stale && setState({ svg }))
+      .catch((err) => {
+        if (stale) return;
+        setState({ error: err === 'too long' ? QR_TOO_LONG : 'Couldn’t make a QR code' });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [id]);
+
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => setBox(Math.min(el.clientWidth, el.clientHeight));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  let body = null;
+  if (state && 'error' in state) body = <div className="preview-qr-error">{state.error}</div>;
+  else if (state) {
+    const modules = moduleCount(state.svg);
+    const side = modules * Math.max(QR_MIN_MODULE_PX, modules > 0 ? Math.floor(box / modules) : 0);
+    body = (
+      <img
+        className="preview-qr-img"
+        alt="QR code"
+        draggable={false}
+        width={side}
+        height={side}
+        src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(state.svg)}
+      />
+    );
+  }
+  return (
+    <div className="preview-qr" ref={area}>
+      {body}
+    </div>
+  );
+}
+
+function QrToggle({ shown }: { shown: boolean }) {
+  return (
+    <button
+      type="button"
+      className="preview-qr-toggle"
+      aria-pressed={shown}
+      title="Show as a QR code (Ctrl+Q)"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => usePopupStore.getState().toggleQr()}
+    >
+      {shown ? 'Text' : 'QR'}
+    </button>
+  );
+}
 
 function CodeBlock({ kind, text }: { kind: ItemKind; text: string }) {
   // Only code/json are highlighted, only under the size caps, and only re-run when kind or text change.
@@ -151,11 +235,16 @@ export default function Preview() {
   const isSecret = !!item?.secret;
   const revealed = usePopupStore((s) => id !== undefined && s.revealedId === id);
   const masked = isSecret && !revealed;
+  const qrShown = usePopupStore((s) => s.qrShown) && !!item && qrEligible(item, revealed ? id! : null);
+  const prevId = useRef(id);
 
   // A reveal lasts only for this item while the preview is open.
   useEffect(() => {
     if (usePopupStore.getState().revealedId !== id || !open) usePopupStore.setState({ revealedId: null });
     if (usePopupStore.getState().originalShownId !== id || !open) usePopupStore.setState({ originalShownId: null });
+    // The QR view ends with the preview or when the selection moves.
+    if (!open || prevId.current !== id) usePopupStore.setState({ qrShown: false });
+    prevId.current = id;
   }, [id, open]);
 
   useEffect(() => {
@@ -178,6 +267,7 @@ export default function Preview() {
       <div className="preview" role="dialog" aria-label="Preview">
         <div className="preview-secret-bar">
           <span className="preview-secret-label">{SECRET_LABELS[item.secret!]}</span>
+          {revealed && <QrToggle shown={qrShown} />}
           <button
             type="button"
             className="preview-secret-toggle"
@@ -187,14 +277,25 @@ export default function Preview() {
             {revealed ? 'Hide' : 'Show'}
           </button>
         </div>
-        {revealed ? <CodeBlock kind="text" text={text} /> : <pre className="preview-code">{SECRET_MASK}</pre>}
+        {revealed && qrShown ? (
+          <QrView id={item.id} />
+        ) : revealed ? (
+          <CodeBlock kind="text" text={text} />
+        ) : (
+          <pre className="preview-code">{SECRET_MASK}</pre>
+        )}
         <CopyInfo item={item} />
       </div>
     );
   }
   return (
     <div className="preview" role="dialog" aria-label="Preview">
-      <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} />
+      {qrShown ? (
+        <QrView id={item.id} />
+      ) : (
+        <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} />
+      )}
+      {qrEligible(item, null) && <QrToggle shown={qrShown} />}
       <CopyInfo item={item} />
     </div>
   );

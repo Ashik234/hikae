@@ -173,3 +173,37 @@
   color: var(--fg-muted);
   font-size: 12px;
 }
+
+/* QR code: dark modules on white in every theme */
+.preview-qr {
+  align-self: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: safe center;
+  justify-content: safe center;
+  overflow: auto;
+}
+.preview-qr-img {
+  flex: none;
+  background: #fff;
+  image-rendering: pixelated;
+}
+.preview-qr-error {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.preview-qr-toggle {
+  padding: 3px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.preview-qr-toggle:hover,
+.preview-qr-toggle[aria-pressed='true'] {
+  background: var(--hover);
+}

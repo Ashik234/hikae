@@ -13,7 +13,7 @@ use crate::clipboard;
 use crate::export;
 use crate::ingest::Workers;
 use crate::linkmeta;
-use crate::model::{Board, Filter, ItemDetail, ItemSummary, Payload};
+use crate::model::{Board, Filter, ItemDetail, ItemKind, ItemSummary, Payload};
 use crate::ocr;
 use crate::paste::{self, PasteOutcome};
 use crate::popup::{self, HotkeyStatus, UiStatus};
@@ -199,6 +199,23 @@ pub fn show_in_explorer(store: State<'_, Arc<Store>>, id: i64) -> Result<(), Str
             log::warn!("show in explorer id={id}: launch failed ({:?})", e.kind());
             "Explorer could not be opened".to_string()
         })
+}
+
+/// The text a QR code encodes for an item: its stored text (a link trimmed); none for images and files.
+fn qr_text_for(detail: &ItemDetail) -> Result<String, String> {
+    match (detail.summary.kind, detail.text.as_deref()) {
+        (ItemKind::Image | ItemKind::File, _) | (_, None) => Err("no text".to_string()),
+        (ItemKind::Link, Some(t)) => Ok(t.trim().to_string()),
+        (_, Some(t)) => Ok(t.to_string()),
+    }
+}
+
+/// An SVG QR code of an item's text; `Err("too long")` when it does not fit in one.
+#[tauri::command(async)]
+pub fn qr_svg(store: State<'_, Arc<Store>>, id: i64) -> Result<String, String> {
+    let detail = store.item_detail(id).map_err(|e| e.to_string())?.ok_or_else(|| "no text".to_string())?;
+    let text = qr_text_for(&detail)?;
+    crate::qr::svg_for(&text).map_err(str::to_string)
 }
 
 /// The text to copy, or None when there is nothing worth putting on the clipboard.
@@ -943,6 +960,31 @@ mod tests {
         assert!(!settings_effects(&never, &old).clear_expiries, "Never -> 10 min");
         assert!(!settings_effects(&off, &old).clear_expiries, "turning it back on");
         assert!(!settings_effects(&never, &never).clear_expiries);
+    }
+
+    fn qr_detail(kind: ItemKind, text: Option<&str>) -> crate::model::ItemDetail {
+        use crate::model::{ItemDetail, ItemSummary};
+        let summary = ItemSummary {
+            id: 1, kind, preview: String::new(), title: None, domain: None, has_favicon: false, color: None,
+            image_size: None, source_app: None, last_copied_at: 0, use_count: 0, copy_count: 1, board_ids: vec![],
+            byte_size: 0, secret: None, expires_at: None, original: None, cleaned: None, files: None,
+        };
+        ItemDetail { summary, text: text.map(str::to_string), ocr_text: None, ocr_status: None, ocr_words: None, files: None }
+    }
+
+    #[test]
+    fn qr_text_is_the_stored_text() {
+        use super::qr_text_for;
+        let link = qr_detail(ItemKind::Link, Some(" https://x.example/a 
+"));
+        assert_eq!(qr_text_for(&link), Ok("https://x.example/a".to_string()));
+        let text = qr_detail(ItemKind::Text, Some(" a b 
+"));
+        assert_eq!(qr_text_for(&text), Ok(" a b 
+".to_string()));
+        for kind in [ItemKind::Image, ItemKind::File] {
+            assert_eq!(qr_text_for(&qr_detail(kind, Some("x"))), Err("no text".to_string()));
+        }
     }
 
     #[test]

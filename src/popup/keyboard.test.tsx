@@ -41,6 +41,8 @@ beforeEach(() => {
           return [{ id: 9, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 0 }];
         case 'paste_item':
           return pasteResult();
+        case 'qr_svg':
+          return '<svg viewBox="0 0 29 29"></svg>';
         case 'item_detail':
           return details[(args as { id: number }).id] ?? null;
         case 'delete_item':
@@ -217,7 +219,7 @@ test('preview pretty-prints json', async () => {
   await openPreview();
   const dialog = screen.getByRole('dialog', { name: 'Preview' });
   await vi.waitFor(() => expect(dialog.textContent).toContain('"b"'));
-  expect(dialog.textContent).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
+  expect(dialog.querySelector('pre')?.textContent).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
 });
 
 test('preview renders script text escaped', async () => {
@@ -621,5 +623,41 @@ describe('viewer text selection keys', () => {
     expect(text()).toContain('Ctrl C copy');
     key('T');
     expect(text()).not.toContain('drag text to select');
+  });
+});
+
+describe('QR code', () => {
+  test('ctrl_q_opens_the_preview_in_qr_mode', async () => {
+    await renderPopup();
+    screen.getByLabelText('Search').focus();
+    await userEvent.keyboard('{Control>}q{/Control}');
+    expect(usePopupStore.getState().previewOpen).toBe(true);
+    expect(await screen.findByRole('img', { name: 'QR code' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Search')).toHaveValue('');
+    await userEvent.keyboard('{Control>}q{/Control}');
+    expect(screen.queryByRole('img', { name: 'QR code' })).toBeNull();
+    expect(usePopupStore.getState().previewOpen).toBe(true);
+  });
+
+  test('esc_closes_the_qr_first', async () => {
+    await renderPopup();
+    screen.getByLabelText('Search').focus();
+    await userEvent.keyboard('{Control>}q{/Control}');
+    await screen.findByRole('img', { name: 'QR code' });
+    await userEvent.keyboard('{Escape}');
+    expect(usePopupStore.getState().qrShown).toBe(false);
+    expect(usePopupStore.getState().previewOpen).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(usePopupStore.getState().previewOpen).toBe(false);
+    expect(called('hide_popup')).toHaveLength(0);
+  });
+
+  test('ctrl_q_on_image_row_does_nothing', async () => {
+    items = [makeItem(1, { kind: 'image' })];
+    await renderPopup();
+    screen.getByLabelText('Search').focus();
+    await userEvent.keyboard('{Control>}q{/Control}');
+    expect(usePopupStore.getState().previewOpen).toBe(false);
+    expect(usePopupStore.getState().qrShown).toBe(false);
   });
 });

@@ -19,6 +19,7 @@ pub mod ocr;
 pub mod paste;
 pub mod popup;
 pub mod privacy;
+pub mod qr;
 pub mod queue;
 pub mod quickpaste;
 pub mod secrets;
@@ -486,6 +487,7 @@ pub fn run() {
             commands::save_image_to_downloads,
             commands::copy_image_as_file,
             commands::show_in_explorer,
+            commands::qr_svg,
             commands::get_settings,
             commands::update_settings,
             commands::popup_drag_begin,

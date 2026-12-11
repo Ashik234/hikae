@@ -16,10 +16,13 @@ const CODE = 'function add(a, b) {\n  return a + b;\n}\nconst x = add(1, 2);\nco
 
 let texts: Record<number, string>;
 let fileDetail: FileEntry[] | null = null;
+let qrImpl: () => Promise<string>;
 
 beforeEach(() => {
   texts = {};
   fileDetail = null;
+  usePopupStore.setState({ qrShown: false, revealedId: null });
+  qrImpl = () => Promise.resolve('<svg viewBox="0 0 29 29"></svg>');
   vi.mocked(highlight.highlightCode).mockClear();
   mockIPC(
     (cmd, args) => {
@@ -29,6 +32,7 @@ beforeEach(() => {
         const summary = usePopupStore.getState().items.find((i) => i.id === id) as ItemSummary;
         return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: fileDetail };
       }
+      if (cmd === 'qr_svg') return qrImpl();
       return null;
     },
     { shouldMockEvents: true },
@@ -236,4 +240,43 @@ test('file_preview_lists_paths_and_missing', async () => {
   expect(screen.getByText('D:\Two')).toBeInTheDocument();
   expect(screen.getAllByText('missing')).toHaveLength(1);
   expect(screen.getByText('+5 more not kept')).toBeInTheDocument();
+});
+
+describe('QR code', () => {
+  test('qr_button_swaps_body_for_the_code', async () => {
+    const { container } = await show('text', 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'QR' }));
+    const img = await screen.findByRole('img', { name: 'QR code' });
+    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(container.querySelector('pre')).toBeNull();
+    expect(screen.queryByText('hello')).toBeNull();
+  });
+
+  test('qr_too_long', async () => {
+    qrImpl = () => Promise.reject('too long');
+    await show('text', 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'QR' }));
+    expect(await screen.findByText('Too long for a QR code')).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'QR code' })).toBeNull();
+  });
+
+  test('no_qr_button_for_image_file_or_masked_secret', async () => {
+    usePopupStore.setState({ items: [makeItem(1, { kind: 'image' })], selected: 0, previewOpen: true });
+    const { rerender } = render(<Preview />);
+    expect(screen.queryByRole('button', { name: 'QR' })).toBeNull();
+    act(() => usePopupStore.setState({ items: [makeItem(1, { kind: 'file', preview: '', files: null })] }));
+    rerender(<Preview />);
+    expect(screen.queryByRole('button', { name: 'QR' })).toBeNull();
+    act(() => usePopupStore.setState({ items: [makeItem(1, { secret: 'apiKey' })] }));
+    rerender(<Preview />);
+    expect(screen.queryByRole('button', { name: 'QR' })).toBeNull();
+  });
+
+  test('revealed_secret_has_qr_button', async () => {
+    usePopupStore.setState({ items: [makeItem(1, { secret: 'apiKey' })], selected: 0, previewOpen: true });
+    render(<Preview />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await userEvent.click(screen.getByRole('button', { name: 'QR' }));
+    expect(await screen.findByRole('img', { name: 'QR code' })).toBeTruthy();
+  });
 });

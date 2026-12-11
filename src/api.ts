@@ -69,6 +69,8 @@ export const saveImageToDownloads = (id: number) => invoke<string>('save_image_t
 export const copyImageAsFile = (id: number) => invoke<void>('copy_image_as_file', { id });
 /** Opens Explorer with the file item's first existing path selected. Rejects when none exists. */
 export const showInExplorer = (id: number) => invoke<void>('show_in_explorer', { id });
+/** The item's text as an SVG QR code; rejects with "too long" when it does not fit in one. */
+export const qrSvg = (id: number) => invoke<string>('qr_svg', { id });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
 /** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */

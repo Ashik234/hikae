@@ -6,6 +6,7 @@ import { pinnedBoard } from '../lib/boards';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
+import { qrEligible } from './Preview';
 import { copyWithFeedback } from './viewer/copy';
 
 const ZONES: Zone[] = ['list', 'shelf', 'boards'];
@@ -156,7 +157,8 @@ export async function openSettingsFromPopup(): Promise<void> {
 
 function onEscape() {
   const s = usePopupStore.getState();
-  if (s.previewOpen) usePopupStore.setState({ previewOpen: false });
+  if (s.qrShown) usePopupStore.setState({ qrShown: false });
+  else if (s.previewOpen) usePopupStore.setState({ previewOpen: false });
   else if (s.pickerOpen) usePopupStore.setState({ pickerOpen: false });
   else if (s.menu && s.menuSubOpen) usePopupStore.setState({ menuSubOpen: false });
   else if (s.menu) usePopupStore.setState({ menu: null });
@@ -343,6 +345,15 @@ export function handleKeyDown(e: KeyboardEvent) {
   if (plainCtrl && e.key.toLowerCase() === 'b') {
     e.preventDefault();
     if (target) usePopupStore.setState({ pickerOpen: true, pickerItemId: target.id });
+    return;
+  }
+  if (plainCtrl && e.key.toLowerCase() === 'q') {
+    e.preventDefault();
+    // Opens the preview showing the QR, or flips an open preview between the text and the code.
+    if (!e.repeat && current && qrEligible(current, s.revealedId)) {
+      if (!s.previewOpen) usePopupStore.setState({ previewOpen: true, qrShown: true });
+      else s.toggleQr();
+    }
     return;
   }
   if (plainCtrl && e.key.toLowerCase() === 'p') {
