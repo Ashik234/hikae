@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
 import { makeItem } from '../test-utils';
-import type { ItemSummary } from '../types';
+import type { Board, ItemSummary } from '../types';
 import ContextMenu from './ContextMenu';
 import PopupNote from './PopupNote';
 
@@ -13,8 +13,8 @@ let saveImpl: () => unknown;
 
 const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 
-function open(item: ItemSummary) {
-  usePopupStore.setState({ items: [item], frequent: [], boards: [], menu: { id: item.id, x: 20, y: 20 } });
+function open(item: ItemSummary, boards: Board[] = []) {
+  usePopupStore.setState({ items: [item], frequent: [], boards, menu: { id: item.id, x: 20, y: 20 } });
   render(
     <>
       <ContextMenu />
@@ -224,4 +224,17 @@ test('paste_original_link_failure_is_only_logged', async () => {
   await userEvent.click(screen.getByText('Paste original link'));
   await vi.waitFor(() => expect(warn).toHaveBeenCalled());
   warn.mockRestore();
+});
+
+test('pin_uses_pinned_not_snippets', async () => {
+  open(makeItem(1, { boardIds: [2] }), [
+    { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 1 },
+    { id: 1, name: 'Pinned', position: 1, isSystem: true, isSnippets: false, itemCount: 0 },
+  ]);
+  expect(screen.getByText('Pin')).toBeInTheDocument();
+  expect(screen.queryByText('Unpin')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText('Pin'));
+  await vi.waitFor(() => expect(called('add_to_board')).toHaveLength(1));
+  expect(called('add_to_board')[0].args).toEqual({ itemId: 1, boardId: 1 });
+  expect(called('remove_from_board')).toHaveLength(0);
 });

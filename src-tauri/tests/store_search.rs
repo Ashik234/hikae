@@ -158,7 +158,7 @@ fn board_membership_boosts_rank() {
     // Identical text apart from a digit, so bm25 and frecency tie; recency favours the newer one.
     let on_board = s.insert_or_bump(text("quarterly report 1"), 1).unwrap().id;
     s.insert_or_bump(text("quarterly report 2"), 2).unwrap();
-    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id;
     s.add_to_board(on_board, pinned).unwrap();
     // The board name does not match the query, so only membership can explain the order.
     let r = s.search(&q("quarterly"), 10).unwrap();
@@ -199,7 +199,7 @@ fn boosted_old_items_are_found_beyond_the_match_cap() {
     let t = temp_store();
     let s = &t.store;
     let on_board = s.insert_or_bump(text("needle on a board"), 1).unwrap().id;
-    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id;
     s.add_to_board(on_board, pinned).unwrap();
     let pasted = s.insert_or_bump(text("needle that was pasted"), 2).unwrap().id;
     s.record_paste(pasted, 3).unwrap();
@@ -248,7 +248,7 @@ fn frequent_requires_three_pastes_and_excludes_board_items() {
     paste_n(s, a, 3, 10);
     paste_n(s, b, 5, 10);
     paste_n(s, c, 2, 10);
-    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id;
+    let pinned = s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id;
     s.add_to_board(b, pinned).unwrap();
     let f = s.frequent(8, 100).unwrap();
     assert_eq!(f.iter().map(|i| i.id).collect::<Vec<_>>(), vec![a]);

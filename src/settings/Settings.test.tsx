@@ -70,8 +70,8 @@ beforeEach(() => {
   settingsGate = null;
   updateCheck = { info: null, error: null };
   boardList = [
-    { id: 1, name: 'Pinned', position: 0, isSystem: true, itemCount: 2 },
-    { id: 2, name: 'Work', position: 1, isSystem: false, itemCount: 0 },
+    { id: 1, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 2 },
+    { id: 2, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 },
   ];
   mockIPC(
     async (cmd, args) => {
@@ -302,6 +302,39 @@ test('quick_paste_section', async () => {
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBeNull());
   await userEvent.selectOptions(keys, 'Alt+Shift+1–9');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteKeys).toBe('altShift'));
+});
+
+const withSnippets: Board[] = [
+  { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 0 },
+  { id: 1, name: 'Pinned', position: 1, isSystem: true, isSnippets: false, itemCount: 2 },
+  { id: 3, name: 'Work', position: 2, isSystem: false, isSnippets: false, itemCount: 0 },
+];
+
+test('boards_built_in_boards_cannot_be_renamed_or_deleted', async () => {
+  boardList = withSnippets;
+  render(<Settings />);
+  await openSection('Boards');
+  expect(await screen.findByRole('button', { name: 'Rename Work' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Delete Work' })).toBeInTheDocument();
+  for (const name of ['Pinned', 'Snippets']) {
+    expect(screen.queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `Delete ${name}` })).not.toBeInTheDocument();
+  }
+});
+
+test('quick_paste_board_defaults_to_pinned_not_snippets', async () => {
+  boardList = withSnippets;
+  settings = { ...settings, quickPaste: true, quickPasteBoard: null };
+  render(<Settings />);
+  const board = await screen.findByRole('combobox', { name: 'Board' });
+  await vi.waitFor(() =>
+    expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Snippets', 'Work']),
+  );
+  expect(board).toHaveValue('1');
+  await userEvent.selectOptions(board, 'Snippets');
+  await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBe(2));
+  await userEvent.selectOptions(board, 'Pinned');
+  await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBeNull());
 });
 
 test('privacy_secrets_not_saved_keeps_value', async () => {

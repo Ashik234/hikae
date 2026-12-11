@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PasteTransform } from '../api';
+import { pinnedBoard } from '../lib/boards';
 import { usePopupStore } from '../store';
 import type { ItemKind } from '../types';
 import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
@@ -54,7 +55,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const boards = usePopupStore((s) => s.boards);
   const items = usePopupStore((s) => s.items);
   const item = findItem(menu.id);
-  const pinned = boards.find((b) => b.isSystem);
+  const pinned = pinnedBoard(boards);
   const isPinned = !!pinned && !!item?.boardIds.includes(pinned.id);
   const rowIndex = items.findIndex((i) => i.id === menu.id);
   const [active, setActive] = useState(0);

@@ -95,6 +95,8 @@ pub struct Board {
     pub name: String,
     pub position: i64,
     pub is_system: bool,
+    /// The Snippets system board (the one `app_state.snippets_board` names).
+    pub is_snippets: bool,
     pub item_count: i64,
 }
 

@@ -56,6 +56,8 @@ export interface Board {
   name: string;
   position: number;
   isSystem: boolean;
+  /** The Snippets system board (Pinned is the other system board). */
+  isSnippets: boolean;
   itemCount: number;
 }
 

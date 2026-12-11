@@ -20,11 +20,12 @@ pub fn accelerators(keys: QuickPasteKeys) -> [String; 9] {
     std::array::from_fn(|i| format!("{prefix}+{}", i + 1))
 }
 
-/// The chosen board if it still exists, else the Pinned (system) board.
+/// The chosen board if it still exists, else Pinned: the system board with the lowest id
+/// (V1 created it; Snippets came later), wherever it sits in the order.
 pub fn board_for(setting: Option<i64>, boards: &[Board]) -> Option<i64> {
     setting
         .filter(|id| boards.iter().any(|b| b.id == *id))
-        .or_else(|| boards.iter().find(|b| b.is_system).map(|b| b.id))
+        .or_else(|| boards.iter().filter(|b| b.is_system).min_by_key(|b| b.id).map(|b| b.id))
 }
 
 /// Quick pastes run one at a time: two fast presses must not interleave the clipboard
@@ -78,7 +79,7 @@ mod tests {
     use super::*;
 
     fn board(id: i64, is_system: bool) -> Board {
-        Board { id, name: format!("b{id}"), position: id, is_system, item_count: 0 }
+        Board { id, name: format!("b{id}"), position: id, is_system, is_snippets: false, item_count: 0 }
     }
 
     #[test]
@@ -103,5 +104,21 @@ mod tests {
         assert_eq!(board_for(Some(99), &boards), Some(1));
         assert_eq!(board_for(None, &boards), Some(1));
         assert_eq!(board_for(None, &[]), None);
+    }
+
+    #[test]
+    fn board_for_falls_back_to_pinned_by_lowest_id() {
+        let b = |id, is_system, is_snippets, position| Board {
+            id,
+            name: format!("b{id}"),
+            position,
+            is_system,
+            is_snippets,
+            item_count: 0,
+        };
+        let boards = [b(7, true, true, 0), b(1, true, false, 3), b(4, false, false, 1)];
+        assert_eq!(board_for(None, &boards), Some(1));
+        assert_eq!(board_for(Some(99), &boards), Some(1));
+        assert_eq!(board_for(Some(4), &boards), Some(4));
     }
 }

@@ -9,7 +9,18 @@ fn item(kind: ItemKind, s: &str) -> NewItem {
 }
 
 fn pinned_id(s: &Store) -> i64 {
-    s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id
+    s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id
+}
+
+fn snippets_id(s: &Store) -> i64 {
+    s.list_boards().unwrap().into_iter().find(|b| b.is_snippets).unwrap().id
+}
+
+fn invalid_msg<T: std::fmt::Debug>(r: Result<T, StoreError>) -> String {
+    match r {
+        Err(StoreError::Invalid(m)) => m,
+        other => panic!("expected Invalid, got {other:?}"),
+    }
 }
 
 #[test]
@@ -17,8 +28,89 @@ fn pinned_cannot_be_deleted() {
     let t = temp_store();
     let s = &t.store;
     let id = pinned_id(s);
-    assert!(matches!(s.delete_board(id), Err(StoreError::Invalid(_))));
+    assert_eq!(invalid_msg(s.delete_board(id)), "a built-in board cannot be deleted");
     assert!(s.list_boards().unwrap().iter().any(|b| b.id == id));
+}
+
+#[test]
+fn pinned_id_is_the_system_board_that_is_not_snippets() {
+    let t = temp_store();
+    let s = &t.store;
+    let boards = s.list_boards().unwrap();
+    let pinned = boards.iter().find(|b| b.id == pinned_id(s)).unwrap();
+    assert_eq!(pinned.name, "Pinned");
+    assert_ne!(pinned_id(s), snippets_id(s));
+}
+
+#[test]
+fn snippets_cannot_be_deleted_or_renamed() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = snippets_id(s);
+    assert_eq!(invalid_msg(s.delete_board(id)), "a built-in board cannot be deleted");
+    assert_eq!(invalid_msg(s.rename_board(id, "Clips")), "a built-in board cannot be renamed");
+    let b = s.list_boards().unwrap().into_iter().find(|b| b.id == id).unwrap();
+    assert_eq!(b.name, "Snippets");
+    assert!(b.is_snippets);
+}
+
+#[test]
+fn pinned_cannot_be_renamed() {
+    let t = temp_store();
+    let s = &t.store;
+    let id = pinned_id(s);
+    assert_eq!(invalid_msg(s.rename_board(id, "Favourites")), "a built-in board cannot be renamed");
+    assert!(s.list_boards().unwrap().iter().any(|b| b.id == id && b.name == "Pinned"));
+}
+
+#[test]
+fn user_board_rename_still_works() {
+    let t = temp_store();
+    let s = &t.store;
+    let w = s.create_board("Work").unwrap();
+    assert!(!w.is_snippets);
+    s.rename_board(w.id, "Office").unwrap();
+    let b = s.list_boards().unwrap().into_iter().find(|b| b.id == w.id).unwrap();
+    assert_eq!(b.name, "Office");
+    assert!(!b.is_system && !b.is_snippets);
+}
+
+#[test]
+fn is_snippet_only_for_text_kinds_on_the_board() {
+    let t = temp_store();
+    let s = &t.store;
+    let snippets = snippets_id(s);
+    let work = s.create_board("Work").unwrap().id;
+    let text = s.insert_or_bump(item(ItemKind::Text, "a reply"), 1).unwrap().id;
+    s.add_to_board(text, work).unwrap();
+    assert!(!s.is_snippet(text).unwrap(), "only on Work");
+    s.add_to_board(text, snippets).unwrap();
+    assert!(s.is_snippet(text).unwrap());
+    s.remove_from_board(text, snippets).unwrap();
+    assert!(!s.is_snippet(text).unwrap(), "removed from Snippets");
+    for (kind, body) in [
+        (ItemKind::Link, "https://example.com"),
+        (ItemKind::Color, "#112233"),
+        (ItemKind::Json, "{\"a\": 1}"),
+        (ItemKind::Code, "fn main() {}"),
+    ] {
+        let id = s.insert_or_bump(item(kind, body), 2).unwrap().id;
+        s.add_to_board(id, snippets).unwrap();
+        assert!(s.is_snippet(id).unwrap(), "{kind:?}");
+    }
+    let img = {
+        let im = image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        im.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        Payload::Image { png: out.into_inner(), width: 2, height: 2 }
+    };
+    let image = s
+        .insert_or_bump(NewItem { kind: ItemKind::Image, payload: img, color: None, source_app: None, secret: None }, 3)
+        .unwrap()
+        .id;
+    s.add_to_board(image, snippets).unwrap();
+    assert!(!s.is_snippet(image).unwrap(), "an image is never a snippet");
+    assert!(!s.is_snippet(999).unwrap());
 }
 
 #[test]
@@ -70,9 +162,10 @@ fn reorder_boards_sets_positions() {
     let a = s.create_board("A").unwrap();
     let b = s.create_board("B").unwrap();
     let p = pinned_id(s);
-    s.reorder_boards(&[b.id, p, a.id]).unwrap();
+    let sn = snippets_id(s);
+    s.reorder_boards(&[b.id, p, a.id, sn]).unwrap();
     let ids: Vec<i64> = s.list_boards().unwrap().iter().map(|x| x.id).collect();
-    assert_eq!(ids, vec![b.id, p, a.id]);
+    assert_eq!(ids, vec![b.id, p, a.id, sn]);
 }
 
 #[test]

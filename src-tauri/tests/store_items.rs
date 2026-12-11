@@ -17,7 +17,7 @@ fn text(s: &str) -> NewItem {
 }
 
 fn pinned_id(s: &Store) -> i64 {
-    s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id
+    s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id
 }
 
 fn fts_count(t: &common::TempStore, needle: &str) -> i64 {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { listBoards } from '../api';
+import { orderedBoards, pinnedBoard } from '../lib/boards';
 import type { Board, PopupPlacement, Settings, Theme } from '../types';
 import { formatHotkey, hotkeyFromEvent } from './hotkey';
 import type { SectionProps } from './Settings';
@@ -108,9 +109,9 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
   const grabRecording = recordingKey === 'grabHotkey';
   const grabActive = ui?.grabHotkey ?? null;
   const quickTaken = ui?.quickPasteTaken ?? [];
-  const pinned = boards.find((b) => b.isSystem);
+  const pinned = pinnedBoard(boards);
   // Pinned first, then the rest in their saved order.
-  const quickBoards = [...boards].sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.position - b.position);
+  const quickBoards = orderedBoards(boards);
   // A board that no longer exists falls back to Pinned, as the backend does.
   const quickBoardId =
     settings.quickPasteBoard !== null && boards.some((b) => b.id === settings.quickPasteBoard)

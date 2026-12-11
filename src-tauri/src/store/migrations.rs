@@ -1,9 +1,9 @@
 use rusqlite::Connection;
 
-pub const LATEST_VERSION: i64 = 4;
+pub const LATEST_VERSION: i64 = 5;
 
 /// Forward-only migrations; index `n` upgrades version `n` to `n + 1`.
-const MIGRATIONS: [&str; 4] = [V1, V2, V3, V4];
+const MIGRATIONS: [&str; 5] = [V1, V2, V3, V4, V5];
 
 const V1: &str = "
 CREATE TABLE items(
@@ -129,6 +129,40 @@ ALTER TABLE items_v4 RENAME TO items;
 CREATE INDEX idx_items_last_copied_at ON items(last_copied_at);
 CREATE INDEX idx_items_frecency ON items(frecency);
 CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+";
+
+/// `ocr.qr`: the text of a QR code found in an image, NULL until scanned. Add-column only.
+///
+/// The Snippets system board. `app_state.snippets_board` holds its id; code finds it through
+/// that key, never by name. A user board already named "Snippets" (any case; the lowest id if
+/// there are several) is adopted as it is: it keeps its name, position and items and becomes a
+/// system board. Otherwise a new board goes last, named the first of "Snippets",
+/// "Snippets 2", "Snippets 3", ... that no board has (the user may have renamed Pinned to
+/// "Snippets"; `boards.name` is UNIQUE). Among count(boards) + 1 names one is always free.
+///
+/// Each statement is a no-op when its work is done: a key left for a board that no longer
+/// exists is dropped first, an existing key is never replaced.
+const V5: &str = "
+ALTER TABLE ocr ADD COLUMN qr TEXT NULL;
+DELETE FROM app_state WHERE key = 'snippets_board'
+  AND CAST(value AS INTEGER) NOT IN (SELECT id FROM boards);
+INSERT INTO app_state(key, value)
+  SELECT 'snippets_board', min(id) FROM boards
+  WHERE is_system = 0 AND name = 'Snippets' COLLATE NOCASE
+    AND NOT EXISTS (SELECT 1 FROM app_state WHERE key = 'snippets_board')
+  HAVING count(*) > 0;
+INSERT INTO boards(name, position, is_system)
+  SELECT (WITH RECURSIVE n(i) AS (
+              SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= (SELECT count(*) FROM boards)
+            ), names(i, name) AS (
+              SELECT i, CASE i WHEN 1 THEN 'Snippets' ELSE 'Snippets ' || i END FROM n
+            )
+          SELECT name FROM names WHERE name NOT IN (SELECT name FROM boards) ORDER BY i LIMIT 1),
+         (SELECT COALESCE(MAX(position) + 1, 0) FROM boards), 1
+  WHERE NOT EXISTS (SELECT 1 FROM app_state WHERE key = 'snippets_board');
+INSERT OR IGNORE INTO app_state(key, value) VALUES ('snippets_board', last_insert_rowid());
+UPDATE boards SET is_system = 1
+  WHERE id = (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board');
 ";
 
 pub fn migrate(conn: &Connection, from: i64) -> rusqlite::Result<()> {
@@ -292,5 +326,114 @@ mod tests {
         conn.execute("DELETE FROM items WHERE id IN (5, 9)", []).unwrap();
         assert_eq!(count(&conn, "SELECT count(*) FROM link_meta") + count(&conn, "SELECT count(*) FROM ocr"), 0);
         assert_eq!(count(&conn, "SELECT count(*) FROM board_items"), 0);
+    }
+
+    fn board(conn: &Connection, id: i64) -> (String, i64, i64) {
+        conn.query_row("SELECT name, position, is_system FROM boards WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .unwrap()
+    }
+
+    fn snippets_key(conn: &Connection) -> i64 {
+        count(conn, "SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board'")
+    }
+
+    #[test]
+    fn v4_to_v5_adds_snippets_board_and_qr_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 0, 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO boards(id, name, position) VALUES (2, 'Work', 1);
+             INSERT INTO items(id, kind, hash, created_at, last_copied_at) VALUES (5, 'image', x'aa', 1, 1);
+             INSERT INTO ocr(item_id, text, lang, done_at, status, words_json) VALUES (5, 'invoice', 'en-US', 7, 'ok', '[]');",
+        )
+        .unwrap();
+
+        migrate_to(&conn, 4, 5).unwrap();
+
+        assert_eq!(count(&conn, "PRAGMA user_version"), 5);
+        let id = count(&conn, "SELECT id FROM boards WHERE name = 'Snippets'");
+        assert_eq!(board(&conn, id), ("Snippets".into(), 2, 1));
+        assert_eq!(snippets_key(&conn), id);
+        assert_eq!(count(&conn, "SELECT count(*) FROM ocr WHERE item_id = 5 AND qr IS NULL AND text = 'invoice'"), 1);
+        assert_eq!(board(&conn, 2), ("Work".into(), 1, 0));
+        assert_eq!(board(&conn, 1), ("Pinned".into(), 0, 1));
+        assert_eq!(count(&conn, "SELECT count(*) FROM boards"), 3);
+        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+        assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+    }
+
+    #[test]
+    fn v5_adopts_user_snippets_board() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrate_to(&conn, 0, 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO boards(id, name, position) VALUES (2, 'Work', 1), (3, 'snippets', 2), (4, 'SNIPPETS', 3);
+             INSERT INTO items(id, kind, text, hash, created_at, last_copied_at) VALUES (5, 'text', 'hi', x'aa', 1, 1);
+             INSERT INTO board_items(board_id, item_id, position) VALUES (3, 5, 0);",
+        )
+        .unwrap();
+
+        migrate_to(&conn, 4, 5).unwrap();
+
+        assert_eq!(board(&conn, 3), ("snippets".into(), 2, 1));
+        assert_eq!(count(&conn, "SELECT count(*) FROM board_items WHERE board_id = 3 AND item_id = 5"), 1);
+        assert_eq!(snippets_key(&conn), 3);
+        assert_eq!(board(&conn, 4), ("SNIPPETS".into(), 3, 0));
+        assert_eq!(count(&conn, "SELECT count(*) FROM boards"), 4);
+        assert_eq!(count(&conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    }
+
+    #[test]
+    fn v5_with_pinned_renamed_to_snippets_adds_snippets_2() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_to(&conn, 0, 4).unwrap();
+        conn.execute_batch("UPDATE boards SET name = 'Snippets' WHERE id = 1;").unwrap();
+
+        migrate_to(&conn, 4, 5).unwrap();
+
+        assert_eq!(count(&conn, "PRAGMA user_version"), 5);
+        assert_eq!(board(&conn, 1), ("Snippets".into(), 0, 1));
+        let id = snippets_key(&conn);
+        assert_ne!(id, 1);
+        assert_eq!(board(&conn, id), ("Snippets 2".into(), 1, 1));
+        assert_eq!(count(&conn, "SELECT count(*) FROM boards"), 2);
+    }
+
+    /// The new board takes the first free name; a user board named "Snippets 2" is not adopted.
+    #[test]
+    fn v5_skips_every_taken_snippets_name() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_to(&conn, 0, 4).unwrap();
+        conn.execute_batch(
+            "UPDATE boards SET name = 'Snippets' WHERE id = 1;
+             INSERT INTO boards(id, name, position) VALUES (2, 'Snippets 2', 1);",
+        )
+        .unwrap();
+
+        migrate_to(&conn, 4, 5).unwrap();
+
+        let id = snippets_key(&conn);
+        assert!(id != 1 && id != 2);
+        assert_eq!(board(&conn, id), ("Snippets 3".into(), 2, 1));
+        assert_eq!(board(&conn, 2), ("Snippets 2".into(), 1, 0));
+        assert_eq!(count(&conn, "SELECT count(*) FROM boards"), 3);
+    }
+
+    /// A key left behind for a board that no longer exists is replaced, not trusted.
+    #[test]
+    fn v5_replaces_a_stale_snippets_key() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_to(&conn, 0, 4).unwrap();
+        conn.execute_batch("INSERT INTO app_state(key, value) VALUES ('snippets_board', '42');").unwrap();
+
+        migrate_to(&conn, 4, 5).unwrap();
+
+        let id = snippets_key(&conn);
+        assert_ne!(id, 42);
+        assert_eq!(board(&conn, id), ("Snippets".into(), 1, 1));
     }
 }

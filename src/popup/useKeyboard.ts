@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteAll, pasteItem, pasteItemAs, pasteOriginalLink, removeFromBoard, startPasteQueue, type PasteTransform } from '../api';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
+import { pinnedBoard } from '../lib/boards';
 import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
@@ -114,7 +115,7 @@ export function findItem(id: number) {
 export async function pinToBoard(itemId: number, toggle = false) {
   try {
     const { boards } = usePopupStore.getState();
-    const pinned = (boards.length ? boards : await listBoards()).find((b) => b.isSystem);
+    const pinned = pinnedBoard(boards.length ? boards : await listBoards());
     if (!pinned) return;
     if (toggle && findItem(itemId)?.boardIds.includes(pinned.id)) await removeFromBoard(itemId, pinned.id);
     else await addToBoard(itemId, pinned.id);

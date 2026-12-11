@@ -38,7 +38,7 @@ beforeEach(() => {
         case 'frequent_items':
           return [];
         case 'list_boards':
-          return [{ id: 9, name: 'Pinned', position: 0, isSystem: true, itemCount: 0 }];
+          return [{ id: 9, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 0 }];
         case 'paste_item':
           return pasteResult();
         case 'item_detail':

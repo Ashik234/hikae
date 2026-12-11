@@ -8,7 +8,8 @@ impl Store {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT b.id, b.name, b.position, b.is_system,
-                    (SELECT count(*) FROM board_items bi WHERE bi.board_id = b.id)
+                    (SELECT count(*) FROM board_items bi WHERE bi.board_id = b.id),
+                    b.id IS (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board')
              FROM boards b ORDER BY b.position, b.id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -17,6 +18,7 @@ impl Store {
                 name: r.get(1)?,
                 position: r.get(2)?,
                 is_system: r.get::<_, i64>(3)? != 0,
+                is_snippets: r.get::<_, i64>(5)? != 0,
                 item_count: r.get(4)?,
             })
         })?;
@@ -45,6 +47,33 @@ impl Store {
         // A board item never expires (pinning is adding to the pinned board).
         super::items::clear_expiry(&conn, item_id)?;
         Ok(())
+    }
+
+    /// The Snippets system board, found through `app_state.snippets_board` (never by name).
+    pub fn snippets_board_id(&self) -> Result<Option<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn
+            .query_row(
+                "SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Whether item `id` is a snippet: on the Snippets board and of a text kind (text, link,
+    /// color, json or code). Images and files are not; a missing id is not.
+    pub fn is_snippet(&self, id: i64) -> Result<bool, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM board_items bi JOIN items i ON i.id = bi.item_id
+                 WHERE bi.item_id = ?1
+                   AND bi.board_id = (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board')
+                   AND i.kind IN ('text', 'link', 'color', 'json', 'code'))",
+            [id],
+            |r| r.get(0),
+        )?)
     }
 }
 
@@ -94,25 +123,33 @@ impl Store {
         .map_err(map_name_err)?;
         let id = conn.last_insert_rowid();
         let position = conn.query_row("SELECT position FROM boards WHERE id = ?1", [id], |r| r.get(0))?;
-        Ok(Board { id, name: name.to_string(), position, is_system: false, item_count: 0 })
+        Ok(Board { id, name: name.to_string(), position, is_system: false, is_snippets: false, item_count: 0 })
     }
 
+    /// Renames a user board. The built-in boards (Pinned, Snippets) cannot be renamed.
     pub fn rename_board(&self, id: i64, name: &str) -> Result<(), StoreError> {
         let name = clean_name(name)?;
         let conn = self.conn.lock().unwrap();
+        let system: Option<bool> = conn
+            .query_row("SELECT is_system FROM boards WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?;
+        if system == Some(true) {
+            return Err(StoreError::Invalid("a built-in board cannot be renamed".into()));
+        }
         conn.execute("UPDATE boards SET name = ?1 WHERE id = ?2", params![name, id])
             .map_err(map_name_err)?;
         Ok(())
     }
 
-    /// Deletes a board but never its items. The system board cannot be deleted.
+    /// Deletes a board but never its items. The built-in boards (Pinned, Snippets) cannot be
+    /// deleted.
     pub fn delete_board(&self, id: i64) -> Result<(), StoreError> {
         let conn = self.conn.lock().unwrap();
         let system: Option<bool> = conn
             .query_row("SELECT is_system FROM boards WHERE id = ?1", [id], |r| r.get(0))
             .optional()?;
         match system {
-            Some(true) => Err(StoreError::Invalid("the Pinned board cannot be deleted".into())),
+            Some(true) => Err(StoreError::Invalid("a built-in board cannot be deleted".into())),
             Some(false) => {
                 conn.execute("DELETE FROM boards WHERE id = ?1", [id])?;
                 Ok(())

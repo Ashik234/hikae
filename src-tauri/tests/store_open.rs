@@ -14,6 +14,21 @@ fn fresh_db_is_latest_with_pinned_board() {
 }
 
 #[test]
+fn fresh_db_has_pinned_then_snippets() {
+    let t = common::temp_store();
+    let s = &t.store;
+    let boards = s.list_boards().unwrap();
+    assert_eq!(boards.len(), 2);
+    assert_eq!(boards[0].name, "Pinned");
+    assert!(boards[0].is_system && !boards[0].is_snippets);
+    assert_eq!(boards[0].position, 0);
+    assert_eq!(boards[1].name, "Snippets");
+    assert!(boards[1].is_system && boards[1].is_snippets);
+    assert_eq!(boards[1].position, 1);
+    assert_eq!(s.snippets_board_id().unwrap(), Some(boards[1].id));
+}
+
+#[test]
 fn wrong_key_is_bad_key() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("hikae.db");
@@ -104,15 +119,16 @@ fn migration_v4_adds_copy_count() {
     conn.execute_batch(&format!(
         "PRAGMA key = \"x'{hex}'\";
          ALTER TABLE items DROP COLUMN copy_count;
+         DELETE FROM boards WHERE id = (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board');
          DROP TABLE app_state;
+         ALTER TABLE ocr DROP COLUMN qr;
          PRAGMA user_version = 3;"
     ))
     .unwrap();
     drop(conn);
 
     let s = Store::open(&p, &key).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 4);
-    assert_eq!(LATEST_VERSION, 4);
+    assert_eq!(s.schema_version().unwrap(), LATEST_VERSION);
     for id in [a, b] {
         assert_eq!(s.item_detail(id).unwrap().unwrap().summary.copy_count, 1);
     }
@@ -125,4 +141,49 @@ fn migration_v4_adds_copy_count() {
     assert_eq!(tables, 1);
     conn.execute("INSERT INTO app_state(key, value) VALUES ('k', 'v')", []).unwrap();
     assert!(conn.execute("INSERT INTO app_state(key, value) VALUES ('k', 'w')", []).is_err(), "key is unique");
+}
+
+#[test]
+fn migration_v5_from_a_v4_file_takes_a_backup() {
+    use hikae_lib::model::{ItemKind, Payload};
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("hikae.db");
+    let key = [4u8; 32];
+    let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+    let s = Store::open(&p, &key).unwrap();
+    let note = NewItem {
+        kind: ItemKind::Text,
+        payload: Payload::Text("board note".into()),
+        color: None,
+        source_app: None,
+        secret: None,
+    };
+    let id = s.insert_or_bump(note, 1).unwrap().id;
+    let work = s.create_board("Work").unwrap().id;
+    s.add_to_board(id, work).unwrap();
+    drop(s);
+    // Take the file back to the V4 layout: no ocr.qr column, no Snippets board or key.
+    let conn = Connection::open(&p).unwrap();
+    conn.execute_batch(&format!(
+        "PRAGMA key = \"x'{hex}'\";
+         ALTER TABLE ocr DROP COLUMN qr;
+         DELETE FROM boards WHERE id = (SELECT CAST(value AS INTEGER) FROM app_state WHERE key = 'snippets_board');
+         DELETE FROM app_state WHERE key = 'snippets_board';
+         PRAGMA user_version = 4;"
+    ))
+    .unwrap();
+    drop(conn);
+    assert!(!d.path().join("hikae.db.bak-v4").exists());
+
+    let s = Store::open(&p, &key).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 5);
+    assert!(d.path().join("hikae.db.bak-v4").exists());
+    let boards = s.list_boards().unwrap();
+    let snippets: Vec<_> = boards.iter().filter(|b| b.is_snippets).collect();
+    assert_eq!(snippets.len(), 1);
+    assert_eq!(snippets[0].name, "Snippets");
+    assert!(snippets[0].is_system);
+    assert_eq!(s.snippets_board_id().unwrap(), Some(snippets[0].id));
+    assert_eq!(s.board_item_ids(work).unwrap(), vec![id]);
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.board_ids, vec![work]);
 }

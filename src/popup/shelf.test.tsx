@@ -20,6 +20,7 @@ const board = (id: number, name: string, over: Partial<Board> = {}): Board => ({
   name,
   position: id,
   isSystem: false,
+  isSnippets: false,
   itemCount: 0,
   ...over,
 });

@@ -72,7 +72,7 @@ fn fts_row(t: &TempStore, id: i64) -> (String, String) {
 }
 
 fn pinned_id(s: &Store) -> i64 {
-    s.list_boards().unwrap().into_iter().find(|b| b.is_system).unwrap().id
+    s.list_boards().unwrap().into_iter().find(|b| b.is_system && !b.is_snippets).unwrap().id
 }
 
 /// Everything the pass may touch, as text, for comparing two stores or two runs.

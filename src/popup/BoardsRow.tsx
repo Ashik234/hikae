@@ -1,9 +1,8 @@
+import { orderedBoards } from '../lib/boards';
 import { usePopupStore } from '../store';
-import type { Board } from '../types';
 
-/** Pinned first, then user boards in their stored order. */
-export const orderedBoards = (boards: Board[]): Board[] =>
-  [...boards].sort((a, b) => Number(b.isSystem) - Number(a.isSystem) || a.position - b.position);
+/** Re-exported for the keyboard code: Pinned first, then by stored position. */
+export { orderedBoards };
 
 /** Selecting the active board again clears the filter. */
 export const toggleBoard = (id: number) => {
