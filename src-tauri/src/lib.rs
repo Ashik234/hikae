@@ -229,8 +229,31 @@ fn install_panic_hook() {
     }));
 }
 
-fn profile_override() -> Option<PathBuf> {
-    std::env::var_os(PROFILE_DIR_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
+/// What [`PROFILE_DIR_ENV`] asked for.
+#[derive(Debug, PartialEq)]
+pub enum ProfileDir {
+    /// Unset or empty: the normal profile.
+    Default,
+    /// An absolute directory that exists now (created if it was missing).
+    Override(PathBuf),
+    /// Set but unusable; the reason never names the path.
+    Rejected(&'static str),
+}
+
+/// Validates the raw [`PROFILE_DIR_ENV`] value, creating the directory when it is missing.
+pub fn check_profile_dir(raw: Option<std::ffi::OsString>) -> ProfileDir {
+    let Some(raw) = raw.filter(|v| !v.is_empty()) else { return ProfileDir::Default };
+    let dir = PathBuf::from(raw);
+    if !dir.is_absolute() {
+        return ProfileDir::Rejected("not an absolute path");
+    }
+    if dir.exists() && !dir.is_dir() {
+        return ProfileDir::Rejected("not a directory");
+    }
+    if std::fs::create_dir_all(&dir).is_err() {
+        return ProfileDir::Rejected("cannot be created");
+    }
+    ProfileDir::Override(dir)
 }
 
 /// Native error dialog for failures before any window exists.
@@ -242,10 +265,18 @@ fn show_fatal_message(text: &str) {
     }
 }
 
-fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
-    let paths = profile_paths(profile_dir, &app.path().data_dir()?, &app.path().local_data_dir()?);
-    if profile_dir.is_some() {
-        log::info!("using the profile override from {PROFILE_DIR_ENV}");
+fn setup(app: &mut tauri::App, profile_dir: &ProfileDir) -> Result<(), Box<dyn std::error::Error>> {
+    let override_dir = match profile_dir {
+        ProfileDir::Override(dir) => Some(dir.as_path()),
+        _ => None,
+    };
+    let paths = profile_paths(override_dir, &app.path().data_dir()?, &app.path().local_data_dir()?);
+    match profile_dir {
+        ProfileDir::Override(_) => log::info!("using the profile override from {PROFILE_DIR_ENV}"),
+        ProfileDir::Rejected(reason) => {
+            log::warn!("{PROFILE_DIR_ENV} ignored ({reason}); using the normal profile");
+        }
+        ProfileDir::Default => {}
     }
     let settings_path = paths.settings_file;
     let db_dir = paths.db_dir;
@@ -286,7 +317,7 @@ fn setup(app: &mut tauri::App, profile_dir: Option<&Path>) -> Result<(), Box<dyn
     app.manage(RecoveredFlag(recovered));
     app.manage(SettingsState { settings: RwLock::new(loaded), path: settings_path, can_save });
     app.manage(commands::RegistryWrites(commands::registry_writes_allowed(
-        profile_dir.is_some(),
+        !matches!(profile_dir, ProfileDir::Default),
         cfg!(debug_assertions),
     )));
     app.manage(PauseState::default());
@@ -389,9 +420,12 @@ fn log_builder(log_dir: Option<PathBuf>) -> tauri_plugin_log::Builder {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     install_panic_hook();
-    let profile_dir = profile_override();
+    let profile_dir = check_profile_dir(std::env::var_os(PROFILE_DIR_ENV));
     // Only the override's folders matter here; the default ones need the app's paths.
-    let override_paths = profile_dir.as_deref().map(|d| profile_paths(Some(d), d, d));
+    let override_paths = match &profile_dir {
+        ProfileDir::Override(d) => Some(profile_paths(Some(d), d, d)),
+        _ => None,
+    };
     if let Some(dir) = override_paths.as_ref().and_then(|p| p.webview_dir.as_ref())
         && std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none()
     {
@@ -433,7 +467,7 @@ pub fn run() {
                 responder.respond(builder.body(body).expect("valid response"));
             });
         })
-        .setup(move |app| setup(app, profile_dir.as_deref()))
+        .setup(move |app| setup(app, &profile_dir))
         .invoke_handler(tauri::generate_handler![
             commands::search_items,
             commands::frequent_items,
@@ -495,7 +529,38 @@ mod tests {
 
     use std::path::{Path, PathBuf};
 
-    use super::{format_panic, log_levels, profile_paths};
+    use std::ffi::OsString;
+
+    use super::{ProfileDir, check_profile_dir, format_panic, log_levels, profile_paths};
+
+    #[test]
+    fn no_or_empty_profile_variable_is_the_default() {
+        assert_eq!(check_profile_dir(None), ProfileDir::Default);
+        assert_eq!(check_profile_dir(Some(OsString::new())), ProfileDir::Default);
+    }
+
+    #[test]
+    fn a_relative_profile_dir_is_rejected() {
+        assert_eq!(check_profile_dir(Some("prof".into())), ProfileDir::Rejected("not an absolute path"));
+    }
+
+    #[test]
+    fn a_file_is_not_a_profile_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("f.txt");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(check_profile_dir(Some(file.clone().into_os_string())), ProfileDir::Rejected("not a directory"));
+        let under = file.join("sub");
+        assert_eq!(check_profile_dir(Some(under.into_os_string())), ProfileDir::Rejected("cannot be created"));
+    }
+
+    #[test]
+    fn a_new_absolute_profile_dir_is_created_and_used() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("new").join("sub");
+        assert_eq!(check_profile_dir(Some(dir.clone().into_os_string())), ProfileDir::Override(dir.clone()));
+        assert!(dir.is_dir());
+    }
 
     #[test]
     fn panic_message_has_no_payload() {

@@ -196,6 +196,11 @@
   opacity: 1;
 }
 
+.viewer-row-copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .viewer-ocr-actions {
   display: flex;
   gap: 8px;

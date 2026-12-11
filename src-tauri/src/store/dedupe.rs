@@ -17,6 +17,9 @@ pub struct DedupeReport {
     pub rehashed: usize,
 }
 
+/// Text bytes read under one store lock; a batch ends after the row that reaches it.
+const READ_BYTE_BUDGET: usize = 8 * 1024 * 1024;
+
 /// A text item as read at the start of the pass.
 struct Read {
     id: i64,
@@ -57,7 +60,7 @@ impl Store {
         let batch = batch.max(1);
         let expired = self.delete_expired_secrets(now_ms)?.len();
         let mut report = DedupeReport { expired, ..DedupeReport::default() };
-        let items = self.read_text_items(batch)?;
+        let (items, _) = self.read_text_items(batch, READ_BYTE_BUDGET)?;
         let mut groups: HashMap<[u8; 32], Vec<usize>> = HashMap::new();
         for (i, item) in items.iter().enumerate() {
             groups.entry(item.new).or_default().push(i);
@@ -113,11 +116,14 @@ impl Store {
         Ok(report)
     }
 
-    /// Every text item that is not truncated, `batch` rows per lock. Each text is hashed as
-    /// it is read, so only one is held at a time (a text can be 1 MB).
-    fn read_text_items(&self, batch: usize) -> Result<Vec<Read>, StoreError> {
+    /// Every text item that is not truncated, at most `batch` rows and about `byte_budget`
+    /// bytes of text per lock (a batch ends after the row that reaches the budget, so every
+    /// batch reads at least one row). Each text is hashed as it is read, so only one is held
+    /// at a time (a text can be 1 MB). Returns the items and how many batches read rows.
+    fn read_text_items(&self, batch: usize, byte_budget: usize) -> Result<(Vec<Read>, usize), StoreError> {
         let mut out: Vec<Read> = Vec::new();
         let mut after = 0i64;
+        let mut batches = 0;
         loop {
             let conn = self.conn.lock().unwrap();
             let mut stmt = conn.prepare(
@@ -126,19 +132,26 @@ impl Store {
                    AND json_extract(meta_json, '$.truncated') IS NOT 1
                  ORDER BY id LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![after, batch as i64], |r| {
-                Ok(Read { id: r.get(0)?, new: text_hash(&r.get::<_, String>(1)?), old: r.get(2)? })
-            })?;
-            let before = out.len();
-            for row in rows {
-                out.push(row?);
+            let mut rows = stmt.query(params![after, batch as i64])?;
+            let mut bytes = 0usize;
+            let mut read = 0usize;
+            while let Some(r) = rows.next()? {
+                let text: String = r.get(1)?;
+                bytes = bytes.saturating_add(text.len());
+                let item = Read { id: r.get(0)?, new: text_hash(&text), old: r.get(2)? };
+                after = item.id;
+                out.push(item);
+                read += 1;
+                if bytes >= byte_budget {
+                    break;
+                }
             }
-            match out[before..].last() {
-                Some(last) => after = last.id,
-                None => break,
+            if read == 0 {
+                break;
             }
+            batches += 1;
         }
-        Ok(out)
+        Ok((out, batches))
     }
 }
 
@@ -161,4 +174,42 @@ fn merge_newest(tx: &Transaction, members: &[(i64, i64)]) -> Result<(i64, usize)
         }
     }
     Ok((survivor, merged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ItemKind, Payload};
+    use crate::store::items::NewItem;
+
+    fn store_with(texts: &[&str]) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("hikae.db"), &[7; 32]).unwrap();
+        for (i, t) in texts.iter().enumerate() {
+            let item = NewItem { kind: ItemKind::Text, payload: Payload::Text((*t).into()), color: None, source_app: None, secret: None };
+            s.insert_or_bump(item, i as i64 + 1).unwrap();
+        }
+        (dir, s)
+    }
+
+    #[test]
+    fn read_stops_a_batch_at_the_byte_budget() {
+        let (_d, s) = store_with(&["aaaa", "bbbb", "cccc", "dddd", "eeee"]);
+        let (items, batches) = s.read_text_items(500, 8).unwrap();
+        assert_eq!((items.len(), batches), (5, 3));
+    }
+
+    #[test]
+    fn a_row_over_the_budget_is_read_alone() {
+        let (_d, s) = store_with(&["aaaa", "bbbb", "cccc"]);
+        let (items, batches) = s.read_text_items(500, 1).unwrap();
+        assert_eq!((items.len(), batches), (3, 3));
+    }
+
+    #[test]
+    fn row_cap_still_applies() {
+        let (_d, s) = store_with(&["aaaa", "bbbb", "cccc", "dddd", "eeee"]);
+        let (items, batches) = s.read_text_items(2, usize::MAX).unwrap();
+        assert_eq!((items.len(), batches), (5, 3));
+    }
 }

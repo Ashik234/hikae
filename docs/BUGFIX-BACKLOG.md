@@ -8,7 +8,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Key recovery runs on any DPAPI failure, transient ones included, and runs automatically; the spec says Hikae "offers" a fresh start. Retry once first.
 - [x] Set `PRAGMA secure_delete = ON` (tools batch, Z3).
 - [ ] The img protocol spawns one OS thread per request; use `spawn_blocking`.
-- [ ] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
+- [x] Reject a relative or invalid `HIKAE_PROFILE_DIR` (when launched from autostart, the working directory is System32).
 - [x] Updater: a failed install retries hourly with a full re-download (no backoff).
 - [x] Background update download/install failure is now shown in About (v0.1.3).
 - [x] Tray: "Install Hikae X.Y.Z" gives no visible feedback during the download or on failure. Consider opening About.
@@ -63,7 +63,7 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 
 - [ ] FTS MATCH search path has no explicit secret filter (harmless today: every secret's FTS columns are empty).
 - [x] Viewer text list: Home/End jump to the first/last row (tools batch, Z2).
-- [ ] Viewer text list: the per-line copy buttons are mouse-only.
+- [x] Viewer text list: the per-line copy buttons are mouse-only.
 - [ ] Quick paste: the skip when Hikae is in front returns a ClipboardOnly outcome.
 - [ ] Collect:
   - an adopted item added to a board mid-session keeps being appended to;
@@ -78,4 +78,4 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
 - [ ] Y1–Y3 test gaps: no `pgp(201)` or mid-document PGP tests; no test for a fragment-only removal combined with `&&`.
 - [x] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. Fixed in the tools batch (Z4): `temp_store()` retries any error, on a fresh dir each time.
 - [ ] `stop_paste_queue` can block briefly while a re-arm is running (bounded).
-- [ ] Dedupe cleanup pass holds the store lock while hashing a batch (up to 500 texts × 1 MB); add a byte budget per batch.
+- [x] Dedupe cleanup pass holds the store lock while hashing a batch (up to 500 texts × 1 MB); add a byte budget per batch.

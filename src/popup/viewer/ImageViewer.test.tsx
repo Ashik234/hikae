@@ -416,6 +416,49 @@ test('home_end_outside_text_list_still_flip_images', async () => {
   expect(usePopupStore.getState().viewerItemId).toBe(1);
 });
 
+const activeCopy = (panel: HTMLElement) =>
+  panel.querySelector<HTMLElement>('.viewer-row.active .viewer-row-copy') as HTMLElement;
+
+test('tab_from_text_list_focuses_the_active_line_copy_button', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}');
+  expect(within(panel).getByRole('listbox')).toHaveFocus();
+  await userEvent.keyboard('{ArrowDown}{Tab}');
+  expect(activeCopy(panel)).toHaveFocus();
+  expect(activeCopy(panel).closest('.viewer-row')).toBe(rows(panel)[1]);
+});
+
+test('enter_on_line_copy_button_copies_the_line', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}{Tab}{Enter}');
+  await vi.waitFor(() => expect(called('copy_text')[0]?.args).toEqual({ text: 'alpha one' }));
+  expect(called('paste_item')).toHaveLength(0);
+  expect(activeCopy(panel)).toHaveTextContent('Copied');
+});
+
+test('space_on_line_copy_button_copies_the_line', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}{Tab} ');
+  await vi.waitFor(() => expect(called('copy_text')[0]?.args).toEqual({ text: 'alpha one' }));
+  expect(called('paste_item')).toHaveLength(0);
+  expect(usePopupStore.getState().viewerOpen).toBe(true);
+  expect(activeCopy(panel)).toHaveTextContent('Copied');
+});
+
+test('shift_tab_from_copy_button_returns_to_the_list', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}{Tab}');
+  expect(activeCopy(panel)).toHaveFocus();
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(within(panel).getByRole('listbox')).toHaveFocus();
+});
+
+test('tab_from_copy_button_leaves_the_panel', async () => {
+  const panel = await openPanel();
+  await userEvent.keyboard('{Tab}{Tab}{Tab}');
+  expect(panel.contains(document.activeElement)).toBe(false);
+});
+
 test('no_nested_interactive', async () => {
   const panel = await openPanel();
   expect(panel.querySelectorAll('[role="option"] button')).toHaveLength(0);

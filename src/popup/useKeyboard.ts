@@ -213,11 +213,18 @@ function handleViewerKey(e: KeyboardEvent) {
     case 'Tab':
       e.preventDefault(); // no stray focus on the strip buttons
       if (s.viewerPanelOpen) {
-        // Tab goes into the text panel's list and back out; nothing else takes focus.
+        // Tab order: the list, the active line's copy button, out. Shift+Tab goes back.
         const list = document.querySelector<HTMLElement>('.viewer-ocr-text[role="listbox"]');
+        const copyBtn = list?.querySelector<HTMLElement>('.viewer-row.active .viewer-row-copy') ?? null;
+        const at = document.activeElement;
         if (list) {
-          if (document.activeElement === list) list.blur();
-          else list.focus();
+          if (at === copyBtn && copyBtn) {
+            if (e.shiftKey) list.focus();
+            else copyBtn.blur();
+          } else if (at === list) {
+            if (e.shiftKey || !copyBtn) list.blur();
+            else copyBtn.focus();
+          } else list.focus();
         }
       }
       break;

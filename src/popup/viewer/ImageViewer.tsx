@@ -161,6 +161,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   };
   // Keys the list uses stop here, so the viewer's own handler (flip, paste, close) never sees them.
   const onListKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return;
     switch (e.key) {
       case 'ArrowDown':
@@ -227,7 +228,14 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
                     type="button"
                     className="viewer-row-copy"
                     aria-label="Copy line"
+                    tabIndex={-1}
                     onMouseDown={keepFocus}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!e.repeat) void copy(key, line.text);
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
                       void copy(key, line.text);
