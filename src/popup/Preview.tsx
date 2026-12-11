@@ -37,7 +37,7 @@ function QrView({ id }: { id: number }) {
       .then((svg) => !stale && setState({ svg }))
       .catch((err) => {
         if (stale) return;
-        setState({ error: err === 'too long' ? QR_TOO_LONG : 'Couldn’t make a QR code' });
+        setState({ error: err === 'too long' ? QR_TOO_LONG : "Couldn't make a QR code" });
       });
     return () => {
       stale = true;

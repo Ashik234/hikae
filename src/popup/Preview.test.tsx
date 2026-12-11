@@ -279,4 +279,11 @@ describe('QR code', () => {
     await userEvent.click(screen.getByRole('button', { name: 'QR' }));
     expect(await screen.findByRole('img', { name: 'QR code' })).toBeTruthy();
   });
+
+  test('qr_other_error_shows_generic_text', async () => {
+    qrImpl = () => Promise.reject('boom');
+    await show('text', 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'QR' }));
+    expect(await screen.findByText("Couldn't make a QR code")).toBeTruthy();
+  });
 });
