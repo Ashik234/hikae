@@ -38,6 +38,27 @@ pub(crate) fn payload_formats(p: &Payload) -> Result<Vec<(u32, Vec<u8>)>, ClipEr
     })
 }
 
+/// Clipboard formats with their bytes, as [`payload_formats`] gives them.
+pub(crate) type FormatList = Vec<(u32, Vec<u8>)>;
+
+/// The paste queue's split of [`payload_formats`]: `(immediate, delayed)`. Immediate formats
+/// are small flags set with their data when the item is armed: Explorer's shell views (the
+/// desktop too) read "Preferred DropEffect" on every clipboard change to grey out cut
+/// files, and a delayed one would be rendered without anyone pasting. Delayed formats are
+/// the content, announced without data and rendered when an app pastes.
+pub(crate) fn split_immediate(formats: FormatList) -> (FormatList, FormatList) {
+    let effect = registered().preferred_drop_effect;
+    formats.into_iter().partition(|(f, _)| effect != 0 && *f == effect)
+}
+
+/// Whether a render of `fmt` while `armed` is the queue's armed item means an app is
+/// pasting it: for files only CF_HDROP (other readers ask for side formats), for text and
+/// images any of their formats. A format that is not armed never counts.
+pub(crate) fn counts_as_paste(fmt: u32, armed: &[(u32, Vec<u8>)]) -> bool {
+    let has = |want: u32| armed.iter().any(|(f, _)| *f == want);
+    has(fmt) && (!has(CF_HDROP) || fmt == CF_HDROP)
+}
+
 /// CF_DIB bytes for a stored PNG; `E_INVALIDARG` if it cannot be decoded (within the size
 /// limits).
 fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, ClipError> {
@@ -137,7 +158,8 @@ fn write_formats_if(formats: &[(u32, &[u8])], expect_seq: Option<u32>) -> Result
 }
 
 /// Delayed rendering (the paste queue): empties the clipboard as `owner`, announces
-/// `formats` without data and sets the [`private_markers`] with data. With `only_if_owner`
+/// `formats` without data and sets `immediate` (see [`split_immediate`]) and the
+/// [`private_markers`] with data. With `only_if_owner`
 /// nothing changes unless `owner` still owns the clipboard (checked with it open), and the
 /// result is `Ok(None)`. `on_emptied` runs right after `EmptyClipboard`. Records the
 /// sequence like [`write_formats`]. Call on `owner`'s thread: the waits for the in-process
@@ -145,6 +167,7 @@ fn write_formats_if(formats: &[(u32, &[u8])], expect_seq: Option<u32>) -> Result
 pub(crate) fn write_delayed(
     owner: HWND,
     formats: &[u32],
+    immediate: &[(u32, &[u8])],
     only_if_owner: bool,
     on_emptied: impl FnOnce(),
 ) -> Result<Option<u32>, ClipError> {
@@ -163,6 +186,9 @@ pub(crate) fn write_delayed(
         on_emptied();
         for &fmt in formats {
             announce(fmt)?;
+        }
+        for &(fmt, data) in immediate {
+            set_data(fmt, data)?;
         }
         for (fmt, data) in private_markers() {
             set_data(fmt, &data)?;
@@ -348,6 +374,54 @@ mod tests {
 
         let broken = Payload::Image { png: vec![1, 2, 3], width: 1, height: 1 };
         assert!(payload_formats(&broken).is_err());
+    }
+
+    fn png_2x1() -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
+
+    fn ids(formats: &[(u32, Vec<u8>)]) -> Vec<u32> {
+        formats.iter().map(|(f, _)| *f).collect()
+    }
+
+    /// The queue announces only the content: a file item's delayed set is CF_HDROP alone,
+    /// and Preferred DropEffect goes on at once with its data.
+    #[test]
+    fn queue_delays_only_the_content_formats() {
+        let paths = vec![PathBuf::from(r"C:\a b.txt")];
+        let (immediate, delayed) = split_immediate(payload_formats(&Payload::Files(paths.clone())).unwrap());
+        assert_eq!(ids(&delayed), [CF_HDROP]);
+        assert_eq!(delayed[0].1, drop_files_bytes(&paths));
+        assert_eq!(immediate, [(registered().preferred_drop_effect, vec![1, 0, 0, 0])]);
+
+        let (immediate, delayed) = split_immediate(payload_formats(&Payload::Text("ab".into())).unwrap());
+        assert!(immediate.is_empty());
+        assert_eq!(ids(&delayed), [CF_UNICODETEXT]);
+
+        let image = Payload::Image { png: png_2x1(), width: 2, height: 1 };
+        let (immediate, delayed) = split_immediate(payload_formats(&image).unwrap());
+        assert!(immediate.is_empty());
+        assert_eq!(ids(&delayed), [registered().png, CF_DIB]);
+    }
+
+    #[test]
+    fn only_a_content_render_counts_as_a_paste() {
+        let effect = registered().preferred_drop_effect;
+        let files = payload_formats(&Payload::Files(vec![PathBuf::from(r"C:\a.txt")])).unwrap();
+        assert!(counts_as_paste(CF_HDROP, &files));
+        assert!(!counts_as_paste(effect, &files), "a shell view checking for cut files");
+        assert!(!counts_as_paste(CF_UNICODETEXT, &files), "not armed");
+
+        let text = payload_formats(&Payload::Text("ab".into())).unwrap();
+        assert!(counts_as_paste(CF_UNICODETEXT, &text));
+        assert!(!counts_as_paste(CF_HDROP, &text));
+
+        let image = payload_formats(&Payload::Image { png: png_2x1(), width: 2, height: 1 }).unwrap();
+        assert!(counts_as_paste(registered().png, &image));
+        assert!(counts_as_paste(CF_DIB, &image));
     }
 
     #[test]

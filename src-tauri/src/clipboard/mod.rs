@@ -22,7 +22,9 @@ pub use owner::owner_exe;
 pub use read::{ClipHeader, RawClip, ReadOutcome, read_clipboard, read_clipboard_gated};
 pub use watcher::spawn_watcher;
 pub use write::{write_file_drop, write_payload, write_text, write_text_if_unchanged};
-pub(crate) use write::{payload_formats, render_all_delayed, render_delayed, write_delayed};
+pub(crate) use write::{
+    counts_as_paste, payload_formats, render_all_delayed, render_delayed, split_immediate, write_delayed,
+};
 
 #[derive(thiserror::Error, Debug)]
 pub enum ClipError {

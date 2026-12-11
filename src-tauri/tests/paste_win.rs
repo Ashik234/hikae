@@ -10,7 +10,9 @@ use hikae_lib::model::Payload;
 use hikae_lib::paste::{PasteOutcome, send_paste};
 use hikae_lib::queue::{self, QueueHooks};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
 };
@@ -107,7 +109,8 @@ impl Drop for StopQueue {
 }
 
 /// The queue renders a file item with the same formats as a direct paste, so it pastes as
-/// files: once armed, the clipboard offers CF_HDROP.
+/// files: once armed, the clipboard offers CF_HDROP. Reading "Preferred DropEffect", as
+/// Explorer's shell views do on every clipboard change, must not count as a paste.
 #[test]
 #[ignore]
 fn queue_arms_a_file_item_as_hdrop() {
@@ -127,4 +130,17 @@ fn queue_arms_a_file_item_as_hdrop() {
     assert!(status.active);
     // SAFETY: plain Win32 query; it does not open the clipboard or ask for a render.
     assert!(unsafe { IsClipboardFormatAvailable(CF_HDROP) }.is_ok(), "CF_HDROP is offered");
+
+    // SAFETY: the clipboard is opened, read and closed on this thread.
+    let effect_read = unsafe {
+        let effect = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+        OpenClipboard(None).expect("open clipboard");
+        let data = GetClipboardData(effect);
+        let _ = CloseClipboard();
+        data.is_ok()
+    };
+    assert!(effect_read, "Preferred DropEffect is set");
+    // Longer than the queue's 300 ms settle window: a counted render would have moved on.
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(queue::status().next, 1, "still on the file item");
 }

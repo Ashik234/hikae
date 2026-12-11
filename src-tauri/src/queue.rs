@@ -136,6 +136,13 @@ pub fn step(state: &mut QueueState, ev: QueueEvent) -> QueueAction {
     }
 }
 
+/// The event a render of `fmt` gives while `armed` (the armed item's delayed formats) is on
+/// the clipboard: [`QueueEvent::Rendered`] only when it means an app is pasting the item (a
+/// file item: CF_HDROP only); `None` for a side format that some reader merely inspects.
+fn render_event(fmt: u32, armed: &[(u32, Vec<u8>)]) -> Option<QueueEvent> {
+    clipboard::counts_as_paste(fmt, armed).then_some(QueueEvent::Rendered)
+}
+
 /// Moves on to the next item, or finishes after the last.
 fn advance(state: &mut QueueState) -> QueueAction {
     if state.current + 1 < state.total {
@@ -529,10 +536,13 @@ impl Ctx {
             }
         };
         let formats = clipboard::payload_formats(&payload).map_err(|_| ArmError::Failed("item unreadable"))?;
-        let fmts: Vec<u32> = formats.iter().map(|(f, _)| *f).collect();
-        let mut prepared = Some(formats);
+        // Flags go on with their data; only the content is rendered on request.
+        let (immediate, delayed) = clipboard::split_immediate(formats);
+        let fmts: Vec<u32> = delayed.iter().map(|(f, _)| *f).collect();
+        let immediate: Vec<(u32, &[u8])> = immediate.iter().map(|(f, d)| (*f, d.as_slice())).collect();
+        let mut prepared = Some(delayed);
         self.update(|s| s.arming = true);
-        let written = clipboard::write_delayed(self.hwnd, &fmts, self.armed.get(), || {
+        let written = clipboard::write_delayed(self.hwnd, &fmts, &immediate, self.armed.get(), || {
             *self.formats.borrow_mut() = prepared.take().unwrap_or_default();
             self.rendered.borrow_mut().clear();
         });
@@ -559,11 +569,13 @@ impl Ctx {
         Ok(())
     }
 
-    /// WM_RENDERFORMAT: an app has the clipboard open and waits for `fmt`.
+    /// WM_RENDERFORMAT: an app has the clipboard open and waits for `fmt`. Only a render
+    /// that means a paste (see [`render_event`]) moves the queue on.
     fn render_one(&self, fmt: u32) {
-        let ok = {
+        let (ok, event) = {
             let formats = self.formats.borrow();
-            match formats.iter().find(|(f, _)| *f == fmt) {
+            let event = render_event(fmt, &formats);
+            let ok = match formats.iter().find(|(f, _)| *f == fmt) {
                 Some((_, data)) => match clipboard::render_delayed(fmt, data) {
                     Ok(()) => true,
                     Err(e) => {
@@ -572,11 +584,14 @@ impl Ctx {
                     }
                 },
                 None => false,
-            }
+            };
+            (ok, event)
         };
         if ok {
             self.rendered.borrow_mut().push(fmt);
-            self.handle(QueueEvent::Rendered, "");
+            if let Some(ev) = event {
+                self.handle(ev, "");
+            }
         }
     }
 
@@ -695,6 +710,36 @@ mod tests {
 
     fn state(total: usize, current: usize) -> QueueState {
         QueueState { total, current, ..QueueState::default() }
+    }
+
+    /// What the window procedure does for a WM_RENDERFORMAT of `fmt`, minus the clipboard.
+    fn render(s: &mut QueueState, fmt: u32, armed: &[(u32, Vec<u8>)]) -> QueueAction {
+        render_event(fmt, armed).map_or(QueueAction::None, |ev| step(s, ev))
+    }
+
+    /// Explorer's shell views read side formats on every clipboard change; only a CF_HDROP
+    /// render (a real paste) moves a queue past a file item.
+    #[test]
+    fn a_side_format_render_does_not_advance_past_a_file_item() {
+        let files = Payload::Files(vec![std::path::PathBuf::from(r"C:\a b.txt")]);
+        let all = clipboard::payload_formats(&files).unwrap();
+        let (immediate, delayed) = clipboard::split_immediate(all.clone());
+        let (hdrop, effect) = (delayed[0].0, immediate[0].0);
+        let fresh = QueueState::new(2);
+        for armed in [&delayed, &all] {
+            let mut s = fresh;
+            for fmt in [effect, 1 /* CF_TEXT */, 13 /* CF_UNICODETEXT */, 0xC0FF] {
+                assert_eq!(render(&mut s, fmt, armed), QueueAction::None, "format {fmt}");
+                assert_eq!(s, fresh, "format {fmt} left the state alone");
+            }
+            assert_eq!(render(&mut s, hdrop, armed), QueueAction::StartSettle);
+            assert_eq!(step(&mut s, QueueEvent::SettleElapsed), QueueAction::ArmNext(1));
+        }
+
+        // A text item: its format still counts, as before.
+        let text = clipboard::payload_formats(&Payload::Text("x".into())).unwrap();
+        let mut s = QueueState::new(2);
+        assert_eq!(render(&mut s, 13, &text), QueueAction::StartSettle);
     }
 
     #[test]
