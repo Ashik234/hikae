@@ -14,6 +14,8 @@ use crate::privacy::PrivacyFlags;
 pub const CF_UNICODETEXT: u32 = 13;
 pub const CF_DIB: u32 = 8;
 pub const CF_DIBV5: u32 = 17;
+/// A list of files (a DROPFILES block).
+pub const CF_HDROP: u32 = 15;
 
 /// Registered (named) clipboard format IDs, registered once per process.
 pub struct Registered {
@@ -22,6 +24,8 @@ pub struct Registered {
     pub can_upload_cloud: u32,
     pub viewer_ignore: u32,
     pub png: u32,
+    /// "Preferred DropEffect": a DWORD telling a paste to copy or move the dropped files.
+    pub preferred_drop_effect: u32,
 }
 
 pub fn registered() -> &'static Registered {
@@ -32,6 +36,7 @@ pub fn registered() -> &'static Registered {
         can_upload_cloud: register("CanUploadToCloudClipboard"),
         viewer_ignore: register("Clipboard Viewer Ignore"),
         png: register("PNG"),
+        preferred_drop_effect: register("Preferred DropEffect"),
     })
 }
 

@@ -25,7 +25,7 @@ beforeEach(() => {
       if (cmd === 'item_detail') {
         const id = (args as { id: number }).id;
         const summary = usePopupStore.getState().items.find((i) => i.id === id) as ItemSummary;
-        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null };
+        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: null };
       }
       return null;
     },

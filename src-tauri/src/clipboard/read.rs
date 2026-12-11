@@ -1,10 +1,14 @@
-//! Reading the clipboard: text, image (PNG / DIBV5 / DIB), privacy flags, source app.
+//! Reading the clipboard: text, image (PNG / DIBV5 / DIB), a file list, privacy flags,
+//! source app.
 
 use std::convert::Infallible;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 
 use windows::Win32::System::DataExchange::{GetClipboardOwner, GetClipboardSequenceNumber};
 
-use super::formats::{CF_DIB, CF_DIBV5, CF_UNICODETEXT, read_flags, registered, with_global};
+use super::formats::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT, read_flags, registered, with_global};
 use super::{ClipError, OpenGuard, lock_clipboard, owner};
 use crate::imaging::{self, MAX_DECODED_RGBA_BYTES};
 use crate::privacy::PrivacyFlags;
@@ -14,6 +18,9 @@ use crate::privacy::PrivacyFlags;
 pub struct RawClip {
     pub text: Option<String>,
     pub image: Option<image::RgbaImage>,
+    /// The copied files (CF_HDROP), in order. The capture uses them only when there is no
+    /// text and no image.
+    pub files: Option<Vec<PathBuf>>,
     pub flags: PrivacyFlags,
     pub source_exe: Option<String>,
     pub sequence: u32,
@@ -79,6 +86,7 @@ pub fn read_clipboard_gated<T>(
     }
     let text = with_global(CF_UNICODETEXT, utf16z_to_string);
     let image = read_image_block();
+    let files = with_global(CF_HDROP, parse_drop_files).flatten();
     drop(open);
     drop(lock);
 
@@ -88,6 +96,7 @@ pub fn read_clipboard_gated<T>(
             RawImage::Png(b) => imaging::decode_png(&b),
             RawImage::Dib(b) => decode_dib(&b),
         }),
+        files,
         flags,
         source_exe,
         sequence,
@@ -137,6 +146,60 @@ fn utf16z_to_string(b: &[u8]) -> String {
         .take_while(|&u| u != 0)
         .collect();
     String::from_utf16_lossy(&units)
+}
+
+/// The paths of a DROPFILES block (CF_HDROP), in order. The block is untrusted: `None` when
+/// the header is shorter than its 20 bytes or `pFiles` points outside the block. Names are
+/// UTF-16 when `fWide` is set, else ANSI (the system code page). A last name without its NUL
+/// is dropped, and the list ends at an empty name or the end of the block.
+pub(super) fn parse_drop_files(b: &[u8]) -> Option<Vec<PathBuf>> {
+    const HEADER: usize = 20;
+    let p_files = usize::try_from(u32_at(b, 0)?).ok()?;
+    let wide = u32_at(b, 16)? != 0;
+    if p_files < HEADER {
+        return None;
+    }
+    let list = b.get(p_files..)?;
+    let mut paths = Vec::new();
+    if wide {
+        let units: Vec<u16> = list.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+        let mut names = units.split(|&u| u == 0);
+        names.next_back(); // after the last NUL: empty, or an unterminated name
+        for name in names {
+            if name.is_empty() {
+                break;
+            }
+            paths.push(PathBuf::from(OsString::from_wide(name)));
+        }
+    } else {
+        let mut names = list.split(|&c| c == 0);
+        names.next_back(); // after the last NUL: empty, or an unterminated name
+        for name in names {
+            if name.is_empty() {
+                break;
+            }
+            if let Some(units) = ansi_to_wide(name) {
+                paths.push(PathBuf::from(OsString::from_wide(&units)));
+            }
+        }
+    }
+    Some(paths)
+}
+
+/// `s` (the system ANSI code page) as UTF-16; `None` if it cannot be converted.
+fn ansi_to_wide(s: &[u8]) -> Option<Vec<u16>> {
+    use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+    // The binding converts the length to i32 and panics above that.
+    if s.is_empty() || i32::try_from(s.len()).is_err() {
+        return None;
+    }
+    // SAFETY: `s` is a valid slice; the first call only measures.
+    let len = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), s, None) };
+    let mut out = vec![0u16; usize::try_from(len).ok().filter(|&n| n > 0)?];
+    // SAFETY: `out` holds the measured length.
+    let written = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), s, Some(&mut out)) };
+    out.truncate(usize::try_from(written).ok().filter(|&n| n > 0)?);
+    Some(out)
 }
 
 const BI_RGB: u32 = 0;
@@ -358,6 +421,71 @@ mod tests {
         let dims = imaging::png_dimensions(&png_8k);
         assert!(matches!(check_block(&png_8k, dims), ImageBlock::Copied(b) if b == png_8k));
         assert!(matches!(check_block(b"junk", None), ImageBlock::Unreadable));
+    }
+
+    /// A DROPFILES header with `p_files` and `wide`, followed by `names`.
+    fn drop_block(p_files: u32, wide: bool, names: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&p_files.to_le_bytes());
+        b.extend_from_slice(&[0; 12]);
+        b.extend_from_slice(&u32::from(wide).to_le_bytes());
+        b.extend_from_slice(names);
+        b
+    }
+
+    fn wide(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn drop_files_round_trip_keeps_spaces_and_non_ascii() {
+        let paths: Vec<PathBuf> = [
+            r"C:\My Docs\report 2026.pdf",
+            r"D:\データ\写真 1.png",
+            r"\\srv\share\a b\c.txt",
+            r"C:\x 👍🏽\y.txt",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        let bytes = super::super::write::drop_files_bytes(&paths);
+        assert_eq!(parse_drop_files(&bytes), Some(paths));
+    }
+
+    #[test]
+    fn ansi_drop_list_parses() {
+        let b = drop_block(20, false, b"C:\\a.txt\0\0");
+        assert_eq!(parse_drop_files(&b), Some(vec![PathBuf::from(r"C:\a.txt")]));
+    }
+
+    #[test]
+    fn hostile_drop_lists() {
+        let two = wide("C:\\a\0C:\\b\0\0");
+        assert_eq!(parse_drop_files(&drop_block(20, true, &two)).map(|v| v.len()), Some(2), "well formed");
+        let beyond = drop_block(20 + two.len() as u32 + 1, true, &two);
+        assert_eq!(parse_drop_files(&beyond), None, "pFiles beyond the block");
+        assert_eq!(parse_drop_files(&drop_block(u32::MAX, true, &two)), None, "pFiles far beyond");
+        assert_eq!(parse_drop_files(&drop_block(8, true, &two)), None, "pFiles inside the header");
+        assert_eq!(parse_drop_files(&drop_block(20, true, &[0, 0])), Some(vec![]), "empty list");
+        assert_eq!(parse_drop_files(&drop_block(20, true, &[])), Some(vec![]), "no list at all");
+        let unterminated = wide("C:\\a\0C:\\b");
+        assert_eq!(
+            parse_drop_files(&drop_block(20, true, &unterminated)),
+            Some(vec![PathBuf::from(r"C:\a")]),
+            "an unterminated last name is dropped"
+        );
+        let mut odd = wide("C:\\a\0");
+        odd.push(b'x');
+        assert_eq!(parse_drop_files(&drop_block(20, true, &odd)), Some(vec![PathBuf::from(r"C:\a")]), "odd byte");
+        assert_eq!(parse_drop_files(&drop_block(20, false, b"C:\\a")), Some(vec![]), "unterminated ANSI name");
+        let full = drop_block(20, true, &two);
+        for len in 0..20 {
+            assert_eq!(parse_drop_files(&full[..len]), None, "shorter than 20 bytes ({len})");
+        }
+        // Every truncation of a valid block parses without panicking.
+        for len in 20..full.len() {
+            assert!(parse_drop_files(&full[..len]).is_some_and(|v| v.len() <= 2), "{len}");
+        }
     }
 
     #[test]

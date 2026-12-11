@@ -130,7 +130,7 @@ pub fn join_texts(payloads: &[Payload]) -> Option<String> {
         .iter()
         .map(|p| match p {
             Payload::Text(s) => Some(s.as_str()),
-            Payload::Image { .. } => None,
+            Payload::Image { .. } | Payload::Files(_) => None,
         })
         .collect::<Option<Vec<_>>>()
         .map(|texts| texts.join("\r\n"))

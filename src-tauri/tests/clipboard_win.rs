@@ -114,6 +114,19 @@ fn image_round_trip() {
 
 #[test]
 #[ignore]
+fn file_drop_round_trip() {
+    let paths: Vec<std::path::PathBuf> = [r"C:\My Docs\report 2026.pdf", r"D:\データ\写真 1.png", r"C:\x 👍🏽\y.txt"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    write_payload(&Payload::Files(paths.clone())).unwrap();
+    let clip = read_clipboard().unwrap();
+    assert_eq!(clip.files, Some(paths));
+    assert_eq!(clip.text, None, "files only, no text format");
+}
+
+#[test]
+#[ignore]
 fn reads_exclude_monitor_flag() {
     raw_set(&[
         (CF_UNICODETEXT, utf16z("secret")),

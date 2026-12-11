@@ -927,3 +927,106 @@ fn late_link_title_is_not_stored_after_a_duplicate_changed_the_kind() {
     s.set_link_meta(other, titled("Quarterly report"), 5).unwrap();
     assert_eq!(s.item_detail(other).unwrap().unwrap().summary.title.as_deref(), Some("Quarterly report"));
 }
+
+fn files(paths: &[std::path::PathBuf]) -> NewItem {
+    NewItem {
+        kind: ItemKind::File,
+        payload: Payload::Files(paths.to_vec()),
+        color: None,
+        source_app: Some("explorer.exe".into()),
+        secret: None,
+    }
+}
+
+fn paths(p: &[&str]) -> Vec<std::path::PathBuf> {
+    p.iter().map(std::path::PathBuf::from).collect()
+}
+
+#[test]
+fn same_files_bump_one_item() {
+    let t = temp_store();
+    let s = &t.store;
+    let list = paths(&[r"C:\Docs\a.txt", r"C:\Docs\b.txt"]);
+    let first = s.insert_or_bump(files(&list), 1).unwrap();
+    let again = s.insert_or_bump(files(&list), 2).unwrap();
+    assert!(first.is_new && !again.is_new);
+    assert_eq!(first.id, again.id);
+    let sum = s.item_detail(first.id).unwrap().unwrap().summary;
+    assert_eq!((sum.copy_count, sum.last_copied_at), (2, 2));
+    let reversed: Vec<_> = list.iter().rev().cloned().collect();
+    let other = s.insert_or_bump(files(&reversed), 3).unwrap();
+    assert!(other.is_new, "another order is another item");
+    // The same paths copied as text are a text item, not the file item.
+    let as_text = s.insert_or_bump(text(concat!(r"C:\Docs\a.txt", "\n", r"C:\Docs\b.txt")), 4).unwrap();
+    assert!(as_text.is_new);
+}
+
+#[test]
+fn file_item_summary_and_detail() {
+    let t = temp_store();
+    let s = &t.store;
+    let real = t.dir.path().join("real file.txt");
+    std::fs::write(&real, b"x").unwrap();
+    let gone = t.dir.path().join("gone.txt");
+    let list = vec![std::path::PathBuf::from(r"C:\Docs\report.pdf"), real.clone(), gone.clone()];
+    let id = s.insert_or_bump(files(&list), 1).unwrap().id;
+    let d = s.item_detail(id).unwrap().unwrap();
+    assert_eq!(d.summary.kind, ItemKind::File);
+    assert_eq!(
+        d.summary.files,
+        Some(hikae_lib::model::FileSummary {
+            first_name: "report.pdf".into(),
+            first_folder: r"C:\Docs".into(),
+            count: 3,
+            dropped: 0,
+        })
+    );
+    let entries = d.files.expect("a file item lists its files");
+    let got: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+    let want: Vec<String> = list.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    assert_eq!(got, want);
+    assert_eq!((entries[1].name.as_str(), entries[1].exists), ("real file.txt", true));
+    assert_eq!(entries[1].folder, t.dir.path().to_string_lossy());
+    assert_eq!((entries[2].name.as_str(), entries[2].exists), ("gone.txt", false));
+    // Other kinds carry no file fields.
+    let note = s.insert_or_bump(text("a note"), 2).unwrap().id;
+    let d = s.item_detail(note).unwrap().unwrap();
+    assert_eq!((d.summary.files, d.files), (None, None));
+}
+
+#[test]
+fn file_drop_over_the_cap_records_dropped() {
+    let t = temp_store();
+    let s = &t.store;
+    let all: Vec<String> = (0..1001).map(|n| format!(r"C:\many\{n}.txt")).collect();
+    let (kept, dropped) = hikae_lib::files::cap_paths(all.clone());
+    let kept: Vec<std::path::PathBuf> = kept.into_iter().map(Into::into).collect();
+    let id = s.insert_prepared(files(&kept).prepare().with_dropped_files(dropped), 1).unwrap().id;
+    let sum = s.item_detail(id).unwrap().unwrap().summary;
+    let f = sum.files.unwrap();
+    assert_eq!((f.count, f.dropped, f.first_name.as_str()), (1000, 1, "0.txt"));
+    let Some(Payload::Files(back)) = s.payload(id).unwrap() else { panic!("not files") };
+    assert_eq!(back.len(), 1000);
+    assert_eq!(back.last().unwrap(), &std::path::PathBuf::from(&all[999]));
+}
+
+#[test]
+fn file_payload_round_trips() {
+    let t = temp_store();
+    let s = &t.store;
+    let list = paths(&[r"C:\My Docs\report 2026.pdf", r"D:\データ\写真 1.png", r"\srv\share\a b\c.txt", r"C:\x 👍🏽\y.txt"]);
+    let id = s.insert_or_bump(files(&list), 1).unwrap().id;
+    assert_eq!(s.payload(id).unwrap(), Some(Payload::Files(list)));
+}
+
+#[test]
+fn upgrade_secret_pass_skips_files() {
+    let t = temp_store();
+    let s = &t.store;
+    let path = concat!(r"C:\keys\", "gh", "p_", "aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3");
+    assert!(hikae_lib::detect::detect_secret(path).is_some());
+    let id = s.insert_or_bump(files(&paths(&[path])), 1).unwrap().id;
+    assert_eq!(s.mark_existing_secrets().unwrap(), 0);
+    assert_eq!(s.item_detail(id).unwrap().unwrap().summary.secret, None);
+    assert_eq!(fts_count(&t, "keys"), 1, "still searchable");
+}

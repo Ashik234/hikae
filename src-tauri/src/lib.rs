@@ -6,6 +6,7 @@ pub mod crypto;
 pub mod dedupe;
 pub mod detect;
 pub mod export;
+pub mod files;
 pub mod frecency;
 pub mod grab;
 pub mod imaging;

@@ -1,39 +1,40 @@
-//! Writing to the clipboard (text, or image as "PNG" + CF_DIB).
+//! Writing to the clipboard (text, an image as "PNG" + CF_DIB, or files as CF_HDROP).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use windows::core::w;
 use windows::Win32::Foundation::{E_INVALIDARG, GlobalFree, HANDLE, HWND, SetLastError, WIN32_ERROR};
 use windows::Win32::System::DataExchange::{
-    EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber, RegisterClipboardFormatW, SetClipboardData,
+    EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
-use super::formats::{CF_DIB, CF_UNICODETEXT, private_markers, registered};
+use super::formats::{CF_DIB, CF_HDROP, CF_UNICODETEXT, private_markers, registered};
 use super::{ClipError, LAST_SELF_WRITE_SEQ, OpenGuard, lock_clipboard, lock_clipboard_pumping};
 use crate::imaging;
 use crate::model::Payload;
-
-/// Clipboard format 15 (a list of files).
-const CF_HDROP: u32 = 15;
 
 /// Puts `p` on the clipboard and returns the clipboard sequence number after the write.
 /// An image whose PNG cannot be decoded (within the size limits) is rejected with
 /// `E_INVALIDARG`.
 pub fn write_payload(p: &Payload) -> Result<u32, ClipError> {
-    match p {
-        Payload::Text(s) => write_text(s),
-        Payload::Image { png, .. } => write_formats(&[(registered().png, png), (CF_DIB, &png_to_dib(png)?)]),
-    }
+    let formats = payload_formats(p)?;
+    let borrowed: Vec<(u32, &[u8])> = formats.iter().map(|(f, d)| (*f, d.as_slice())).collect();
+    write_formats(&borrowed)
 }
 
-/// The clipboard formats and bytes [`write_payload`] would write for `p` (the paste queue
-/// renders them later): text as CF_UNICODETEXT, an image as "PNG" plus CF_DIB.
+/// The clipboard formats and bytes [`write_payload`] writes for `p` (the paste queue renders
+/// them later): text as CF_UNICODETEXT, an image as "PNG" plus CF_DIB, files as CF_HDROP
+/// plus "Preferred DropEffect" = `DROPEFFECT_COPY` (as Explorer does for a copy, so a paste
+/// copies rather than moves them).
 pub(crate) fn payload_formats(p: &Payload) -> Result<Vec<(u32, Vec<u8>)>, ClipError> {
     Ok(match p {
         Payload::Text(s) => vec![(CF_UNICODETEXT, utf16z(s))],
         Payload::Image { png, .. } => vec![(registered().png, png.clone()), (CF_DIB, png_to_dib(png)?)],
+        Payload::Files(paths) => vec![
+            (CF_HDROP, drop_files_bytes(paths)),
+            (registered().preferred_drop_effect, DROPEFFECT_COPY.to_le_bytes().to_vec()),
+        ],
     })
 }
 
@@ -67,28 +68,30 @@ pub fn write_text_if_unchanged(s: &str, captured: u32) -> Result<Option<u32>, Cl
     write_formats_if(&[(CF_UNICODETEXT, &utf16z(s))], Some(captured))
 }
 
-/// Puts the file at `path` on the clipboard the way Explorer does for a copy: `CF_HDROP`
-/// plus "Preferred DropEffect" = `DROPEFFECT_COPY`, so a paste copies rather than moves it.
+/// Puts the file at `path` on the clipboard the way Explorer does for a copy (see
+/// [`payload_formats`]).
 pub fn write_file_drop(path: &Path) -> Result<u32, ClipError> {
-    let drop = drop_files_bytes(path);
-    let effect = DROPEFFECT_COPY.to_le_bytes();
-    // SAFETY: a NUL-terminated constant.
-    let effect_fmt = unsafe { RegisterClipboardFormatW(w!("Preferred DropEffect")) };
-    write_formats(&[(CF_HDROP, &drop), (effect_fmt, &effect)])
+    write_payload(&Payload::Files(vec![path.to_path_buf()]))
 }
 
 const DROPEFFECT_COPY: u32 = 1;
 
-/// A DROPFILES header (`pFiles` = 20, no point, not non-client, wide) followed by the wide
-/// path, its NUL and the list's final NUL.
-fn drop_files_bytes(path: &Path) -> Vec<u8> {
+/// A DROPFILES header (`pFiles` = 20, no point, not non-client, wide) followed by each wide
+/// path with its NUL, then the list's final NUL.
+pub(super) fn drop_files_bytes(paths: &[PathBuf]) -> Vec<u8> {
     use std::os::windows::ffi::OsStrExt;
     let mut b = Vec::new();
     b.extend_from_slice(&20u32.to_le_bytes()); // pFiles
     b.extend_from_slice(&[0; 12]); // pt.x, pt.y, fNC
     b.extend_from_slice(&1u32.to_le_bytes()); // fWide
-    for unit in path.as_os_str().encode_wide().chain([0, 0]) {
-        b.extend_from_slice(&unit.to_le_bytes());
+    for path in paths {
+        for unit in path.as_os_str().encode_wide().chain([0]) {
+            b.extend_from_slice(&unit.to_le_bytes());
+        }
+    }
+    b.extend_from_slice(&[0, 0]); // the list's final NUL
+    if paths.is_empty() {
+        b.extend_from_slice(&[0, 0]); // an empty list is a double NUL
     }
     b
 }
@@ -289,13 +292,31 @@ mod tests {
 
     #[test]
     fn drop_files_layout() {
-        let b = drop_files_bytes(Path::new(r"C:\t\a.png"));
+        // The single path `write_file_drop` writes ("copy image as file").
+        let b = drop_files_bytes(&[PathBuf::from(r"C:\t\a.png")]);
         assert_eq!(u32::from_le_bytes(b[0..4].try_into().unwrap()), 20); // pFiles
         assert_eq!(&b[4..16], &[0; 12]); // pt, fNC
         assert_eq!(u32::from_le_bytes(b[16..20].try_into().unwrap()), 1); // fWide
-        let wide: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        let expect: Vec<u16> = r"C:\t\a.png".encode_utf16().chain([0, 0]).collect();
-        assert_eq!(wide, expect);
+        assert_eq!(units(&b[20..]), r"C:\t\a.png".encode_utf16().chain([0, 0]).collect::<Vec<_>>());
+
+        let two = drop_files_bytes(&[PathBuf::from(r"C:\a"), PathBuf::from(r"D:\b c")]);
+        assert_eq!(&two[..20], &b[..20]);
+        assert_eq!(units(&two[20..]), "C:\\a\0D:\\b c\0\0".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(units(&drop_files_bytes(&[])[20..]), [0, 0]);
+    }
+
+    fn units(b: &[u8]) -> Vec<u16> {
+        b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+    }
+
+    #[test]
+    fn payload_formats_for_files_is_hdrop_plus_copy_effect() {
+        let paths = vec![PathBuf::from(r"C:\My Docs\report 2026.pdf"), PathBuf::from(r"\\srv\share\a b\c.txt")];
+        let formats = payload_formats(&Payload::Files(paths.clone())).unwrap();
+        let effect = registered().preferred_drop_effect;
+        assert_ne!(effect, 0, "registered");
+        assert_eq!(formats, [(CF_HDROP, drop_files_bytes(&paths)), (effect, 1u32.to_le_bytes().to_vec())]);
+        assert_eq!(CF_HDROP, 15);
     }
 
     #[test]

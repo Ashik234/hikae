@@ -20,6 +20,7 @@ export const makeItem = (id: number, over: Partial<ItemSummary> = {}): ItemSumma
   expiresAt: null,
   original: null,
   cleaned: null,
+  files: null,
   ...over,
 });
 

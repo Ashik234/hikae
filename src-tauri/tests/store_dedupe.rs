@@ -444,3 +444,21 @@ fn rerun_after_a_cut_short_pass_matches_a_clean_run() {
     cut.store.dedupe_pass(500, 0).unwrap();
     assert_eq!(dump(&cut), want, "cut in the rehash phase");
 }
+
+#[test]
+fn file_items_untouched() {
+    let t = temp_store();
+    let s = &t.store;
+    let list = vec![std::path::PathBuf::from(r"C:\Docs\a.txt"), std::path::PathBuf::from(r"C:\Docs\b.txt")];
+    let item = NewItem {
+        kind: hikae_lib::model::ItemKind::File,
+        payload: hikae_lib::model::Payload::Files(list),
+        color: None,
+        source_app: None,
+        secret: None,
+    };
+    let id = s.insert_or_bump(item, 1).unwrap().id;
+    let before = hash_of(&t, id);
+    assert_eq!(s.dedupe_pass(500, 0).unwrap(), DedupeReport { expired: 0, merged: 0, rehashed: 0 });
+    assert_eq!(hash_of(&t, id), before);
+}

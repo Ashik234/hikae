@@ -25,7 +25,7 @@ pub struct CollectStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollectAction {
-    /// Stored like any copy (collecting is off, or the copy is an image or a secret).
+    /// Stored like any copy (collecting is off, or the copy is an image, files or a secret).
     Normal,
     /// Stored as a new item that becomes the collected one.
     Start,
@@ -43,7 +43,7 @@ pub fn decide(
     current_len: usize,
     piece_len: usize,
 ) -> CollectAction {
-    if !on || secret || kind == ItemKind::Image {
+    if !on || secret || matches!(kind, ItemKind::Image | ItemKind::File) {
         return CollectAction::Normal;
     }
     match current {
@@ -171,6 +171,8 @@ mod tests {
         let text = ItemKind::Text;
         assert_eq!(decide(false, text, false, Some(1), 5, 5), Normal);
         assert_eq!(decide(true, ItemKind::Image, false, Some(1), 5, 5), Normal);
+        assert_eq!(decide(true, ItemKind::File, false, Some(1), 5, 5), Normal);
+        assert_eq!(decide(true, ItemKind::File, false, None, 0, 5), Normal);
         assert_eq!(decide(true, text, true, Some(1), 5, 5), Normal);
         assert_eq!(decide(true, text, false, None, 0, 5), Start);
         assert_eq!(decide(true, ItemKind::Link, false, Some(1), 5, 5), Append(1));

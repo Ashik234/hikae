@@ -549,3 +549,25 @@ fn app_prefix_with_board_name_match() {
     assert_eq!(run(&t, "app:chrome taxes ta"), vec!["chrome note invoice"]);
     assert_eq!(run(&t, "app:windowst taxes"), vec!["terminal invoice"]);
 }
+
+#[test]
+fn files_filter_and_path_search() {
+    let t = temp_store();
+    let s = &t.store;
+    let note = s.insert_or_bump(text("a report about cats"), 1).unwrap().id;
+    let list = vec![std::path::PathBuf::from(r"C:\Docs\report.pdf"), std::path::PathBuf::from(r"C:\Docs\notes.txt")];
+    let file = s
+        .insert_or_bump(
+            NewItem { kind: ItemKind::File, payload: Payload::Files(list), color: None, source_app: None, secret: None },
+            2,
+        )
+        .unwrap()
+        .id;
+    let ids = |r: Vec<ItemSummary>| r.into_iter().map(|i| i.id).collect::<Vec<_>>();
+    assert_eq!(ids(s.search(&SearchQuery { filter: Filter::Files, ..q("") }, 3).unwrap()), vec![file]);
+    assert_eq!(ids(s.search(&SearchQuery { filter: Filter::Files, ..q("report") }, 3).unwrap()), vec![file]);
+    assert_eq!(ids(s.search(&SearchQuery { filter: Filter::Files, ..q("cats") }, 3).unwrap()), Vec::<i64>::new());
+    let all = ids(s.search(&q("report"), 3).unwrap());
+    assert!(all.contains(&file) && all.contains(&note), "{all:?}");
+    assert!(found(&t, "notes.txt", file), "the second path is searchable too");
+}

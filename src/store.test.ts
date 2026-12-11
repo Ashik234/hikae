@@ -21,6 +21,7 @@ const item = (id: number): ItemSummary => ({
   expiresAt: null,
   original: null,
   cleaned: null,
+  files: null,
 });
 
 let searchArgs: unknown[] = [];

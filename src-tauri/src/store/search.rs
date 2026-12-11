@@ -108,6 +108,7 @@ fn scope_sql(filter: Filter, board_id: Option<i64>, apps: &[String], first: usiz
         Filter::Images => s.push_str(" AND i.kind = 'image'"),
         Filter::Code => s.push_str(" AND i.kind IN ('code', 'json')"),
         Filter::Colors => s.push_str(" AND i.kind = 'color'"),
+        Filter::Files => s.push_str(" AND i.kind = 'file'"),
     }
     if let Some(b) = board_id {
         s.push_str(&format!(" AND i.id IN (SELECT item_id FROM board_items WHERE board_id = {b})"));

@@ -212,7 +212,7 @@ fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut
         for id in batch {
             let r = match store.payload(id) {
                 Ok(Some(Payload::Image { png, .. })) => ocr(&png),
-                Ok(Some(Payload::Text(_))) => row("failed"),
+                Ok(Some(Payload::Text(_) | Payload::Files(_))) => row("failed"),
                 Ok(None) => {
                     // Deleted since the scan; no longer pending.
                     progressed = true;
@@ -294,7 +294,7 @@ fn backfill_step_with(
     };
     let r = match load(id) {
         Ok(Some(Payload::Image { png, .. })) => ocr(&png),
-        Ok(Some(Payload::Text(_))) => return give_up("not an image"),
+        Ok(Some(Payload::Text(_) | Payload::Files(_))) => return give_up("not an image"),
         // Deleted meanwhile; the deletion refreshed the list itself.
         Ok(None) => return BackfillStep::Processed { id, text_changed: false },
         Err(e) => return give_up(&format!("loading image failed: {e}")),

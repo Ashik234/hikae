@@ -40,6 +40,7 @@ const detailOf = (summary: ItemSummary): ItemDetail => ({
   ocrText: `ocr of ${summary.id}`,
   ocrStatus: 'ok',
   ocrWords: null,
+  files: null,
   ...detailOver,
 });
 

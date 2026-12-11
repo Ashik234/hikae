@@ -128,7 +128,7 @@ impl Store {
             let conn = self.conn.lock().unwrap();
             let mut stmt = conn.prepare(
                 "SELECT id, text, hash FROM items
-                 WHERE id > ?1 AND kind != 'image' AND text IS NOT NULL
+                 WHERE id > ?1 AND kind NOT IN ('image', 'file') AND text IS NOT NULL
                    AND json_extract(meta_json, '$.truncated') IS NOT 1
                  ORDER BY id LIMIT ?2",
             )?;

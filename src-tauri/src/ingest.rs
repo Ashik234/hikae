@@ -160,6 +160,7 @@ pub fn ingest_text(
     let clip = RawClip {
         text: Some(text.to_string()),
         image: None,
+        files: None,
         flags: crate::privacy::PrivacyFlags::default(),
         // A bare name has no path separators, so it is kept as the source app as is.
         source_exe: Some(source_app.to_string()),
@@ -252,6 +253,26 @@ fn ingest_capped(
                 Some((original, removed)) => item.prepare().with_origin(original, removed),
                 None => item.prepare(),
             }
+        }
+        // Files only when there is no text and no image: a browser's image copy carries a
+        // temp-file drop next to the bitmap. Paths are never checked for secrets.
+        None if clip.image.is_none() => {
+            let paths: Vec<String> = clip
+                .files
+                .unwrap_or_default()
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            let (kept, dropped) = crate::files::cap_paths(paths);
+            if kept.is_empty() {
+                return Ok(IngestOutcome::Ignored);
+            }
+            if dropped > 0 {
+                log::info!("files: kept {} paths, dropped {dropped}", kept.len());
+            }
+            let payload = Payload::Files(kept.into_iter().map(Into::into).collect());
+            let item = NewItem { kind: ItemKind::File, payload, color: None, source_app, secret: None };
+            item.prepare().with_dropped_files(dropped)
         }
         None => return Ok(IngestOutcome::Ignored),
     };
@@ -354,6 +375,7 @@ mod tests {
         RawClip {
             text: Some(t.to_string()),
             image: None,
+            files: None,
             flags: PrivacyFlags::default(),
             source_exe: Some("C:\\Windows\\notepad.exe".into()),
             sequence: 1,
@@ -1058,6 +1080,95 @@ mod tests {
         let next = stored_id(collecting(&s, text_clip("after"), &collect, 4_000));
         assert_ne!(next, combined);
         assert_eq!(text_of(&s, next), "after");
+    }
+
+    fn files_clip(paths: &[&str]) -> RawClip {
+        let mut c = text_clip("");
+        c.text = None;
+        c.source_exe = Some("C:\\Windows\\explorer.exe".into());
+        c.files = Some(paths.iter().map(std::path::PathBuf::from).collect());
+        c
+    }
+
+    #[test]
+    fn files_only_make_a_file_item() {
+        let (_d, s) = store();
+        let out = ingest(&s, files_clip(&[r"C:\Docs\report.pdf", r"D:\データ\写真 1.png"]), &Settings::default(), false, 10)
+            .unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, kind: ItemKind::File, secret: false, .. }), "{out:?}");
+        let id = stored_id(out);
+        assert_eq!(text_of(&s, id), "C:\\Docs\\report.pdf\nD:\\データ\\写真 1.png");
+        assert_eq!(summary_of(&s, id).source_app.as_deref(), Some("explorer.exe"));
+    }
+
+    #[test]
+    fn text_wins_over_files() {
+        let (_d, s) = store();
+        let mut c = files_clip(&[r"C:\Docs\report.pdf"]);
+        c.text = Some("hello there".into());
+        let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }), "{out:?}");
+    }
+
+    #[test]
+    fn image_wins_over_files() {
+        // A browser's image copy carries a temp-file drop next to the bitmap.
+        let (_d, s) = store();
+        let mut c = files_clip(&[r"C:\Users\me\AppData\Local\Temp\image.png"]);
+        c.image = Some(img(4, 4));
+        let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Image, .. }), "{out:?}");
+    }
+
+    #[test]
+    fn image_filename_text_with_files_stays_text() {
+        let (_d, s) = store();
+        let mut c = files_clip(&[r"C:\shots\shot.png"]);
+        c.text = Some("shot.png".into());
+        let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::Text, .. }), "{out:?}");
+        assert_eq!(text_of(&s, stored_id(out)), "shot.png");
+    }
+
+    #[test]
+    fn empty_drop_list_is_ignored() {
+        let (_d, s) = store();
+        assert_eq!(ingest(&s, files_clip(&[]), &Settings::default(), false, 10).unwrap(), IngestOutcome::Ignored);
+    }
+
+    #[test]
+    fn flagged_files_are_skipped() {
+        let (_d, s) = store();
+        let mut c = files_clip(&[r"C:\Docs\report.pdf"]);
+        c.flags.exclude_monitor = true;
+        let out = ingest(&s, c, &Settings::default(), false, 10).unwrap();
+        assert_eq!(out, IngestOutcome::Skipped(SkipReason::ExcludeMonitor));
+    }
+
+    #[test]
+    fn file_paths_are_never_secret() {
+        let (_d, s) = store();
+        let path = concat!("C:\\keys\\", "gh", "p_", "aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3aB3");
+        assert!(detect_secret(path).is_some(), "the path itself looks like a secret");
+        let out = ingest(&s, files_clip(&[path]), &Settings::default(), false, 10).unwrap();
+        assert!(matches!(out, IngestOutcome::Stored { kind: ItemKind::File, secret: false, .. }), "{out:?}");
+        let sum = summary_of(&s, stored_id(out));
+        assert_eq!((sum.secret, sum.expires_at), (None, None));
+    }
+
+    #[test]
+    fn collect_never_appends_files() {
+        let (_d, s) = store();
+        let collect = Collect::default();
+        collect.set(true);
+        let a = stored_id(collecting(&s, text_clip("a"), &collect, 1));
+        let out = collecting(&s, files_clip(&[r"C:\Docs\report.pdf"]), &collect, 2);
+        assert!(matches!(out, IngestOutcome::Stored { is_new: true, kind: ItemKind::File, .. }), "{out:?}");
+        assert_ne!(stored_id(out), a);
+        assert_eq!(text_of(&s, a), "a");
+        assert_eq!(collect.status(), crate::collect::CollectStatus { on: true, item_id: Some(a), pieces: 1 });
+        assert_eq!(stored_id(collecting(&s, text_clip("b"), &collect, 3)), a);
+        assert_eq!(text_of(&s, a), "a\r\nb");
     }
 
     fn header<'a>(seq: u32, flags: &'a PrivacyFlags, exe: Option<&'a str>) -> ClipHeader<'a> {

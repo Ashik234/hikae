@@ -31,6 +31,29 @@ export interface ItemSummary {
   original: string | null;
   /** How many tracking parameters were removed from the link. */
   cleaned: number | null;
+  /** A file item's row fields; null for other kinds. */
+  files: FileSummary | null;
+}
+
+/** What a file item's row shows. */
+export interface FileSummary {
+  /** The first file's name. */
+  firstName: string;
+  /** The folder holding the first file. */
+  firstFolder: string;
+  /** How many paths the item keeps. */
+  count: number;
+  /** How many more paths the copy had that were not kept. */
+  dropped: number;
+}
+
+/** One path of a file item. */
+export interface FileEntry {
+  path: string;
+  name: string;
+  folder: string;
+  /** Whether the path exists (checked when the detail is read). */
+  exists: boolean;
 }
 
 /** One recognized word; coordinates are in original image pixels. */
@@ -49,6 +72,8 @@ export interface ItemDetail {
   ocrStatus: string | null;
   /** null: not scanned for word boxes yet; []: scanned, none found. */
   ocrWords: OcrWordBox[] | null;
+  /** Every path of a file item, in order; null for other kinds. */
+  files: FileEntry[] | null;
 }
 
 export interface Board {

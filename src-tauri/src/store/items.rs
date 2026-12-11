@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::path::{Path, PathBuf};
 
 use image::RgbaImage;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -8,7 +9,8 @@ use sha2::{Digest, Sha256};
 use super::{Store, StoreError};
 use crate::frecency;
 use crate::imaging;
-use crate::model::{ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, SecretKind};
+use crate::files::split_path;
+use crate::model::{FileEntry, FileSummary, ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, SecretKind};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
 pub const TRUNCATION_MARKER: &str = "\n… [truncated by Hikae]";
@@ -41,6 +43,7 @@ fn kind_str(k: ItemKind) -> &'static str {
         ItemKind::Json => "json",
         ItemKind::Code => "code",
         ItemKind::Image => "image",
+        ItemKind::File => "file",
     }
 }
 
@@ -51,6 +54,7 @@ fn parse_kind(s: &str) -> ItemKind {
         "json" => ItemKind::Json,
         "code" => ItemKind::Code,
         "image" => ItemKind::Image,
+        "file" => ItemKind::File,
         _ => ItemKind::Text,
     }
 }
@@ -63,12 +67,20 @@ pub struct PreparedItem {
     thumb: Option<Vec<u8>>,
     /// A link stored without its tracking parameters: the URL as copied and how many were removed.
     origin: Option<(String, u32)>,
+    /// A file item: how many paths of the copy were not kept (over the cap).
+    dropped_files: u32,
 }
 
 impl PreparedItem {
     /// Records that this link text is the cleaned form of `original` (`cleaned` parameters removed).
     pub fn with_origin(mut self, original: String, cleaned: u32) -> Self {
         self.origin = Some((original, cleaned));
+        self
+    }
+
+    /// Records that the copy this file item comes from had `dropped` more paths than it keeps.
+    pub fn with_dropped_files(mut self, dropped: u32) -> Self {
+        self.dropped_files = dropped;
         self
     }
 
@@ -84,7 +96,7 @@ impl PreparedItem {
     pub fn text(&self) -> Option<&str> {
         match &self.item.payload {
             Payload::Text(t) => Some(t),
-            Payload::Image { .. } => None,
+            Payload::Image { .. } | Payload::Files(_) => None,
         }
     }
 }
@@ -100,14 +112,15 @@ impl NewItem {
                 // Undecodable PNG: hash the raw bytes, no thumbnail.
                 None => (sha256(&[b"I", png]), None),
             },
+            Payload::Files(paths) => (sha256(&[b"f", files_text(paths).as_bytes()]), None),
         };
-        PreparedItem { item: self, hash, thumb, origin: None }
+        PreparedItem { item: self, hash, thumb, origin: None, dropped_files: 0 }
     }
 
     /// [`NewItem::prepare`] for an image whose decoded pixels the caller already holds
     /// (the capture path): nothing is decoded. `rgba` must be the payload's image.
     pub fn prepare_with_rgba(self, rgba: &RgbaImage) -> PreparedItem {
-        PreparedItem { hash: image_hash(rgba), thumb: make_thumb(rgba), item: self, origin: None }
+        PreparedItem { hash: image_hash(rgba), thumb: make_thumb(rgba), item: self, origin: None, dropped_files: 0 }
     }
 }
 
@@ -131,6 +144,11 @@ pub fn text_key(t: &str) -> String {
 /// sha256("t" + [`text_key`]).
 pub fn text_hash(t: &str) -> [u8; 32] {
     sha256(&[b"t", text_key(t).as_bytes()])
+}
+
+/// A file item's stored text: its paths, one per line (`\n`), in order.
+fn files_text(paths: &[PathBuf]) -> String {
+    paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n")
 }
 
 /// sha256("i" + w + h + RGBA pixels).
@@ -445,7 +463,11 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
     let mut stmt = conn.prepare(&format!(
         "SELECT i.id, i.kind, substr(i.text, 1, ?1), i.source_app, i.meta_json, i.last_copied_at,
                 i.use_count, lm.title, COALESCE(lm.favicon IS NOT NULL, 0), substr(o.text, 1, ?2),
-                i.byte_size, i.copy_count
+                i.byte_size, i.copy_count,
+                CASE WHEN i.kind = 'file' THEN
+                    CASE instr(i.text, char(10)) WHEN 0 THEN i.text
+                    ELSE substr(i.text, 1, instr(i.text, char(10)) - 1) END
+                END
          FROM items i
          LEFT JOIN link_meta lm ON lm.item_id = i.id
          LEFT JOIN ocr o ON o.item_id = i.id
@@ -467,6 +489,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 r.get::<_, Option<String>>(9)?,
                 r.get::<_, i64>(10)?,
                 r.get::<_, i64>(11)?,
+                r.get::<_, Option<String>>(12)?,
             ))
         },
     )?;
@@ -484,6 +507,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
             ocr_text,
             byte_size,
             copy_count,
+            first_path,
         ) = row?;
         let kind = parse_kind(&kind);
         let meta_value =
@@ -502,6 +526,14 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
         } else {
             None
         };
+        // The whole first path (the preview prefix may cut a long one).
+        let files = first_path.filter(|_| kind == ItemKind::File).map(|first| {
+            let (first_name, first_folder) = split_path(&first);
+            let count_of = |key: &str| {
+                meta_value.as_ref().and_then(|v| u32::try_from(v.get(key)?.as_u64()?).ok()).unwrap_or(0)
+            };
+            FileSummary { first_name, first_folder, count: count_of("files"), dropped: count_of("dropped") }
+        });
         let preview = if kind == ItemKind::Image {
             ocr_text.unwrap_or_default()
         } else {
@@ -528,6 +560,7 @@ pub(crate) fn load_summaries(conn: &Connection, ids: &[i64]) -> rusqlite::Result
                 expires_at,
                 original: meta_value.as_ref().and_then(|v| v.get("original")?.as_str().map(str::to_string)),
                 cleaned: meta_value.as_ref().and_then(|v| u32::try_from(v.get("cleaned")?.as_u64()?).ok()),
+                files,
             },
         );
     }
@@ -549,7 +582,7 @@ impl Store {
     /// Inserts a new item, or moves an existing one with the same content to the top
     /// (`last_copied_at`). Copies never change frecency (spec 6.7: only pastes count).
     pub fn insert_prepared(&self, prepared: PreparedItem, now_ms: i64) -> Result<InsertOutcome, StoreError> {
-        let PreparedItem { item, hash, thumb, origin } = prepared;
+        let PreparedItem { item, hash, thumb, origin, dropped_files } = prepared;
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         let existing: Option<i64> = tx
@@ -558,7 +591,7 @@ impl Store {
         if let Some(id) = existing {
             match &item.payload {
                 Payload::Text(t) => replace_with_copy(&tx, id, &item, t, now_ms)?,
-                Payload::Image { .. } => {
+                Payload::Image { .. } | Payload::Files(_) => {
                     tx.execute(
                         "UPDATE items SET last_copied_at = ?1, copy_count = copy_count + 1 WHERE id = ?2",
                         params![now_ms, id],
@@ -593,6 +626,17 @@ impl Store {
                 let meta = meta_json(item.color.as_deref(), Some((width, height)), false, None);
                 let size = png.len() as i64;
                 (None, Some(png), thumb, size, Some(meta), String::new())
+            }
+            Payload::Files(paths) => {
+                // Capped by the caller (`files::cap_paths`), so never truncated: a cut path
+                // would name another file.
+                let joined = files_text(&paths);
+                let mut v: serde_json::Value =
+                    serde_json::from_str(&meta_json(None, None, false, None)).expect("our own json");
+                v["files"] = serde_json::json!(paths.len());
+                v["dropped"] = serde_json::json!(dropped_files);
+                let size = joined.len() as i64;
+                (Some(joined.clone()), None, None, size, Some(v.to_string()), joined)
             }
         };
         tx.execute(
@@ -697,7 +741,28 @@ impl Store {
         Ok(row.and_then(|(t, on_board)| t.map(|t| (t, on_board))))
     }
 
+    /// The item's summary, full text and OCR, and for a file item every path with whether it
+    /// exists now (checked after the store lock is released: a missing network share can be
+    /// slow to answer).
     pub fn item_detail(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
+        let mut detail = match self.item_detail_locked(id)? {
+            Some(d) => d,
+            None => return Ok(None),
+        };
+        if detail.summary.kind == ItemKind::File {
+            detail.files = detail.text.as_deref().map(|t| {
+                t.split('\n')
+                    .map(|path| {
+                        let (name, folder) = split_path(path);
+                        FileEntry { path: path.to_string(), name, folder, exists: Path::new(path).exists() }
+                    })
+                    .collect()
+            });
+        }
+        Ok(Some(detail))
+    }
+
+    fn item_detail_locked(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
         let conn = self.conn.lock().unwrap();
         let Some(summary) = load_summary(&conn, id)? else {
             return Ok(None);
@@ -718,18 +783,21 @@ impl Store {
             }
             None => (None, None, None),
         };
-        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status, ocr_words }))
+        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status, ocr_words, files: None }))
     }
 
     pub fn payload(&self, id: i64) -> Result<Option<Payload>, StoreError> {
         let conn = self.conn.lock().unwrap();
-        type Row = (Option<String>, Option<Vec<u8>>, Option<String>);
+        type Row = (String, Option<String>, Option<Vec<u8>>, Option<String>);
         let row: Option<Row> = conn
-            .query_row("SELECT text, image, meta_json FROM items WHERE id = ?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            .query_row("SELECT kind, text, image, meta_json FROM items WHERE id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
-        Ok(row.and_then(|(text, image, meta)| match (text, image) {
+        Ok(row.and_then(|(kind, text, image, meta)| match (text, image) {
+            (Some(t), _) if parse_kind(&kind) == ItemKind::File => {
+                Some(Payload::Files(t.split('\n').map(PathBuf::from).collect()))
+            }
             (Some(t), _) => Some(Payload::Text(t)),
             (None, Some(png)) => {
                 let v: serde_json::Value = serde_json::from_str(meta.as_deref()?).ok()?;
@@ -894,7 +962,7 @@ impl Store {
         let rows: Vec<(i64, String)> = tx
             .prepare(
                 "SELECT id, text FROM items
-                 WHERE kind != 'image' AND text IS NOT NULL
+                 WHERE kind NOT IN ('image', 'file') AND text IS NOT NULL
                    AND json_extract(meta_json, '$.secret') IS NULL",
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

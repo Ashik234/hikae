@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 /// What sort of secret the detector thinks a text is. Drives the list label.
@@ -19,6 +21,8 @@ pub enum ItemKind {
     Json,
     Code,
     Image,
+    /// Copied files: their paths only, one per line in the stored text.
+    File,
 }
 
 /// Library filter. `Code` matches both `Code` and `Json` items.
@@ -30,6 +34,7 @@ pub enum Filter {
     Images,
     Code,
     Colors,
+    Files,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +70,33 @@ pub struct ItemSummary {
     pub original: Option<String>,
     /// How many tracking parameters were removed from the link.
     pub cleaned: Option<u32>,
+    /// A file item's row fields; `None` for other kinds.
+    pub files: Option<FileSummary>,
+}
+
+/// What a file item's row shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSummary {
+    /// The first file's name (the last part of its path).
+    pub first_name: String,
+    /// The folder holding the first file.
+    pub first_folder: String,
+    /// How many paths the item keeps.
+    pub count: u32,
+    /// How many more paths the copy had that were not kept (over the cap).
+    pub dropped: u32,
+}
+
+/// One path of a file item, as its preview lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub path: String,
+    pub name: String,
+    pub folder: String,
+    /// Whether the path exists now (checked when the detail is read, not at capture).
+    pub exists: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,6 +108,8 @@ pub struct ItemDetail {
     pub ocr_status: Option<String>,
     /// `None`: not scanned for word boxes yet. `Some(vec![])`: scanned, no words found.
     pub ocr_words: Option<Vec<OcrWordBox>>,
+    /// Every path of a file item, in order; `None` for other kinds.
+    pub files: Option<Vec<FileEntry>>,
 }
 
 /// One recognized word; coordinates are in original image pixels.
@@ -104,6 +138,7 @@ pub struct Board {
 pub enum Payload {
     Text(String),
     Image { png: Vec<u8>, width: u32, height: u32 },
+    Files(Vec<PathBuf>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +172,7 @@ mod tests {
             expires_at: None,
             original: None,
             cleaned: None,
+            files: None,
         };
         let d = ItemDetail {
             summary,
@@ -144,6 +180,7 @@ mod tests {
             ocr_text: None,
             ocr_status: None,
             ocr_words: Some(vec![OcrWordBox { t: "a".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0 }]),
+            files: None,
         };
         let json = serde_json::to_string(&d).unwrap();
         assert!(json.contains("\"ocrWords\""), "{json}");
