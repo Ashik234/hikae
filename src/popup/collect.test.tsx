@@ -57,12 +57,28 @@ test('collect_button_toggles', async () => {
   expect(order.indexOf(btn)).toBeGreaterThan(order.indexOf(document.querySelector('.chips')!));
   expect(order.indexOf(btn)).toBeLessThan(order.indexOf(screen.getByRole('button', { name: 'Settings' })));
   expect(btn).toHaveAttribute('aria-pressed', 'false');
-  expect(btn).toHaveAttribute('title', 'Join the next text copies into one item');
+  expect(btn).not.toHaveAttribute('title');
   await userEvent.click(btn);
   expect(called('set_collect')).toEqual([{ cmd: 'set_collect', args: { on: true } }]);
   await vi.waitFor(() => expect(btn).toHaveAttribute('aria-pressed', 'true'));
   await userEvent.click(btn);
   expect(called('set_collect')[1].args).toEqual({ on: false });
+});
+
+test('top_bar_buttons_have_tooltips', async () => {
+  render(<Popup />);
+  const combine = await screen.findByRole('button', { name: 'Combine copies' });
+  await userEvent.hover(combine);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Join the next text copies into one item');
+  await userEvent.unhover(combine);
+  await vi.waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+
+  const gear = screen.getByRole('button', { name: 'Settings' });
+  expect(gear).not.toHaveAttribute('title');
+  await userEvent.hover(gear);
+  const tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('Open settings');
+  expect(Array.from(tip.querySelectorAll('kbd')).map((k) => k.textContent)).toEqual(['Ctrl', ',']);
 });
 
 test('banner_shows_pieces', async () => {

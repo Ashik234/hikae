@@ -3,6 +3,7 @@ import { setCollect } from '../api';
 import { usePopupStore } from '../store';
 import FilterChips from './FilterChips';
 import { LIST_ID } from './ItemList';
+import Tooltip from './Tooltip';
 import { openSettingsFromPopup } from './useKeyboard';
 
 /** The 控 seal, the search field and the filter chips. */
@@ -36,33 +37,35 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         onChange={(e) => setQuery(e.target.value)}
       />
       <FilterChips />
-      <button
-        type="button"
-        className="collect-btn"
-        aria-pressed={collecting}
-        title="Join the next text copies into one item"
-        tabIndex={-1}
-        // Must not pull focus out of the search box.
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => void setCollect(!collecting).then((st) => usePopupStore.getState().setCollect(st))}
-      >
-        Combine copies
-      </button>
+      <Tooltip label="Join the next text copies into one item">
+        <button
+          type="button"
+          className="collect-btn"
+          aria-pressed={collecting}
+          tabIndex={-1}
+          // Must not pull focus out of the search box.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void setCollect(!collecting).then((st) => usePopupStore.getState().setCollect(st))}
+        >
+          Combine copies
+        </button>
+      </Tooltip>
       {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
-      <button
-        type="button"
-        className="gear"
-        aria-label="Settings"
-        title="Settings (Ctrl+,)"
-        tabIndex={-1}
-        onClick={() => void openSettingsFromPopup()}
-      >
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3" />
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" />
-          <circle cx="12" cy="12" r="6.5" />
-        </svg>
-      </button>
+      <Tooltip label="Open settings" keys={['Ctrl', ',']}>
+        <button
+          type="button"
+          className="gear"
+          aria-label="Settings"
+          tabIndex={-1}
+          onClick={() => void openSettingsFromPopup()}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" />
+            <circle cx="12" cy="12" r="6.5" />
+          </svg>
+        </button>
+      </Tooltip>
     </div>
   );
 }
