@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 pub use owner::owner_exe;
-pub use read::{ClipHeader, RawClip, ReadOutcome, read_clipboard, read_clipboard_gated};
+pub use read::{ClipHeader, RawClip, ReadOutcome, read_clipboard, read_clipboard_gated, read_text_unless_private};
 pub use watcher::spawn_watcher;
 pub use write::{write_file_drop, write_payload, write_text, write_text_if_unchanged};
 pub(crate) use write::{

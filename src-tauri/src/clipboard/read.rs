@@ -11,7 +11,7 @@ use windows::Win32::System::DataExchange::{GetClipboardOwner, GetClipboardSequen
 use super::formats::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT, read_flags, registered, with_global};
 use super::{ClipError, OpenGuard, lock_clipboard, owner};
 use crate::imaging::{self, MAX_DECODED_RGBA_BYTES};
-use crate::privacy::PrivacyFlags;
+use crate::privacy::{self, Decision, PrivacyFlags};
 
 /// One clipboard snapshot. Deliberately not `Debug`, so its content cannot end up in logs.
 #[derive(Clone)]
@@ -101,6 +101,18 @@ pub fn read_clipboard_gated<T>(
         source_exe,
         sequence,
     }))
+}
+
+/// The clipboard's text (CF_UNICODETEXT), for a snippet's `{clipboard}`, read through the
+/// same privacy flags as capture: `None` when there is no text or the content is flagged
+/// private (then no text is copied). Never copies an image or a file list.
+pub fn read_text_unless_private() -> Result<Option<String>, ClipError> {
+    let lock = lock_clipboard();
+    let _open = OpenGuard::open(&lock)?;
+    if privacy::decide(&read_flags(), None, &[], false) != Decision::Record {
+        return Ok(None);
+    }
+    Ok(with_global(CF_UNICODETEXT, utf16z_to_string))
 }
 
 /// Copies the first image format with a readable header (PNG, then DIBV5, then DIB) if

@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+    SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow};
 
@@ -21,7 +21,9 @@ use crate::clipboard;
 use crate::model::Payload;
 use crate::popup::{self, PasteTarget};
 use crate::queue::{self, QueueHooks};
+use crate::snippet::{self, Fill};
 use crate::store::Store;
+use crate::transform::{self, Transform};
 
 /// Keys the hotkey (Win+Alt+V) or the popup's Shift+Enter may still be holding; Ctrl+V
 /// is sent only once they are up, else the target would get e.g. Ctrl+Shift+V.
@@ -32,6 +34,9 @@ const QUICK_MODIFIER_TIMEOUT: Duration = Duration::from_millis(1500);
 const MODIFIER_POLL: Duration = Duration::from_millis(10);
 /// Pause between restoring the target and sending Ctrl+V, so it is ready for input.
 const PASTE_DELAY: Duration = Duration::from_millis(50);
+/// Pause between the modifiers being up after a paste and the `{cursor}` Left presses,
+/// so the target has handled the paste first.
+const CURSOR_DELAY: Duration = Duration::from_millis(150);
 /// Upper bound on waiting for the main thread to hide the popup.
 const HIDE_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -63,6 +68,12 @@ pub fn ctrl_v_inputs() -> [INPUT; 4] {
         key(VK_V, KEYEVENTF_KEYUP),
         key(VK_CONTROL, KEYEVENTF_KEYUP),
     ]
+}
+
+/// `n` Left-arrow presses (down, up), for `{cursor}`.
+pub fn left_inputs(n: usize) -> Vec<INPUT> {
+    let down = KEYBD_EVENT_FLAGS(0);
+    (0..n).flat_map(|_| [key(VK_LEFT, down), key(VK_LEFT, KEYEVENTF_KEYUP)]).collect()
 }
 
 fn any_modifier_down() -> bool {
@@ -203,6 +214,8 @@ pub fn paste_item(
         .payload(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("item {id} not found"))?;
+    let fill = fill_for(store, &[id])?;
+    let (payload, cursor) = expand_if_snippet(store, id, payload, &fill)?;
     let ocr_text = if plain && matches!(payload, Payload::Image { .. }) {
         store.item_detail(id).map_err(|e| e.to_string())?.and_then(|d| d.ocr_text)
     } else {
@@ -215,6 +228,7 @@ pub fn paste_item(
         log::info!("paste id={id}: files missing, pasted their paths");
         return Ok(PasteOutcome::PastedPaths);
     }
+    after_paste(outcome, cursor);
     Ok(outcome)
 }
 
@@ -247,6 +261,8 @@ pub fn paste_item_to_foreground(
         .payload(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("item {id} not found"))?;
+    let fill = fill_for(store, &[id])?;
+    let (payload, cursor) = expand_if_snippet(store, id, payload, &fill)?;
     // No popup to tell about a fallback to paths: the outcome stays the keystroke's.
     let (payload, fell_back) = with_files_checked(payload);
     clipboard::write_payload(&payload).map_err(|e| e.to_string())?;
@@ -254,6 +270,8 @@ pub fn paste_item_to_foreground(
     let outcome = send_paste(target, QUICK_MODIFIER_TIMEOUT);
     record_use(store, id, now_ms);
     log::info!("quick paste id={id} outcome={outcome:?} pasted_paths={fell_back}");
+    // The user may still hold the shortcut's modifiers: waited for again before the presses.
+    after_paste(outcome, cursor);
     Ok(outcome)
 }
 
@@ -265,9 +283,14 @@ pub fn paste_all(app: &AppHandle, store: &Store, ids: &[i64], now_ms: i64) -> Re
     if ids.is_empty() {
         return Err("nothing to paste".to_string());
     }
+    let fill = fill_for(store, ids)?;
+    // Snippets are filled; `{cursor}` is ignored in Paste all.
     let payloads = ids
         .iter()
-        .map(|&id| store.payload(id).map_err(|e| e.to_string())?.ok_or_else(|| format!("item {id} not found")))
+        .map(|&id| {
+            let payload = store.payload(id).map_err(|e| e.to_string())?.ok_or_else(|| format!("item {id} not found"))?;
+            expand_if_snippet(store, id, payload, &fill).map(|(payload, _)| payload)
+        })
         .collect::<Result<Vec<_>, String>>()?;
     let text = join_texts(&payloads).ok_or_else(|| PASTE_ALL_TEXT_ONLY.to_string())?;
     clipboard::write_payload(&Payload::Text(text)).map_err(|e| e.to_string())?;
@@ -283,10 +306,104 @@ pub fn paste_all(app: &AppHandle, store: &Store, ids: &[i64], now_ms: i64) -> Re
 /// pastes it into the target like any paste; each later Ctrl+V, in any app, pastes the
 /// next. Uses are recorded as items are pasted. Blocking: run it off the UI thread.
 pub fn start_queue(app: &AppHandle, store: &Arc<Store>, ids: Vec<i64>) -> Result<PasteOutcome, String> {
-    queue::start(ids, QueueHooks::for_app(app, store.clone()))?;
+    // Placeholders resolve now, before the first item is armed; `{cursor}` is ignored.
+    let fill = fill_for(store, &ids)?;
+    queue::start(ids, QueueHooks::for_app(app, store.clone(), fill))?;
     let outcome = paste_into_target(app);
     log::info!("paste queue outcome={outcome:?}");
     Ok(outcome)
+}
+
+/// Whether any of `ids` is a snippet whose text mentions `{clipboard}`: only then is the
+/// clipboard read for a paste.
+fn needs_clipboard(store: &Store, ids: &[i64]) -> Result<bool, String> {
+    for &id in ids {
+        if store.is_snippet(id).map_err(|e| e.to_string())?
+            && let Some(Payload::Text(text)) = store.payload(id).map_err(|e| e.to_string())?
+            && snippet::mentions_clipboard(&text)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The placeholder values for pasting `ids`, captured now: call it before Hikae writes the
+/// clipboard. The clipboard is read only when [`needs_clipboard`].
+pub(crate) fn fill_for(store: &Store, ids: &[i64]) -> Result<Fill, String> {
+    Ok(Fill::capture(needs_clipboard(store, ids)?))
+}
+
+/// `payload` with its placeholders filled when item `id` is a snippet, and the Left presses
+/// its `{cursor}` needs; any other item or payload comes back unchanged.
+fn expand_if_snippet(store: &Store, id: i64, payload: Payload, fill: &Fill) -> Result<(Payload, Option<usize>), String> {
+    match payload {
+        Payload::Text(text) if store.is_snippet(id).map_err(|e| e.to_string())? => {
+            let expanded = snippet::expand(&text, fill);
+            log::info!("paste id={id} snippet=true");
+            Ok((Payload::Text(expanded.text), expanded.cursor_left))
+        }
+        other => Ok((other, None)),
+    }
+}
+
+/// "Paste as": item `id`'s text, a snippet's placeholders filled from `fill` first (except
+/// for `NoPlaceholders`, which keeps the stored text), then transformed by `t`.
+pub fn text_for_paste_as(store: &Store, id: i64, t: Transform, fill: &Fill) -> Result<String, String> {
+    let detail = store
+        .item_detail(id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("item {id} not found"))?;
+    let text = detail.text.ok_or_else(|| format!("item {id} has no text"))?;
+    let text = if t != Transform::NoPlaceholders && store.is_snippet(id).map_err(|e| e.to_string())? {
+        log::info!("paste as id={id} snippet=true");
+        snippet::expand(&text, fill).text
+    } else {
+        text
+    };
+    Ok(transform::apply(t, &text, detail.summary.title.as_deref()))
+}
+
+/// The paste queue's loader: each item's payload, a snippet's placeholders filled from
+/// `fill` (captured when the queue started); `{cursor}` is dropped.
+pub(crate) fn snippet_loader(store: Arc<Store>, fill: Fill) -> Box<dyn Fn(i64) -> Result<Option<Payload>, String> + Send> {
+    Box::new(move |id| {
+        let Some(payload) = store.payload(id).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        expand_if_snippet(&store, id, payload, &fill).map(|(payload, _)| Some(payload))
+    })
+}
+
+/// `{cursor}`: after a paste, `n` Left presses put the caret on the marker. Waits for the
+/// user's modifiers to be up (else the presses would arrive as e.g. Ctrl+Alt+Left) and
+/// skips the presses if they are still held after 1.5 s.
+fn move_caret_left(n: usize) {
+    if n == 0 {
+        return;
+    }
+    if !wait_modifiers_released(QUICK_MODIFIER_TIMEOUT) {
+        log::warn!("paste: modifier keys still held; cursor presses={n} skipped");
+        return;
+    }
+    std::thread::sleep(CURSOR_DELAY);
+    let inputs = left_inputs(n);
+    // SAFETY: `inputs` is a valid INPUT slice and cbsize is the size of one INPUT.
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() {
+        log::info!("paste: cursor presses={n}");
+    } else {
+        log::warn!("paste: cursor SendInput inserted {sent} of {} events", inputs.len());
+    }
+}
+
+/// Moves the caret for `cursor` only when the paste was sent.
+fn after_paste(outcome: PasteOutcome, cursor: Option<usize>) {
+    match (outcome, cursor) {
+        (PasteOutcome::Pasted, Some(n)) => move_caret_left(n),
+        (_, Some(n)) => log::info!("paste: cursor presses={n} skipped, outcome={outcome:?}"),
+        (_, None) => {}
+    }
 }
 
 /// Hides the popup, restores the target window and sends it Ctrl+V.
@@ -315,6 +432,8 @@ fn finish_paste(app: &AppHandle, store: &Store, id: i64, now_ms: i64, plain: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::ItemKind;
+    use crate::store::NewItem;
 
     #[test]
     fn ctrl_v_sequence_is_correct() {
@@ -407,6 +526,111 @@ mod tests {
         assert_eq!(files_payload(&paths, |_| true), (Payload::Files(paths.to_vec()), false));
         assert_eq!(files_payload(&paths, |_| false), (Payload::Text("C:\\x.txt\r\nD:\\y z.pdf".into()), true));
         assert_eq!(files_payload(&paths[..1], |_| false), (Payload::Text("C:\\x.txt".into()), true));
+    }
+
+    #[test]
+    fn left_inputs_are_left_down_up_pairs() {
+        let keys: Vec<(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)> = left_inputs(3)
+            .iter()
+            .map(|i| {
+                assert_eq!(i.r#type, INPUT_KEYBOARD);
+                // SAFETY: `ki` is the active member for INPUT_KEYBOARD.
+                let ki = unsafe { i.Anonymous.ki };
+                assert_eq!((ki.wScan, ki.time, ki.dwExtraInfo), (0, 0, 0));
+                (ki.wVk, ki.dwFlags)
+            })
+            .collect();
+        let pair = [(VK_LEFT, KEYBD_EVENT_FLAGS(0)), (VK_LEFT, KEYEVENTF_KEYUP)];
+        assert_eq!(keys, [pair, pair, pair].concat());
+        assert!(left_inputs(0).is_empty());
+    }
+
+    fn test_fill() -> Fill {
+        Fill { date: "2026/12/11".into(), time: "13:05".into(), clipboard: "CLIP".into() }
+    }
+
+    /// A store with a Work board, and the Snippets board's id.
+    fn snippet_store() -> (tempfile::TempDir, Arc<Store>, i64, i64) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("hikae.db"), &[7; 32]).unwrap();
+        let snippets = store.snippets_board_id().unwrap().unwrap();
+        let work = store.create_board("Work").unwrap().id;
+        (dir, Arc::new(store), snippets, work)
+    }
+
+    fn add(store: &Store, kind: ItemKind, payload: Payload, board: Option<i64>) -> i64 {
+        let item = NewItem { kind, payload, color: None, source_app: None, secret: None };
+        let id = store.insert_or_bump(item, 1).unwrap().id;
+        if let Some(b) = board {
+            store.add_to_board(id, b).unwrap();
+        }
+        id
+    }
+
+    fn text(store: &Store, s: &str, board: Option<i64>) -> i64 {
+        add(store, ItemKind::Text, Payload::Text(s.into()), board)
+    }
+
+    fn png() -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn expand_if_snippet_fills_only_snippets() {
+        let (_dir, store, snippets, work) = snippet_store();
+        let body = "Hi {cursor}there {date}";
+        let snippet = text(&store, body, Some(snippets));
+        let (got, left) = expand_if_snippet(&store, snippet, Payload::Text(body.into()), &test_fill()).unwrap();
+        assert_eq!((got, left), (Payload::Text("Hi there 2026/12/11".into()), Some(16)));
+
+        // Different text: the same text would be the same item (deduplicated).
+        let on_work = text(&store, "Hello {cursor}there {date}", Some(work));
+        let raw = Payload::Text("Hello {cursor}there {date}".into());
+        assert_eq!(expand_if_snippet(&store, on_work, raw.clone(), &test_fill()).unwrap(), (raw, None));
+
+        let image = Payload::Image { png: png(), width: 2, height: 2 };
+        let img_id = add(&store, ItemKind::Image, image.clone(), Some(snippets));
+        assert_eq!(expand_if_snippet(&store, img_id, image.clone(), &test_fill()).unwrap(), (image, None));
+    }
+
+    #[test]
+    fn fill_for_reads_clipboard_only_when_needed() {
+        let (_dir, store, snippets, work) = snippet_store();
+        let plain_clip = text(&store, "x {clipboard}", Some(work));
+        let snippet_no_clip = text(&store, "{date} {{clipboard}}", Some(snippets));
+        let snippet_clip = text(&store, "y {Clipboard}", Some(snippets));
+        assert!(!needs_clipboard(&store, &[plain_clip]).unwrap(), "not a snippet");
+        assert!(!needs_clipboard(&store, &[snippet_no_clip]).unwrap(), "no placeholder");
+        assert!(!needs_clipboard(&store, &[plain_clip, snippet_no_clip]).unwrap());
+        assert!(needs_clipboard(&store, &[snippet_clip]).unwrap());
+        assert!(needs_clipboard(&store, &[plain_clip, snippet_clip]).unwrap());
+        assert!(!needs_clipboard(&store, &[]).unwrap());
+    }
+
+    #[test]
+    fn text_for_paste_as_fills_then_transforms() {
+        let (_dir, store, snippets, work) = snippet_store();
+        let snippet = text(&store, "{date} x", Some(snippets));
+        let f = test_fill();
+        assert_eq!(text_for_paste_as(&store, snippet, Transform::Upper, &f).unwrap(), "2026/12/11 X");
+        assert_eq!(text_for_paste_as(&store, snippet, Transform::NoPlaceholders, &f).unwrap(), "{date} x");
+        let plain = text(&store, "{date}", Some(work));
+        assert_eq!(text_for_paste_as(&store, plain, Transform::Upper, &f).unwrap(), "{DATE}");
+        assert!(text_for_paste_as(&store, 999, Transform::Upper, &f).is_err());
+    }
+
+    #[test]
+    fn snippet_loader_fills_without_cursor() {
+        let (_dir, store, snippets, work) = snippet_store();
+        let snippet = text(&store, "a{cursor}b {time}", Some(snippets));
+        let plain = text(&store, "c{cursor} {time}", Some(work));
+        let load = snippet_loader(store.clone(), test_fill());
+        assert_eq!(load(snippet).unwrap(), Some(Payload::Text("ab 13:05".into())));
+        assert_eq!(load(plain).unwrap(), Some(Payload::Text("c{cursor} {time}".into())));
+        assert_eq!(load(999).unwrap(), None);
     }
 
     #[test]

@@ -1675,6 +1675,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tiny_http",
+ "unicode-segmentation",
  "url",
  "webview2-com",
  "window-vibrancy",

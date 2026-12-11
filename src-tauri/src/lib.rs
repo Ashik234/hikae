@@ -24,6 +24,7 @@ pub mod queue;
 pub mod quickpaste;
 pub mod secrets;
 pub mod settings;
+pub mod snippet;
 pub mod store;
 pub mod transform;
 pub mod tray;

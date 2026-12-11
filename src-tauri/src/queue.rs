@@ -27,6 +27,7 @@ use windows::core::w;
 
 use crate::clipboard;
 use crate::model::Payload;
+use crate::snippet::Fill;
 use crate::store::Store;
 
 /// Fewest and most items a queue takes.
@@ -178,14 +179,14 @@ pub struct QueueHooks {
 }
 
 impl QueueHooks {
-    /// The app's hooks: items come from the store, each paste is recorded for frecency (off
+    /// The app's hooks: items come from the store, a snippet's placeholders filled from
+    /// `fill` (captured when the queue started), each paste is recorded for frecency (off
     /// the queue thread), and status changes reach the tray and every window as
     /// `queue-changed`.
-    pub fn for_app(app: &AppHandle, store: Arc<Store>) -> Self {
-        let load_store = store.clone();
+    pub fn for_app(app: &AppHandle, store: Arc<Store>, fill: Fill) -> Self {
         let status_app = app.clone();
         QueueHooks {
-            load: Box::new(move |id| load_store.payload(id).map_err(|e| e.to_string())),
+            load: crate::paste::snippet_loader(store.clone(), fill),
             on_status: Box::new(move |status| {
                 let app = status_app.clone();
                 // Posted, never waited on: the tray is updated on the main thread.

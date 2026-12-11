@@ -23,17 +23,19 @@ pub enum Transform {
     /// A file item's paths (one per line), each in double quotes, space-separated (for a
     /// command line).
     FilePathsQuoted,
+    /// A Snippets board item as stored, its placeholders not filled (the identity here).
+    NoPlaceholders,
 }
 
 /// Applies `t` to `text`. `title` is only used by `MarkdownLink` (the link's fetched title).
 pub fn apply(t: Transform, text: &str, title: Option<&str>) -> String {
-    // Whitespace-only text has nothing to reshape: every transform but Plain (identity)
-    // and MarkdownLink (below) gives "".
-    if !matches!(t, Transform::Plain | Transform::MarkdownLink) && text.trim().is_empty() {
+    // Whitespace-only text has nothing to reshape: every transform but the identities
+    // (Plain, NoPlaceholders) and MarkdownLink (below) gives "".
+    if !matches!(t, Transform::Plain | Transform::NoPlaceholders | Transform::MarkdownLink) && text.trim().is_empty() {
         return String::new();
     }
     match t {
-        Transform::Plain => text.to_string(),
+        Transform::Plain | Transform::NoPlaceholders => text.to_string(),
         Transform::Upper => text.to_uppercase(),
         Transform::Lower => text.to_lowercase(),
         Transform::Title => title_case(text),
@@ -185,6 +187,15 @@ mod tests {
         assert_eq!(t, Transform::FileNames);
         let t: Transform = serde_json::from_str("\"filePathsQuoted\"").unwrap();
         assert_eq!(t, Transform::FilePathsQuoted);
+    }
+
+    #[test]
+    fn no_placeholders_is_the_identity() {
+        assert_eq!(apply(Transform::NoPlaceholders, "{date}", None), "{date}");
+        assert_eq!(apply(Transform::NoPlaceholders, " {cursor}\n ", None), " {cursor}\n ");
+        assert_eq!(apply(Transform::NoPlaceholders, "  ", None), "  ");
+        let t: Transform = serde_json::from_str("\"noPlaceholders\"").unwrap();
+        assert_eq!(t, Transform::NoPlaceholders);
     }
 
     #[test]

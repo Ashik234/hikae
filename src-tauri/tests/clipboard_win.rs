@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use hikae_lib::clipboard::{
-    ClipError, LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard, read_clipboard_gated, spawn_watcher, write_payload,
-    write_text, write_text_if_unchanged,
+    ClipError, LAST_SELF_WRITE_SEQ, ReadOutcome, read_clipboard, read_clipboard_gated, read_text_unless_private,
+    spawn_watcher, write_payload, write_text, write_text_if_unchanged,
 };
 use hikae_lib::ingest::{Gate, gate};
 use hikae_lib::model::Payload;
@@ -138,6 +138,23 @@ fn reads_exclude_monitor_flag() {
     let clip = read_clipboard().unwrap();
     assert!(clip.flags.exclude_monitor);
     assert_eq!(clip.flags.can_include_history, None);
+}
+
+#[test]
+#[ignore]
+fn placeholder_clipboard_read_skips_private_content() {
+    raw_set(&[
+        (CF_UNICODETEXT, utf16z("private text")),
+        (register("ExcludeClipboardContentFromMonitorProcessing"), Vec::new()),
+    ]);
+    assert_eq!(read_text_unless_private().unwrap(), None);
+    raw_set(&[
+        (CF_UNICODETEXT, utf16z("private text")),
+        (register("CanIncludeInClipboardHistory"), 0u32.to_le_bytes().to_vec()),
+    ]);
+    assert_eq!(read_text_unless_private().unwrap(), None);
+    raw_set(&[(CF_UNICODETEXT, utf16z("shared text"))]);
+    assert_eq!(read_text_unless_private().unwrap().as_deref(), Some("shared text"));
 }
 
 #[test]

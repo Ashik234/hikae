@@ -19,8 +19,9 @@ use crate::paste::{self, PasteOutcome};
 use crate::popup::{self, HotkeyStatus, UiStatus};
 use crate::queue::{self, QueueStatus};
 use crate::settings::{self, FALLBACK_HOTKEY, Settings, SettingsState};
+use crate::snippet::Fill;
 use crate::store::{SearchQuery, Store};
-use crate::transform::{self as text_transform, Transform};
+use crate::transform::Transform;
 use crate::collect::{self, CollectStatus};
 use crate::tray::{self, PauseInfo};
 use crate::RecoveredFlag;
@@ -593,7 +594,8 @@ pub async fn paste_item(
 }
 
 /// "Paste as…": pastes the item's text transformed by `transform`, as plain text. `Plain`
-/// takes the existing plain paste. The stored item is never modified.
+/// takes the existing plain paste. A snippet is filled first, then transformed;
+/// `NoPlaceholders` pastes it as stored. The stored item is never modified.
 #[tauri::command]
 pub async fn paste_item_as(
     app: AppHandle,
@@ -604,14 +606,17 @@ pub async fn paste_item_as(
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if transform == Transform::Plain {
+            // A snippet is filled and its `{cursor}` applies, as with Shift+Enter.
             return paste::paste_item(&app, &store, id, true, now_ms());
         }
-        let detail = store
-            .item_detail(id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("item {id} not found"))?;
-        let text = detail.text.ok_or_else(|| format!("item {id} has no text"))?;
-        let out = text_transform::apply(transform, &text, detail.summary.title.as_deref());
+        // Captured before the write. Without placeholders needs no values (and no clipboard
+        // read); any other transform gets a filled snippet, its `{cursor}` ignored.
+        let fill = if transform == Transform::NoPlaceholders {
+            Fill::capture(false)
+        } else {
+            paste::fill_for(&store, &[id])?
+        };
+        let out = paste::text_for_paste_as(&store, id, transform, &fill)?;
         paste::paste_text(&app, &store, id, out, now_ms())
     })
     .await
