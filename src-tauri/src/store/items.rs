@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use image::RgbaImage;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use super::{Store, StoreError};
 use crate::frecency;
 use crate::imaging;
-use crate::files::split_path;
+use crate::files::{probe_paths, split_path};
 use crate::model::{FileEntry, FileSummary, ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, QrInfo, SecretKind};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
@@ -742,19 +742,22 @@ impl Store {
     }
 
     /// The item's summary, full text and OCR, and for a file item every path with whether it
-    /// exists now (checked after the store lock is released: a missing network share can be
-    /// slow to answer).
+    /// exists now, from [`probe_paths`]: network paths and paths past the first 50 are not
+    /// checked and count as present. Checked after the store lock is released.
     pub fn item_detail(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
-        let mut detail = match self.item_detail_locked(id)? {
+        let mut detail = match self.item_detail_unprobed(id)? {
             Some(d) => d,
             None => return Ok(None),
         };
         if detail.summary.kind == ItemKind::File {
             detail.files = detail.text.as_deref().map(|t| {
-                t.split('\n')
-                    .map(|path| {
+                let paths: Vec<&str> = t.split('\n').collect();
+                paths
+                    .iter()
+                    .zip(probe_paths(&paths))
+                    .map(|(path, found)| {
                         let (name, folder) = split_path(path);
-                        FileEntry { path: path.to_string(), name, folder, exists: Path::new(path).exists() }
+                        FileEntry { path: path.to_string(), name, folder, exists: found.unwrap_or(true) }
                     })
                     .collect()
             });
@@ -762,7 +765,9 @@ impl Store {
         Ok(Some(detail))
     }
 
-    fn item_detail_locked(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
+    /// [`Store::item_detail`] without the file checks: `files` is `None`. For callers that
+    /// need only the text (Paste as), so nothing on disk or on the network is touched.
+    pub(crate) fn item_detail_unprobed(&self, id: i64) -> Result<Option<ItemDetail>, StoreError> {
         let conn = self.conn.lock().unwrap();
         let Some(summary) = load_summary(&conn, id)? else {
             return Ok(None);

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 use std::ffi::c_void;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow};
 
 use crate::clipboard;
+use crate::files::probe_paths;
 use crate::model::Payload;
 use crate::popup::{self, PasteTarget};
 use crate::queue::{self, QueueHooks};
@@ -147,21 +148,26 @@ fn paths_text(paths: &[PathBuf]) -> String {
     paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\r\n")
 }
 
-/// Files to paste: the files themselves if any of `paths` exists (the target skips the
-/// missing ones), else their paths as text. The flag is `true` when it fell back to text.
-pub(crate) fn files_payload(paths: &[PathBuf], exists: impl Fn(&Path) -> bool) -> (Payload, bool) {
-    if paths.iter().any(|p| exists(p)) {
-        (Payload::Files(paths.to_vec()), false)
-    } else {
+/// Files to paste, given each path's [`probe_paths`] result: the files themselves unless
+/// every path is known to be missing (the target skips the missing ones), else their paths
+/// as text. An unknown path (not probed) counts as present. The flag is `true` when it fell
+/// back to text.
+pub(crate) fn files_payload(paths: &[PathBuf], found: &[Option<bool>]) -> (Payload, bool) {
+    if found.iter().all(|f| *f == Some(false)) {
         (Payload::Text(paths_text(paths)), true)
+    } else {
+        (Payload::Files(paths.to_vec()), false)
     }
 }
 
-/// [`files_payload`] for a file payload, checked against the disk; any other payload is
-/// returned unchanged.
+/// [`files_payload`] for a file payload, checked with [`probe_paths`] (no network path, at
+/// most 50 paths); any other payload is returned unchanged.
 fn with_files_checked(payload: Payload) -> (Payload, bool) {
     match payload {
-        Payload::Files(paths) => files_payload(&paths, |p| p.exists()),
+        Payload::Files(paths) => {
+            let found = probe_paths(&paths);
+            files_payload(&paths, &found)
+        }
         other => (other, false),
     }
 }
@@ -348,10 +354,11 @@ fn expand_if_snippet(store: &Store, id: i64, payload: Payload, fill: &Fill) -> R
 }
 
 /// "Paste as": item `id`'s text, a snippet's placeholders filled from `fill` first (except
-/// for `NoPlaceholders`, which keeps the stored text), then transformed by `t`.
+/// for `NoPlaceholders`, which keeps the stored text), then transformed by `t`. A file
+/// item's paths are not checked on disk.
 pub fn text_for_paste_as(store: &Store, id: i64, t: Transform, fill: &Fill) -> Result<String, String> {
     let detail = store
-        .item_detail(id)
+        .item_detail_unprobed(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("item {id} not found"))?;
     let text = detail.text.ok_or_else(|| format!("item {id} has no text"))?;
@@ -550,11 +557,21 @@ mod tests {
     #[test]
     fn files_payload_falls_back_only_when_all_missing() {
         let paths = [PathBuf::from(r"C:\x.txt"), PathBuf::from(r"D:\y z.pdf")];
-        let only_second = |p: &Path| p == Path::new(r"D:\y z.pdf");
-        assert_eq!(files_payload(&paths, only_second), (Payload::Files(paths.to_vec()), false));
-        assert_eq!(files_payload(&paths, |_| true), (Payload::Files(paths.to_vec()), false));
-        assert_eq!(files_payload(&paths, |_| false), (Payload::Text("C:\\x.txt\r\nD:\\y z.pdf".into()), true));
-        assert_eq!(files_payload(&paths[..1], |_| false), (Payload::Text("C:\\x.txt".into()), true));
+        let files = (Payload::Files(paths.to_vec()), false);
+        assert_eq!(files_payload(&paths, &[Some(false), Some(true)]), files);
+        assert_eq!(files_payload(&paths, &[Some(true), Some(true)]), files);
+        assert_eq!(files_payload(&paths, &[Some(false), Some(false)]), (Payload::Text("C:\\x.txt\r\nD:\\y z.pdf".into()), true));
+        assert_eq!(files_payload(&paths[..1], &[Some(false)]), (Payload::Text("C:\\x.txt".into()), true));
+        // Unknown (a network path, or past the probe cap) counts as present.
+        assert_eq!(files_payload(&paths, &[Some(false), None]), files);
+        assert_eq!(files_payload(&paths, &[None, None]), files);
+    }
+
+    #[test]
+    fn files_check_never_falls_back_for_a_network_path() {
+        // Not probed: unknown counts as present, so the files are pasted as files.
+        let unc = Payload::Files(vec![PathBuf::from(r"\\nonexistent.invalid\share\a.txt")]);
+        assert_eq!(with_files_checked(unc.clone()), (unc, false));
     }
 
     #[test]
@@ -670,6 +687,17 @@ mod tests {
         let plain = text(&store, "{date}", Some(work));
         assert_eq!(text_for_paste_as(&store, plain, Transform::Upper, &f).unwrap(), "{DATE}");
         assert!(text_for_paste_as(&store, 999, Transform::Upper, &f).is_err());
+    }
+
+    #[test]
+    fn paste_as_text_of_a_file_item_does_not_probe_its_paths() {
+        let (_dir, store, _, _) = snippet_store();
+        let unc = r"\\nonexistent.invalid\share\a b.txt";
+        let id = add(&store, ItemKind::File, Payload::Files(vec![PathBuf::from(unc)]), None);
+        let start = Instant::now();
+        assert_eq!(text_for_paste_as(&store, id, Transform::FileNames, &test_fill()).unwrap(), "a b.txt");
+        assert_eq!(text_for_paste_as(&store, id, Transform::FilePathsQuoted, &test_fill()).unwrap(), format!("\"{unc}\""));
+        assert!(start.elapsed() < Duration::from_millis(500), "took {:?}", start.elapsed());
     }
 
     #[test]

@@ -995,6 +995,28 @@ fn file_item_summary_and_detail() {
 }
 
 #[test]
+fn file_detail_never_probes_a_network_path() {
+    let t = temp_store();
+    let s = &t.store;
+    let unc = paths(&[r"\\nonexistent.invalid\share\a.txt", r"\\?\UNC\nonexistent.invalid\share\b.txt"]);
+    let id = s.insert_or_bump(files(&unc), 1).unwrap().id;
+    let entries = s.item_detail(id).unwrap().unwrap().files.unwrap();
+    // Unknown counts as present: never shown as missing.
+    assert!(entries.iter().all(|e| e.exists));
+}
+
+#[test]
+fn file_detail_probes_at_most_50_paths() {
+    let t = temp_store();
+    let s = &t.store;
+    let gone: Vec<std::path::PathBuf> = (0..60).map(|n| t.dir.path().join(format!("gone {n}.txt"))).collect();
+    let id = s.insert_or_bump(files(&gone), 1).unwrap().id;
+    let exists: Vec<bool> = s.item_detail(id).unwrap().unwrap().files.unwrap().iter().map(|e| e.exists).collect();
+    // The first 50 are checked; the rest are unknown, so they count as present.
+    assert_eq!(exists, [vec![false; 50], vec![true; 10]].concat());
+}
+
+#[test]
 fn file_drop_over_the_cap_records_dropped() {
     let t = temp_store();
     let s = &t.store;
