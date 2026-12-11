@@ -56,7 +56,8 @@ export type PasteTransform =
   | 'jsonPretty'
   | 'jsonMinify'
   | 'fileNames'
-  | 'filePathsQuoted';
+  | 'filePathsQuoted'
+  | 'noPlaceholders';
 
 /** "Paste as…": pastes the item's text changed by `transform`; the stored item is untouched. */
 export const pasteItemAs = (id: number, transform: PasteTransform) =>

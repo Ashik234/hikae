@@ -576,3 +576,25 @@ Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick the
 - [ ] **One-time merge**: start the new build on an existing history that has whitespace duplicates. They are merged once in the background. Items that were on boards are still on their boards. A second start changes nothing. The first start after updating may take longer on a large history (table rebuild and one-time merge).
 - [ ] **Queue start while the clipboard is held**: with another app holding the clipboard (for example a remote-desktop or clipboard-heavy tool), start a paste queue with Ctrl+Enter. It retries and starts instead of failing.
 - [ ] **Home/End in the viewer**: open a screenshot, press T, Tab into the text list. Home jumps to the first row and End to the last.
+
+## Share batch owner checks
+
+Copied files, QR codes (show and read), snippets with placeholders, and four fixes. Tick them after installing the build that contains the share batch (version set at release).
+
+- [ ] **Files**: copy 3 files in Explorer. The popup shows one row "x + 2 more" with their folder. Enter into an Explorer folder copies them. Shift+Enter in Notepad pastes their paths. Right-click › Paste as › Paths, Names and Paths in quotes each paste the right text. Right-click › Show in Explorer selects the file. Delete the files, then press Enter: the paths are pasted, and the next time the popup opens it says "Files not found — pasted their paths". The Files chip filters to file items.
+- [ ] **Copy Image in a browser** (Firefox and Chrome): right-click an image › Copy Image. It is still an image item. Report it if Firefox makes a file item.
+- [ ] **Paste one by one with a file item into Explorer**: the Explorer context menu alone does not move the queue on.
+- [ ] **Paste one by one** with [file item, text item], with Explorer and the desktop visible. The queue stays armed until a real Ctrl+V.
+- [ ] **Paste all** with a file item picked: the paths are pasted as lines.
+- [ ] **QR**: the QR button in the preview and Ctrl+Q on a link, scanned with a phone, open that link. A 3 000-character text says "Too long for a QR code". Esc closes the QR first, then the preview.
+- [ ] **QR preview sizing**: the QR fits the preview without scrolling or clipping.
+- [ ] **QR in a screenshot**: screenshot a QR code. Its link is found by search, the QR badge and the QR line appear in the viewer, and Open opens the browser. A Wi-Fi QR shows "QR: hidden".
+- [ ] **Snippets**: the Snippets board exists after the update (or the board you called "Snippets" became it). Quick paste still uses Pinned. `{date}` and `{time}` paste in your locale's format. `{clipboard}` pastes what was copied. `{cursor}` leaves the caret in place in Notepad and in a browser text box, including text with emoji and line breaks. Paste as › Without placeholders pastes the text as typed. Paste all and the queue fill placeholders without moving the caret. The preview marks placeholders in the accent colour and says "Placeholders fill when pasted"; `{{date}}` is not marked and pastes `{date}`.
+- [ ] **`{cursor}` near combining marks and CRLF**: with `e{cursor}` followed by U+0301 the caret lands before "é", and with `\r{cursor}\n` before the line break. This is expected: the caret can't sit inside a cluster.
+- [ ] **`{cursor}` focus safety**: switch windows, or hold Shift, right after a Quick paste of a `{cursor}` snippet. No Left presses reach the other window, and no text gets selected.
+- [ ] **WebView2**: Space opens the viewer, and keyboard focus rings are visible on the new buttons (QR, Copy, Open, Show in Explorer).
+- [ ] **Pinned rename**: a Pinned board renamed before this update still can't be renamed now (system boards are blocked).
+- [ ] **Show in Explorer at a drive root**: on a file at a drive root (for example `C:\file.txt`) and on a drive itself, it selects the file or opens the drive.
+- [ ] **W2**: Tab to a line's copy button in the viewer; Enter copies the line.
+- [ ] **W3**: starting with `HIKAE_PROFILE_DIR=relative` uses the normal profile and logs a warning.
+- [ ] **Ignored tests for the owner** (run with `--ignored --test-threads=1` on a spare session, they use the real clipboard): `clipboard_win.rs::file_drop_round_trip`, `clipboard_win.rs::placeholder_clipboard_read_skips_private_content`, `paste_win.rs::queue_arms_a_file_item_as_hdrop`.

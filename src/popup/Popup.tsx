@@ -39,6 +39,10 @@ function Footer({ searching }: { searching: boolean }) {
         <kbd>B</kbd> board
       </span>
       <span>
+        <kbd>Ctrl</kbd>
+        <kbd>Q</kbd> QR
+      </span>
+      <span>
         <kbd>Ctrl</kbd> <kbd>,</kbd> settings
       </span>
     </footer>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { itemDetail, showInExplorer, type PasteTransform } from '../api';
-import { pinnedBoard } from '../lib/boards';
+import { isSnippetItem, pinnedBoard } from '../lib/boards';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind } from '../types';
 import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
@@ -85,6 +85,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     };
   }, [isFile, menu.id]);
   const anyExists = !!detail?.files?.some((f) => f.exists);
+  const snippet = !!item && isSnippetItem(item, boards);
   const isImage = kind === 'image';
   const canPasteAs = !!kind && !isImage;
   const subEntries: Entry[] = isFile
@@ -99,6 +100,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
         ...(kind === 'link'
           ? [{ label: 'Markdown link', run: () => void pasteAsGuarded(menu.id, 'markdownLink') }]
           : []),
+        ...(snippet ? [{ label: 'Without placeholders', run: () => void pasteAsGuarded(menu.id, 'noPlaceholders') }] : []),
       ]
     : [];
 

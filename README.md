@@ -35,6 +35,7 @@ encrypted.
 | **Offline OCR** | Copied images are read with the OCR engine built into Windows (Windows 10 too), so a screenshot of an invoice is found by typing its number. Nothing leaves your PC. |
 | **Smart cards** | Links show the page title and site icon, colors a swatch, code is highlighted, JSON is pretty-printed, screenshots show as thumbnails. |
 | **Filter by app** | Type `app:chrome` in the search box to show only items copied from that app (prefix match, any case); it combines with other words. Or click the app name in a row, or right-click › **Show only from …**. |
+| **QR codes in screenshots** | A QR code in a copied image is read and its text is searchable. The preview shows it with **Copy** and **Open**; nothing opens by itself. |
 | **Image viewer** | **Space** opens a screenshot large, with the words you searched for boxed. Press **T** for its text: drag across words to select and copy them. |
 
 ### Keep what you reuse
@@ -44,6 +45,8 @@ encrypted.
 | **Duplicates merged** | Copies that differ only in whitespace (a trailing newline or spaces, blank lines at the start or end) are one item. The newest copy's text wins, and a row shows **×N** when you copied it more than once. |
 | **Frequent shelf** | Hikae notices what you paste most (frecency, 7-day half-life) and keeps it in a row at the top of the popup. |
 | **Boards** | **Ctrl+B** files an item into a named board (Work, Personal, …) where it stays forever, untouched by history clean-up. **Ctrl+P** adds it to *Pinned*. |
+| **Copied files** | Files copied in Explorer are kept as a list of paths. **Enter** pastes them as files, **Shift+Enter** as paths; right-click › **Show in Explorer**. |
+| **Snippets** | Add text to the built-in **Snippets** board. `{date}`, `{time}`, `{clipboard}` and `{cursor}` are filled when it is pasted; `{{date}}` writes a literal `{date}`. Paste as › **Without placeholders** pastes it as typed. |
 | **Quick paste hotkeys** | Global keys (Ctrl+Alt+1–9 by default) paste a board's first nine items into the app you are in, without opening the popup. Off by default: **Settings › General › Quick paste**. |
 
 ### Paste faster
@@ -57,8 +60,9 @@ encrypted.
 | --- | --- |
 | **Keyboard first** | **Win+Alt+V** opens the popup at your text cursor. Type to search, **Enter** pastes into the app you were in. See [Keyboard shortcuts](#keyboard-shortcuts). |
 | **Paste queue** | **Ctrl+click** several items. **Enter** pastes them all on separate lines (text only); **Ctrl+Enter** pastes them one by one, each **Ctrl+V** giving the next. The tray shows "Paste queue 2 of 5". Nothing is added to history or Win+V. |
+| **QR code** | **QR** in the preview, or **Ctrl+Q**, shows a text or link as a QR code to scan with a phone. |
 | **Collect copies** | Turn on **Tray › Collect copies** (or **Collect** in the popup) and each copy joins one growing item, one per line. Gather bits from several places, then paste once. Secrets are never added. |
-| **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. Colours add HEX, RGB and HSL; JSON adds Formatted JSON and Minified JSON (key order is kept). The stored item is not changed. |
+| **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. Colours add HEX, RGB and HSL; JSON adds Formatted JSON and Minified JSON (key order is kept). Files add Paths, Names and Paths in quotes; items on the Snippets board add Without placeholders. The stored item is not changed. |
 | **Colour tools** | On a colour item, **Paste as** offers Plain text, HEX, RGB and HSL. The preview shows all three values and the WCAG contrast against white and black, with an AAA, AA, AA large or Fail badge. |
 | **JSON tools** | On a JSON item, **Paste as** offers Formatted JSON or Minified JSON. The preview shows it formatted, and code previews carry a language label. |
 | **Grab text from the screen** | **Win+Shift+X** (or Tray › Grab text from screen), drag a box around any text on any monitor: it is read with OCR, copied and saved. The snapshot stays in memory only. |
@@ -103,6 +107,7 @@ encrypted.
 | **Ctrl+1–9** | Paste the Nth item |
 | **Space** | Preview, or open a screenshot (while searching, press ↑/↓ first; until then Space types a space) |
 | **Ctrl+B** / **Ctrl+P** | Add to a board / Pin |
+| **Ctrl+Q** | QR code of the selected item |
 | **Delete** | Remove |
 | **Ctrl+click** or **Ctrl+Space** | Pick items for the paste queue |
 | **Enter** / **Ctrl+Enter** with items picked | Paste all / Paste one by one |

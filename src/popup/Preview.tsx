@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { copyOcrText, imgUrl, itemDetail, qrSvg } from '../api';
 import { contrastRatio, parseColor, ratioText, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
+import { isSnippetItem } from '../lib/boards';
 import { highlightCode, withinHighlightLimits } from '../lib/highlight';
+import { placeholderSegments } from '../lib/placeholders';
 import { reflowJson } from '../lib/json';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind, ItemSummary } from '../types';
@@ -173,7 +175,7 @@ function FilePreview({ item, detail }: { item: ItemSummary; detail: ItemDetail |
   );
 }
 
-function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
+function PreviewBody({ item, detail, snippet }: { item: ItemSummary; detail: ItemDetail | null; snippet: boolean }) {
   const text = detail?.text ?? item.preview;
   const showOriginal = usePopupStore((s) => s.originalShownId === item.id);
   switch (item.kind) {
@@ -218,8 +220,26 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
     case 'color':
       return <ColorPreview item={item} />;
     default:
-      return <CodeBlock kind={item.kind} text={text} />;
+      return snippet ? <SnippetText text={text} /> : <CodeBlock kind={item.kind} text={text} />;
   }
+}
+
+/** A snippet's text as typed (never syntax-highlighted), with its placeholders marked. */
+function SnippetText({ text }: { text: string }) {
+  const segments = useMemo(() => placeholderSegments(text), [text]);
+  return (
+    <pre className="preview-code">
+      {segments.map((s, i) =>
+        s.placeholder ? (
+          <mark className="placeholder" key={i}>
+            {s.text}
+          </mark>
+        ) : (
+          s.text
+        ),
+      )}
+    </pre>
+  );
 }
 
 /** "Copied 3 times" under the preview; nothing for an item copied once. */
@@ -238,6 +258,8 @@ export default function Preview() {
   const revealed = usePopupStore((s) => id !== undefined && s.revealedId === id);
   const masked = isSecret && !revealed;
   const qrShown = usePopupStore((s) => s.qrShown) && !!item && qrEligible(item, revealed ? id! : null);
+  const boards = usePopupStore((s) => s.boards);
+  const snippet = !!item && !isSecret && isSnippetItem(item, boards);
   const prevId = useRef(id);
 
   // A reveal lasts only for this item while the preview is open.
@@ -295,9 +317,10 @@ export default function Preview() {
       {qrShown ? (
         <QrView id={item.id} />
       ) : (
-        <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} />
+        <PreviewBody item={item} detail={detail?.summary.id === item.id ? detail : null} snippet={snippet} />
       )}
       {qrEligible(item, null) && <QrToggle shown={qrShown} />}
+      {snippet && !qrShown && <div className="preview-info">Placeholders fill when pasted</div>}
       <CopyInfo item={item} />
     </div>
   );

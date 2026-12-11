@@ -245,6 +245,33 @@ test('pin_uses_pinned_not_snippets', async () => {
   expect(called('remove_from_board')).toHaveLength(0);
 });
 
+const SNIPPET_BOARDS: Board[] = [
+  { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 1 },
+  { id: 3, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 1 },
+];
+
+test('snippet_paste_as_has_without_placeholders', async () => {
+  open(makeItem(1, { boardIds: [2] }), SNIPPET_BOARDS);
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  const labels = subLabels();
+  expect(labels[labels.length - 1]).toBe('Without placeholders');
+  await userEvent.click(screen.getByText('Without placeholders'));
+  await vi.waitFor(() => expect(called('paste_item_as')).toHaveLength(1));
+  expect(called('paste_item_as')[0].args).toEqual({ id: 1, transform: 'noPlaceholders' });
+  cleanup();
+  usePopupStore.getState().reset();
+  open(makeItem(1, { boardIds: [3] }), SNIPPET_BOARDS);
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  expect(subLabels()).not.toContain('Without placeholders');
+});
+
+test('snippet_json_paste_as_keeps_without_placeholders_last', async () => {
+  open(makeItem(1, { kind: 'json', boardIds: [2] }), SNIPPET_BOARDS);
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  const labels = subLabels();
+  expect(labels[labels.length - 1]).toBe('Without placeholders');
+});
+
 const fileItem = () => makeItem(1, { kind: 'file', preview: '', files: { firstName: 'a.txt', firstFolder: 'C:\D', count: 1, dropped: 0 } });
 let detailExists: boolean[];
 

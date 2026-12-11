@@ -68,6 +68,41 @@ test('text_item_renders_plain_pre', async () => {
   expect(highlight.highlightCode).not.toHaveBeenCalled();
 });
 
+const BOARDS = [
+  { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 1 },
+  { id: 3, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 1 },
+];
+
+async function showOnBoard(kind: ItemKind, text: string, boardId: number) {
+  const item = makeItem(1, { kind, preview: text, boardIds: [boardId] });
+  texts[1] = text;
+  usePopupStore.setState({ items: [item], boards: BOARDS, selected: 0, previewOpen: true });
+  const view = render(<Preview />);
+  await vi.waitFor(() => expect(view.container.querySelector('pre')?.textContent).toBe(text));
+  return view;
+}
+
+test('snippet_preview_marks_placeholders', async () => {
+  const { container } = await showOnBoard('text', 'Hi {date}', 2);
+  const marks = container.querySelectorAll('mark.placeholder');
+  expect(marks).toHaveLength(1);
+  expect(marks[0].textContent).toBe('{date}');
+  expect(screen.getByText('Placeholders fill when pasted')).toBeInTheDocument();
+});
+
+test('non_snippet_preview_has_no_marks_or_footer', async () => {
+  const { container } = await showOnBoard('text', 'Hi {date}', 3);
+  expect(container.querySelector('mark')).toBeNull();
+  expect(screen.queryByText('Placeholders fill when pasted')).not.toBeInTheDocument();
+});
+
+test('json_snippet_is_plain_text_with_marks', async () => {
+  const text = '{"when": "{date}"}';
+  const { container } = await showOnBoard('json', text, 2);
+  expect(container.querySelector('[class*="hljs"]')).toBeNull();
+  expect(container.querySelector('mark.placeholder')?.textContent).toBe('{date}');
+});
+
 test('large_code_renders_plain', async () => {
   const big = `${CODE}\n${'// pad\n'.repeat(Math.ceil(highlight.HIGHLIGHT_MAX_BYTES / 7))}`;
   const { container } = await show('code', big);

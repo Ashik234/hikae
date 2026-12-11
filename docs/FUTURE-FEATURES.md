@@ -41,6 +41,25 @@ Copies that differ only in surrounding whitespace are one item; the newest copy'
 - Deleted history is overwritten on disk (SQLite `secure_delete`).
 - A flaky test was fixed.
 
+## Done in the share batch (built 2026-12-11, version set at release)
+
+Three features and four fixes. The owner checks are in `docs/QA.md`.
+
+### S1 — Copied files: done in the share batch (version set at release)
+Files copied in Explorer are kept as one item (a list of paths): Enter pastes them as files, Shift+Enter as paths, and Paste as offers Paths, Names and Paths in quotes. Right-click › Show in Explorer selects the file. Missing files fall back to pasting their paths.
+
+### S2 — QR codes: done in the share batch (version set at release)
+Show: the QR button or Ctrl+Q shows a text or link as a QR code to scan with a phone. Read: a QR code in a copied screenshot is read, its text is searchable, and the viewer shows it with Copy and Open (nothing opens by itself). Secrets in QR codes are masked.
+
+### S3 — Snippets: done in the share batch (version set at release)
+A built-in Snippets board. `{date}`, `{time}`, `{clipboard}` and `{cursor}` are filled when its items are pasted; `{{date}}` writes a literal `{date}`; Paste as › Without placeholders pastes the text as typed. The preview marks placeholders.
+
+### Fixes: done in the share batch
+- W1: the duplicate cleanup pass reads at most 8 MB of text per batch, so the store lock is never held long while hashing.
+- W2: the image viewer's per-line copy buttons are reachable by keyboard, with a visible focus ring.
+- W3: a relative or unusable `HIKAE_PROFILE_DIR` is rejected with a warning and the normal profile is used.
+- W4: file items in Paste all paste their paths; the queue pastes them as files.
+
 ## Done in v0.1.5 (planned 2026-12-08, built 2026-12-08)
 
 Three features and five fixes. The owner checks are in `docs/QA.md`.
@@ -135,11 +154,11 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I2 | **Clean links on copy** (done in v0.1.4) | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
 | I3 | **Auto-expire secrets** (done in v0.1.4) | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
 | I4 | **Paste queue** (done in v0.1.5) | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
-| I5 | **Snippets with placeholders** | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
+| I5 | **Snippets with placeholders** (done in the share batch, version set at release) | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
 | I6 | **Quick-paste hotkeys** (done in v0.1.5) | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
 | I7 | **Filter by app** (done in the tools batch, version set at release) | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
 | I8 | **Color tools** (done in the tools batch, version set at release) | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
-| I9 | **QR code** | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
+| I9 | **QR code** (done in the share batch, version set at release) | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
 | I10 | **Export / import** | Back up the history and boards to one encrypted file, and restore it on a new PC. Encryption is DPAPI-free, with a password. | M |
 | I11 | **Drag out of the popup** | Drag an item or image straight into another app or onto the desktop as a file. | M |
 | I12 | **JSON and code tools** (done in the tools batch, version set at release) | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
@@ -147,7 +166,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
 | I15 | **Grab text from the screen** (done in v0.1.3) | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
 | I16 | **Append mode** (done in v0.1.5, as "Collect") | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
-| I17 | **Copied files** | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
+| I17 | **Copied files** (done in the share batch, version set at release) | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** (done in the tools batch, version set at release) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
 
