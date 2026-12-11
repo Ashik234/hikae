@@ -43,24 +43,41 @@ fn pinned_id_is_the_system_board_that_is_not_snippets() {
 }
 
 #[test]
-fn snippets_cannot_be_deleted_or_renamed() {
+fn snippets_cannot_be_deleted_but_can_be_renamed() {
     let t = temp_store();
     let s = &t.store;
     let id = snippets_id(s);
     assert_eq!(invalid_msg(s.delete_board(id)), "a built-in board cannot be deleted");
-    assert_eq!(invalid_msg(s.rename_board(id, "Clips")), "a built-in board cannot be renamed");
+    s.rename_board(id, "Clips").unwrap();
     let b = s.list_boards().unwrap().into_iter().find(|b| b.id == id).unwrap();
-    assert_eq!(b.name, "Snippets");
-    assert!(b.is_snippets);
+    assert_eq!(b.name, "Clips");
+    assert!(b.is_system && b.is_snippets);
 }
 
 #[test]
-fn pinned_cannot_be_renamed() {
+fn pinned_can_be_renamed() {
     let t = temp_store();
     let s = &t.store;
     let id = pinned_id(s);
-    assert_eq!(invalid_msg(s.rename_board(id, "Favourites")), "a built-in board cannot be renamed");
-    assert!(s.list_boards().unwrap().iter().any(|b| b.id == id && b.name == "Pinned"));
+    s.rename_board(id, "Favourites").unwrap();
+    let b = s.list_boards().unwrap().into_iter().find(|b| b.id == id).unwrap();
+    assert_eq!(b.name, "Favourites");
+    assert!(b.is_system && !b.is_snippets);
+}
+
+/// Quick paste and snippet expansion find the system boards by id, never by name.
+#[test]
+fn renamed_system_boards_are_still_found_by_id() {
+    let t = temp_store();
+    let s = &t.store;
+    let (pinned, snippets) = (pinned_id(s), snippets_id(s));
+    s.rename_board(pinned, "Snippets old").unwrap();
+    s.rename_board(snippets, "Pinned").unwrap();
+    assert_eq!(hikae_lib::quickpaste::board_for(None, &s.list_boards().unwrap()), Some(pinned));
+    assert_eq!(s.snippets_board_id().unwrap(), Some(snippets));
+    let id = s.insert_or_bump(item(ItemKind::Text, "Hi {date}"), 1).unwrap().id;
+    s.add_to_board(id, snippets).unwrap();
+    assert!(s.is_snippet(id).unwrap());
 }
 
 #[test]

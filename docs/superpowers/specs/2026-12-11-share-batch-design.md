@@ -122,6 +122,7 @@ Owner request (2026-12-11): "start the next batch, let's release later". I sugge
 - `quickpaste::board_for` falls back to the system board with the lowest id (Pinned, created by V1), not the first by position. Add a test with Snippets placed before Pinned.
 - The plan audits every popup and settings use of `is_system` and "Pinned", since there are now two system boards.
 - `LATEST_VERSION` = 5, with migration tests (fresh DB, V4 → V5, adopting a user "Snippets" board, the backup taken).
+- Renaming the system boards (Pinned, Snippets) is allowed: both are found by id, never by name. Deleting them is not. (Ruling at the final review; it overrides "cannot be renamed" above.)
 
 **Files — model and paste.**
 - `RawClip` gets `files: Option<Vec<PathBuf>>`, read after the gate.

@@ -310,14 +310,14 @@ const withSnippets: Board[] = [
   { id: 3, name: 'Work', position: 2, isSystem: false, isSnippets: false, itemCount: 0 },
 ];
 
-test('boards_built_in_boards_cannot_be_renamed_or_deleted', async () => {
+test('boards_built_in_boards_can_be_renamed_but_not_deleted', async () => {
   boardList = withSnippets;
   render(<Settings />);
   await openSection('Boards');
   expect(await screen.findByRole('button', { name: 'Rename Work' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Delete Work' })).toBeInTheDocument();
   for (const name of ['Pinned', 'Snippets']) {
-    expect(screen.queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Rename ${name}` })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: `Delete ${name}` })).not.toBeInTheDocument();
   }
 });

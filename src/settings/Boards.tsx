@@ -76,16 +76,15 @@ export default function Boards() {
               </span>
             )}
             <span className="settings-button-row">
-              {!b.isSystem && (
-                <button
-                  type="button"
-                  className="settings-button small"
-                  aria-label={`Rename ${b.name}`}
-                  onClick={() => setRenaming({ id: b.id, name: b.name })}
-                >
-                  Rename
-                </button>
-              )}
+              {/* Pinned and Snippets can be renamed too: they are found by id, never by name. */}
+              <button
+                type="button"
+                className="settings-button small"
+                aria-label={`Rename ${b.name}`}
+                onClick={() => setRenaming({ id: b.id, name: b.name })}
+              >
+                Rename
+              </button>
               <button
                 type="button"
                 className="settings-button small"

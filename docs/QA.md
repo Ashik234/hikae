@@ -593,7 +593,7 @@ Copied files, QR codes (show and read), snippets with placeholders, and four fix
 - [ ] **`{cursor}` near combining marks and CRLF**: with `e{cursor}` followed by U+0301 the caret lands before "é", and with `\r{cursor}\n` before the line break. This is expected: the caret can't sit inside a cluster.
 - [ ] **`{cursor}` focus safety**: switch windows, or hold Shift, right after a Quick paste of a `{cursor}` snippet. No Left presses reach the other window, and no text gets selected.
 - [ ] **WebView2**: Space opens the viewer, and keyboard focus rings are visible on the new buttons (QR, Copy, Open, Show in Explorer).
-- [ ] **Pinned rename**: a Pinned board renamed before this update still can't be renamed now (system boards are blocked).
+- [ ] **System board rename**: rename Pinned and Snippets in Settings, then check that Quick paste still uses Pinned and snippet placeholders still fill.
 - [ ] **Show in Explorer at a drive root**: on a file at a drive root (for example `C:\file.txt`) and on a drive itself, it selects the file or opens the drive.
 - [ ] **W2**: Tab to a line's copy button in the viewer; Enter copies the line.
 - [ ] **W3**: starting with `HIKAE_PROFILE_DIR=relative` uses the normal profile and logs a warning.

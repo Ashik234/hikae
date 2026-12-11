@@ -137,16 +137,11 @@ impl Store {
         Ok(Board { id, name: name.to_string(), position, is_system: false, is_snippets: false, item_count: 0 })
     }
 
-    /// Renames a user board. The built-in boards (Pinned, Snippets) cannot be renamed.
+    /// Renames a board. The built-in boards (Pinned, Snippets) can be renamed too: they are
+    /// found by id and key, never by name.
     pub fn rename_board(&self, id: i64, name: &str) -> Result<(), StoreError> {
         let name = clean_name(name)?;
         let conn = self.conn.lock().unwrap();
-        let system: Option<bool> = conn
-            .query_row("SELECT is_system FROM boards WHERE id = ?1", [id], |r| r.get(0))
-            .optional()?;
-        if system == Some(true) {
-            return Err(StoreError::Invalid("a built-in board cannot be renamed".into()));
-        }
         conn.execute("UPDATE boards SET name = ?1 WHERE id = ?2", params![name, id])
             .map_err(map_name_err)?;
         Ok(())
