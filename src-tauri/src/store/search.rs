@@ -225,10 +225,13 @@ impl Store {
         } else {
             let mut params = Vec::new();
             let mut conds = String::new();
+            // QR text is matched through the image's search entry, which holds it only when it
+            // is not a secret (see `fts_ocr_column`); looked up only for images with a QR code.
             for t in &terms {
                 params.push(Value::Text(like_pattern(t)));
                 conds.push_str(&format!(
-                    " AND (i.text LIKE ?{a} ESCAPE '\\' OR lm.title LIKE ?{a} ESCAPE '\\' OR o.text LIKE ?{a} ESCAPE '\\')",
+                    " AND (i.text LIKE ?{a} ESCAPE '\\' OR lm.title LIKE ?{a} ESCAPE '\\' OR o.text LIKE ?{a} ESCAPE '\\'
+                       OR (o.qr != '' AND (SELECT f.ocr FROM items_fts f WHERE f.rowid = i.id) LIKE ?{a} ESCAPE '\\'))",
                     a = params.len()
                 ));
             }

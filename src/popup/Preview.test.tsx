@@ -4,7 +4,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import * as highlight from '../lib/highlight';
 import { usePopupStore } from '../store';
 import { makeItem } from '../test-utils';
-import type { FileEntry, ItemKind, ItemSummary } from '../types';
+import type { FileEntry, ItemKind, ItemSummary, QrInfo } from '../types';
 import Preview from './Preview';
 
 vi.mock('../lib/highlight', async (importOriginal) => {
@@ -17,20 +17,28 @@ const CODE = 'function add(a, b) {\n  return a + b;\n}\nconst x = add(1, 2);\nco
 let texts: Record<number, string>;
 let fileDetail: FileEntry[] | null = null;
 let qrImpl: () => Promise<string>;
+let qrDetail: QrInfo | null = null;
+let qrSecretText: string | null = null;
+let calls: { cmd: string; args: unknown }[] = [];
 
 beforeEach(() => {
   texts = {};
   fileDetail = null;
+  qrDetail = null;
+  qrSecretText = null;
+  calls = [];
   usePopupStore.setState({ qrShown: false, revealedId: null });
   qrImpl = () => Promise.resolve('<svg viewBox="0 0 29 29"></svg>');
   vi.mocked(highlight.highlightCode).mockClear();
   mockIPC(
     (cmd, args) => {
       if (cmd.startsWith('plugin:event')) return 0;
+      calls.push({ cmd, args });
+      if (cmd === 'reveal_qr') return qrSecretText;
       if (cmd === 'item_detail') {
         const id = (args as { id: number }).id;
         const summary = usePopupStore.getState().items.find((i) => i.id === id) as ItemSummary;
-        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: fileDetail };
+        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: fileDetail, qr: qrDetail };
       }
       if (cmd === 'qr_svg') return qrImpl();
       return null;
@@ -285,5 +293,58 @@ describe('QR code', () => {
     await show('text', 'hello');
     await userEvent.click(screen.getByRole('button', { name: 'QR' }));
     expect(await screen.findByText("Couldn't make a QR code")).toBeTruthy();
+  });
+});
+
+describe('QR line', () => {
+  const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+  const showImage = () => {
+    usePopupStore.setState({ items: [makeItem(1, { kind: 'image', preview: '' })], selected: 0, previewOpen: true });
+    return render(<Preview />);
+  };
+
+  test('image_preview_shows_qr_line', async () => {
+    qrDetail = { text: 'https://a.example/x', secret: false };
+    showImage();
+    expect(await screen.findByText('QR: https://a.example/x')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(called('copy_text').map((c) => c.args)).toEqual([{ text: 'https://a.example/x' }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(called('open_qr_link').map((c) => c.args)).toEqual([{ id: 1 }]);
+  });
+
+  test('non_link_qr_has_no_open', async () => {
+    qrDetail = { text: 'TABLE 12', secret: false };
+    showImage();
+    expect(await screen.findByText('QR: TABLE 12')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+  });
+
+  test('long_qr_text_shows_the_first_200_chars', async () => {
+    const long = 'x'.repeat(150) + 'y'.repeat(150);
+    qrDetail = { text: long, secret: false };
+    showImage();
+    expect(await screen.findByText(`QR: ${long.slice(0, 200)}…`)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(called('copy_text').map((c) => c.args)).toEqual([{ text: long }]);
+  });
+
+  test('secret_qr_masked', async () => {
+    qrDetail = { text: null, secret: true };
+    qrSecretText = 'WIFI:T:WPA;S:home;P:hunter22;;';
+    showImage();
+    expect(await screen.findByText('QR: hidden')).toBeTruthy();
+    expect(screen.queryByText(/hunter22/)).toBeNull();
+    expect(called('reveal_qr')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(called('reveal_qr').map((c) => c.args)).toEqual([{ id: 1 }]);
+    expect(await screen.findByText('QR: WIFI:T:WPA;S:home;P:hunter22;;')).toBeTruthy();
+  });
+
+  test('no_qr_line_without_codes', async () => {
+    showImage();
+    await vi.waitFor(() => expect(called('item_detail')).toHaveLength(1));
+    expect(screen.queryByText(/^QR:/)).toBeNull();
   });
 });

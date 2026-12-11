@@ -110,6 +110,17 @@ pub struct ItemDetail {
     pub ocr_words: Option<Vec<OcrWordBox>>,
     /// Every path of a file item, in order; `None` for other kinds.
     pub files: Option<Vec<FileEntry>>,
+    /// The QR codes read from an image; `None` when not scanned yet or none were found.
+    pub qr: Option<QrInfo>,
+}
+
+/// The text of the QR codes in an image (joined with line breaks). A secret code (a token, a
+/// Wi-Fi password) has `text: None`; `reveal_qr` returns it on request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrInfo {
+    pub text: Option<String>,
+    pub secret: bool,
 }
 
 /// One recognized word; coordinates are in original image pixels.
@@ -181,9 +192,11 @@ mod tests {
             ocr_status: None,
             ocr_words: Some(vec![OcrWordBox { t: "a".into(), x: 1.0, y: 2.0, w: 3.0, h: 4.0 }]),
             files: None,
+            qr: Some(QrInfo { text: None, secret: true }),
         };
         let json = serde_json::to_string(&d).unwrap();
         assert!(json.contains("\"ocrWords\""), "{json}");
         assert!(json.contains("\"t\":\"a\""), "{json}");
+        assert!(json.contains("\"qr\":{\"text\":null,\"secret\":true}"), "{json}");
     }
 }

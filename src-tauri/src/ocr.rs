@@ -1,7 +1,9 @@
 //! Background worker that makes copied images searchable with the built-in offline
 //! Windows OCR (spec section 6.8).
 //!
-//! Never logs recognized text; only item ids and statuses.
+//! It also reads the QR codes in each image (`crate::qr::scan`), with or without OCR.
+//!
+//! Never logs recognized or QR text; only item ids, statuses and counts.
 
 use std::borrow::Cow;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -136,16 +138,25 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
         let mut emit = |id: i64| {
             let _ = app.emit("history-changed", json!({ "id": id, "isNew": false }));
         };
-        drain(&store, &ocr_png, &mut emit);
+        drain(&store, &ocr_png, &qr_png, &mut emit);
         let popup_visible = || crate::popup::is_visible(&app);
-        // After the pending images are done, re-OCR old screenshots one at a time. A new copy
-        // always preempts the backfill. Once it reports Done it is not scanned again this run.
+        // After the pending images are done, re-OCR old screenshots one at a time, then scan
+        // the images not yet read for QR codes (that one runs even without OCR). A new copy
+        // always preempts both. Once one reports Done it is not run again until the next copy.
         let mut backfilling = ocr_available();
+        let mut qr_backfilling = true;
         loop {
-            let wait = if backfilling {
-                match backfill_step(&store, &ocr_png, &popup_visible) {
+            let step = if backfilling {
+                Some((backfill_step(&store, &ocr_png, &popup_visible), &mut backfilling))
+            } else if qr_backfilling {
+                Some((qr_backfill_step(&store, &qr_png, &popup_visible), &mut qr_backfilling))
+            } else {
+                None
+            };
+            let wait = if let Some((step, running)) = step {
+                match step {
                     BackfillStep::Done => {
-                        backfilling = false;
+                        *running = false;
                         continue;
                     }
                     BackfillStep::Waited => BACKFILL_WAIT_MS,
@@ -170,8 +181,9 @@ pub fn spawn_worker(store: Arc<Store>, rx: Receiver<i64>, app: AppHandle) -> Joi
                 }
             }
             while rx.try_recv().is_ok() {}
-            drain(&store, &ocr_png, &mut emit);
+            drain(&store, &ocr_png, &qr_png, &mut emit);
             backfilling = ocr_available();
+            qr_backfilling = true;
         }
     })
 }
@@ -195,8 +207,25 @@ fn ocr_png(png: &[u8]) -> OcrRow {
     }
 }
 
+/// The QR codes in a PNG; an image that cannot be decoded has none (stored as `""`, so it is
+/// not scanned again).
+fn qr_png(png: &[u8]) -> Vec<String> {
+    match crate::imaging::decode_png(png) {
+        Some(img) => crate::qr::scan(&img),
+        None => {
+            log::warn!("qr: decoding image failed");
+            Vec::new()
+        }
+    }
+}
+
 /// Runs `ocr` on every pending image until none are left or the store stops making progress.
-fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut(i64)) {
+fn drain(
+    store: &Store,
+    ocr: &dyn Fn(&[u8]) -> OcrRow,
+    qr: &dyn Fn(&[u8]) -> Vec<String>,
+    on_update: &mut dyn FnMut(i64),
+) {
     loop {
         let batch = match store.pending_ocr(BATCH) {
             Ok(b) => b,
@@ -210,9 +239,10 @@ fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut
         }
         let mut progressed = false;
         for id in batch {
-            let r = match store.payload(id) {
-                Ok(Some(Payload::Image { png, .. })) => ocr(&png),
-                Ok(Some(Payload::Text(_) | Payload::Files(_))) => row("failed"),
+            let png = match store.payload(id) {
+                Ok(Some(Payload::Image { png, .. })) => Some(png),
+                // Not an image: marked failed, and never scanned for QR codes.
+                Ok(Some(Payload::Text(_) | Payload::Files(_))) => None,
                 Ok(None) => {
                     // Deleted since the scan; no longer pending.
                     progressed = true;
@@ -223,11 +253,18 @@ fn drain(store: &Store, ocr: &dyn Fn(&[u8]) -> OcrRow, on_update: &mut dyn FnMut
                     continue;
                 }
             };
+            let r = png.as_deref().map_or_else(|| row("failed"), ocr);
             let status = r.status.clone();
             match store.set_ocr(id, r, crate::now_ms()) {
                 Ok(()) => {
                     log::info!("ocr id={id} status={status}");
                     progressed = true;
+                    // Whatever OCR found (or if it is unavailable), the QR scan runs too, and the
+                    // list refreshes once for both.
+                    if let Some(png) = &png {
+                        // A failure is logged; the QR backfill retries an image left unscanned.
+                        let _ = store_qr(store, id, qr(png));
+                    }
                     on_update(id);
                 }
                 Err(e) if e.is_constraint() => {
@@ -323,6 +360,60 @@ fn backfill_step_with(
     BackfillStep::Processed { id, text_changed }
 }
 
+/// Stores the QR codes found in image `id`, joined with line breaks (none: `""`). Logs the id
+/// and the count, never the text.
+fn store_qr(store: &Store, id: i64, codes: Vec<String>) -> Result<(), crate::store::StoreError> {
+    let count = codes.len();
+    let stored = store.set_qr(id, &codes.join("\n"));
+    match &stored {
+        Ok(()) => log::info!("qr id={id} codes={count}"),
+        Err(e) if e.is_constraint() => log::debug!("qr dropped id={id}: item gone"),
+        Err(e) => log::warn!("storing qr failed id={id}: {e}"),
+    }
+    stored
+}
+
+/// Scans the next image not yet scanned for QR codes (the newest first). Runs whether or not
+/// OCR is available. `text_changed`: codes were found, so search hits and the QR line change.
+pub(crate) fn qr_backfill_step(
+    store: &Store,
+    qr: &dyn Fn(&[u8]) -> Vec<String>,
+    popup_visible: &dyn Fn() -> bool,
+) -> BackfillStep {
+    let id = match store.pending_qr(1) {
+        Ok(ids) => match ids.first() {
+            Some(&id) => id,
+            None => return BackfillStep::Done,
+        },
+        Err(e) => {
+            // A persistent database error won't clear by waiting; the next copy re-arms us.
+            log::warn!("qr backfill scan failed: {e}");
+            return BackfillStep::Done;
+        }
+    };
+    if popup_visible() {
+        return BackfillStep::Waited;
+    }
+    let codes = match store.payload(id) {
+        Ok(Some(Payload::Image { png, .. })) => qr(&png),
+        // Deleted meanwhile; the deletion refreshed the list itself.
+        Ok(None) => return BackfillStep::Processed { id, text_changed: false },
+        // Stored as "none found", so one broken item never blocks the older ones.
+        Ok(Some(Payload::Text(_) | Payload::Files(_))) => Vec::new(),
+        Err(e) => {
+            log::warn!("qr backfill: loading image failed id={id}: {e}");
+            Vec::new()
+        }
+    };
+    let found = !codes.is_empty();
+    match store_qr(store, id, codes) {
+        Ok(()) => BackfillStep::Processed { id, text_changed: found },
+        Err(e) if e.is_constraint() => BackfillStep::Processed { id, text_changed: false },
+        // Retrying the same image every few seconds would not help; the next copy re-arms us.
+        Err(_) => BackfillStep::Done,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
@@ -350,6 +441,10 @@ mod tests {
             secret: None,
         };
         s.insert_or_bump(item, at).unwrap().id
+    }
+
+    fn no_qr(_: &[u8]) -> Vec<String> {
+        Vec::new()
     }
 
     fn search(s: &Store, text: &str) -> Vec<i64> {
@@ -394,7 +489,7 @@ mod tests {
             OcrRow { text: "invoice number".into(), lang: "en-US".into(), status: "ok".into(), words: None }
         };
         let updated = RefCell::new(Vec::new());
-        drain(&s, &ocr, &mut |id| updated.borrow_mut().push(id));
+        drain(&s, &ocr, &no_qr, &mut |id| updated.borrow_mut().push(id));
 
         assert_eq!(calls.get(), 2);
         assert_eq!(*updated.borrow(), vec![b, a]);
@@ -403,7 +498,7 @@ mod tests {
         found.sort();
         assert_eq!(found, vec![a, b]);
 
-        drain(&s, &ocr, &mut |_| panic!("nothing left to process"));
+        drain(&s, &ocr, &no_qr, &mut |_| panic!("nothing left to process"));
         assert_eq!(calls.get(), 2);
     }
 
@@ -415,7 +510,7 @@ mod tests {
             s.delete_item(id).unwrap();
             OcrRow { text: "gone".into(), lang: "en-US".into(), status: "ok".into(), words: None }
         };
-        drain(&s, &ocr, &mut |_| panic!("deleted item must not be reported"));
+        drain(&s, &ocr, &no_qr, &mut |_| panic!("deleted item must not be reported"));
         assert!(s.pending_ocr(10).unwrap().is_empty());
     }
 
@@ -516,5 +611,75 @@ mod tests {
         assert_eq!(s.pending_word_backfill(10, 10).unwrap(), vec![older]);
         assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Processed { id: older, text_changed: true });
         assert_eq!(backfill_step_with(&s, &ocr, &|| false, &load), BackfillStep::Done);
+    }
+
+    #[test]
+    fn drain_scans_qr_after_ocr_and_updates_once() {
+        let (_dir, s) = open();
+        let a = image_item(&s, 10, 1);
+        let b = image_item(&s, 200, 2);
+        let ocr = |_: &[u8]| OcrRow { text: "invoice number".into(), lang: "en".into(), status: "ok".into(), words: None };
+        let scans = Cell::new(0);
+        let qr = |_: &[u8]| {
+            scans.set(scans.get() + 1);
+            vec!["https://qr.example/a".to_string(), "second".to_string()]
+        };
+        let updated = RefCell::new(Vec::new());
+        drain(&s, &ocr, &qr, &mut |id| updated.borrow_mut().push(id));
+
+        assert_eq!(*updated.borrow(), vec![b, a], "one update per image");
+        assert_eq!(scans.get(), 2);
+        for id in [a, b] {
+            assert_eq!(s.ocr_text(id).unwrap().as_deref(), Some("invoice number"));
+            assert_eq!(s.qr_text(id).unwrap().as_deref(), Some(["https://qr.example/a", "second"].join("\n").as_str()));
+        }
+        let mut found = search(&s, "qr.example");
+        found.sort();
+        assert_eq!(found, vec![a, b]);
+        assert!(s.pending_qr(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn drain_runs_qr_when_ocr_is_unavailable() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let qr = |_: &[u8]| vec!["https://qr.example/a".to_string()];
+        drain(&s, &|_: &[u8]| row("unavailable"), &qr, &mut |_| {});
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some("https://qr.example/a"));
+        assert_eq!(search(&s, "qr.example"), vec![id]);
+    }
+
+    #[test]
+    fn qr_backfill_scans_one_image_then_is_done() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        ok_no_words(&s, id);
+        let qr = |_: &[u8]| vec!["https://qr.example/a".to_string()];
+        assert_eq!(qr_backfill_step(&s, &qr, &|| false), BackfillStep::Processed { id, text_changed: true });
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some("https://qr.example/a"));
+        assert_eq!(qr_backfill_step(&s, &qr, &|| false), BackfillStep::Done);
+    }
+
+    #[test]
+    fn qr_backfill_stores_none_found_without_a_refresh() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        assert_eq!(qr_backfill_step(&s, &no_qr, &|| false), BackfillStep::Processed { id, text_changed: false });
+        assert_eq!(s.qr_text(id).unwrap().as_deref(), Some(""));
+        assert_eq!(qr_backfill_step(&s, &no_qr, &|| false), BackfillStep::Done);
+    }
+
+    #[test]
+    fn qr_backfill_waits_while_popup_visible() {
+        let (_dir, s) = open();
+        let id = image_item(&s, 10, 1);
+        let qr = |_: &[u8]| -> Vec<String> { panic!("must not run while the popup is visible") };
+        assert_eq!(qr_backfill_step(&s, &qr, &|| true), BackfillStep::Waited);
+        assert_eq!(s.pending_qr(10).unwrap(), vec![id]);
+    }
+
+    #[test]
+    fn qr_png_of_an_undecodable_image_finds_nothing() {
+        assert!(qr_png(b"not a png").is_empty());
     }
 }

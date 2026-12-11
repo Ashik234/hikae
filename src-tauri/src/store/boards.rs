@@ -94,6 +94,17 @@ pub struct OcrRow {
     pub words: Option<Vec<OcrWordBox>>,
 }
 
+/// The search entry (`items_fts.ocr`) of an image: its OCR text, plus a line break and its QR
+/// text unless that is empty or a secret. `set_ocr` and `set_qr` both write it through here, so
+/// neither drops what the other stored.
+fn fts_ocr_column(ocr: &str, qr: Option<&str>) -> String {
+    match qr.filter(|q| !q.is_empty() && !crate::detect::is_secret_qr(q)) {
+        Some(q) if ocr.is_empty() => q.to_string(),
+        Some(q) => format!("{ocr}\n{q}"),
+        None => ocr.to_string(),
+    }
+}
+
 fn clean_name(name: &str) -> Result<&str, StoreError> {
     let n = name.trim();
     if n.is_empty() {
@@ -241,10 +252,11 @@ impl Store {
         let tx = conn.transaction()?;
         // A re-scan that finds no text keeps the old text (and its search entry); the first
         // scan has no old text, so an empty result is still stored as empty.
-        let old: Option<String> = tx
-            .query_row("SELECT text FROM ocr WHERE item_id = ?1", [id], |row| row.get::<_, Option<String>>(0))
+        type Old = (Option<String>, Option<String>);
+        let (old, qr): Old = tx
+            .query_row("SELECT text, qr FROM ocr WHERE item_id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
-            .flatten();
+            .unwrap_or_default();
         let text = match old {
             Some(o) if r.text.is_empty() && !o.is_empty() => o,
             _ => r.text.clone(),
@@ -256,7 +268,11 @@ impl Store {
                  words_json = COALESCE(excluded.words_json, ocr.words_json)",
             params![id, text, r.lang, now_ms, r.status, words_json],
         )?;
-        tx.execute("UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2", params![text, id])?;
+        // A QR scan stored before this one (or before an OCR re-scan) stays searchable.
+        tx.execute(
+            "UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2",
+            params![fts_ocr_column(&text, qr.as_deref()), id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -269,12 +285,54 @@ impl Store {
         Ok(text.flatten())
     }
 
-    /// Image items that have no `ocr` row yet, newest first.
+    /// Stores the QR codes read from image `id`, joined with `\n` (`""`: scanned, none found).
+    /// With no `ocr` row yet (the scan ran before OCR, or OCR is unavailable), a row with
+    /// status `'qr-only'` is made; OCR still treats the image as pending. A deleted item fails
+    /// the foreign key, as the worker expects.
+    pub fn set_qr(&self, id: i64, qr: &str) -> Result<(), StoreError> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO ocr(item_id, status, qr) VALUES (?1, 'qr-only', ?2)
+             ON CONFLICT(item_id) DO UPDATE SET qr = excluded.qr",
+            params![id, qr],
+        )?;
+        let text: Option<String> = tx.query_row("SELECT text FROM ocr WHERE item_id = ?1", [id], |r| r.get(0))?;
+        tx.execute(
+            "UPDATE items_fts SET ocr = ?1 WHERE rowid = ?2",
+            params![fts_ocr_column(text.as_deref().unwrap_or(""), Some(qr)), id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The stored QR text of `id`: `None` when not scanned yet, `""` when none was found.
+    /// It may be a secret: callers never log it.
+    pub fn qr_text(&self, id: i64) -> Result<Option<String>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let qr: Option<Option<String>> =
+            conn.query_row("SELECT qr FROM ocr WHERE item_id = ?1", [id], |r| r.get(0)).optional()?;
+        Ok(qr.flatten())
+    }
+
+    /// Image items not scanned for QR codes yet (no `ocr` row, or `qr` NULL), newest first.
+    pub fn pending_qr(&self, limit: u32) -> Result<Vec<i64>, StoreError> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT i.id FROM items i LEFT JOIN ocr o ON o.item_id = i.id
+             WHERE i.kind = 'image' AND o.qr IS NULL
+             ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Image items not OCR'd yet (no `ocr` row, or only a QR scan), newest first.
     pub fn pending_ocr(&self, limit: u32) -> Result<Vec<i64>, StoreError> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT id FROM items
-             WHERE kind = 'image' AND id NOT IN (SELECT item_id FROM ocr)
+             WHERE kind = 'image' AND id NOT IN (SELECT item_id FROM ocr WHERE status != 'qr-only')
              ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| r.get(0))?;

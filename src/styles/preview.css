@@ -207,3 +207,30 @@
 .preview-qr-toggle[aria-pressed='true'] {
   background: var(--hover);
 }
+
+/* "QR: …" under an image (preview) and at the top of the viewer's text panel */
+.qr-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  font-size: 12px;
+}
+.qr-line-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.qr-line-button {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.qr-line-button:hover {
+  background: var(--hover);
+}

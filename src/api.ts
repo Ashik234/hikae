@@ -71,6 +71,10 @@ export const copyImageAsFile = (id: number) => invoke<void>('copy_image_as_file'
 export const showInExplorer = (id: number) => invoke<void>('show_in_explorer', { id });
 /** The item's text as an SVG QR code; rejects with "too long" when it does not fit in one. */
 export const qrSvg = (id: number) => invoke<string>('qr_svg', { id });
+/** The text of an image's QR codes, secret or not; null when it has none. */
+export const revealQr = (id: number) => invoke<string | null>('reveal_qr', { id });
+/** Opens the web link in an image's QR code in the default browser. */
+export const openQrLink = (id: number) => invoke<void>('open_qr_link', { id });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
 /** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */

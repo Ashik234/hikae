@@ -17,6 +17,7 @@ const detail = (words: OcrWordBox[] | null): ItemDetail => ({
   ocrStatus: 'ok',
   ocrWords: words,
   files: null,
+  qr: null,
 });
 
 const item2 = makeItem(2, { kind: 'image', preview: '', imageSize: [2000, 1000] });

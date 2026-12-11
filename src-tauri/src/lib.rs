@@ -488,6 +488,8 @@ pub fn run() {
             commands::copy_image_as_file,
             commands::show_in_explorer,
             commands::qr_svg,
+            commands::reveal_qr,
+            commands::open_qr_link,
             commands::get_settings,
             commands::update_settings,
             commands::popup_drag_begin,

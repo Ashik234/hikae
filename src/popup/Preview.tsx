@@ -6,6 +6,7 @@ import { reflowJson } from '../lib/json';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind, ItemSummary } from '../types';
 import { fileLabel } from './cards/FileCard';
+import QrLine from './QrLine';
 import { SECRET_LABELS, SECRET_MASK } from './secret';
 import '../styles/preview.css';
 
@@ -180,6 +181,7 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
       return (
         <>
           <img className="preview-image" src={imgUrl('full', item.id)} alt="" draggable={false} />
+          {detail?.qr && <QrLine itemId={item.id} qr={detail.qr} />}
           {detail?.ocrText && (
             <div className="preview-ocr">
               <pre>{detail.ocrText}</pre>

@@ -338,6 +338,39 @@ fn is_high_entropy_token(t: &str) -> bool {
     shannon_entropy(t) >= 3.5 && !looks_like_identifier(t)
 }
 
+/// Whether the text read from a QR code is a secret: any line (or the whole text) that
+/// [`detect_secret`] flags, or a Wi-Fi code (`WIFI:`) with a password (`P:`). It does not look
+/// at the "hide secrets" setting: the code is not the item, so its text is always masked.
+pub fn is_secret_qr(text: &str) -> bool {
+    detect_secret(text).is_some() || text.lines().any(|l| detect_secret(l).is_some() || is_wifi_with_password(l))
+}
+
+/// A `WIFI:` code (any case) with a non-empty `P:` field. Fields are split on `;` not escaped
+/// by a backslash, so `S:a\;P:b` is a network name, not a password.
+fn is_wifi_with_password(line: &str) -> bool {
+    let line = line.trim();
+    if !line.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("WIFI:")) {
+        return false;
+    }
+    let mut field = String::new();
+    let mut fields = Vec::new();
+    let mut chars = line[5..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                field.push(c);
+                if let Some(next) = chars.next() {
+                    field.push(next);
+                }
+            }
+            ';' => fields.push(std::mem::take(&mut field)),
+            _ => field.push(c),
+        }
+    }
+    fields.push(field);
+    fields.iter().any(|f| f.get(..2).is_some_and(|k| k.eq_ignore_ascii_case("P:")) && f.len() > 2)
+}
+
 /// Classify clipboard text. Order: empty -> link -> color -> json -> code -> text.
 pub fn detect_text(s: &str) -> Detected {
     let t = s.trim();
@@ -795,5 +828,32 @@ API_KEY=sk-live_{}
             let d: Vec<u32> = digits.chars().map(|c| c.to_digit(10).unwrap()).collect();
             assert_eq!(card_network_matches(&d), want, "case: {digits}");
         }
+    }
+
+    #[test]
+    fn wifi_code_with_password_is_a_secret_qr() {
+        assert!(is_secret_qr("WIFI:T:WPA;S:home;P:hunter22;;"));
+        assert!(is_secret_qr(&["Guest network", "WIFI:S:home;T:WPA;P:hunter22;;"].join("\n")));
+    }
+
+    #[test]
+    fn open_wifi_code_is_not_a_secret_qr() {
+        assert!(!is_secret_qr("WIFI:T:nopass;S:cafe;;"));
+        // An escaped `;P:` inside the network name is not a password field.
+        assert!(!is_secret_qr(r"WIFI:T:nopass;S:a\;P:b;;"));
+    }
+
+    #[test]
+    fn token_in_a_qr_code_is_a_secret_qr() {
+        let token = concat!("gh", "p_BZPy8EpXkskflfK1ujlmOXl7Gk0pw7BwcLRS");
+        assert!(detect_secret(token).is_some());
+        assert!(is_secret_qr(token));
+        assert!(is_secret_qr(&["Your login token:", token].join("\n")));
+    }
+
+    #[test]
+    fn link_is_not_a_secret_qr() {
+        assert!(!is_secret_qr("https://example.com/menu"));
+        assert!(!is_secret_qr(""));
     }
 }

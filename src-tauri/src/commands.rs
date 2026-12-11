@@ -218,6 +218,31 @@ pub fn qr_svg(store: State<'_, Arc<Store>>, id: i64) -> Result<String, String> {
     crate::qr::svg_for(&text).map_err(str::to_string)
 }
 
+/// The link a QR line's "Open" opens: the first line of the QR text, if it is an `http` or
+/// `https` URL.
+pub fn qr_link(qr: &str) -> Option<String> {
+    let url = url::Url::parse(qr.lines().next()?.trim()).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+}
+
+/// The QR text of an image item, secret or not; `None` when it has none. The preview's "Show"
+/// asks for it after the user clicks.
+#[tauri::command(async)]
+pub fn reveal_qr(store: State<'_, Arc<Store>>, id: i64) -> Result<Option<String>, String> {
+    Ok(store.qr_text(id).map_err(|e| e.to_string())?.filter(|t| !t.is_empty()))
+}
+
+/// Opens the link in an image's QR code in the default browser. The link is never logged.
+#[tauri::command(async)]
+pub fn open_qr_link(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
+    let qr = store.qr_text(id).map_err(|e| e.to_string())?.unwrap_or_default();
+    let url = qr_link(&qr).ok_or_else(|| "no link".to_string())?;
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| {
+        log::warn!("open qr link id={id}: launch failed ({:?})", e.kind());
+        "the link could not be opened".to_string()
+    })
+}
+
 /// The text to copy, or None when there is nothing worth putting on the clipboard.
 fn copy_payload(text: &str) -> Option<&str> {
     if text.trim().is_empty() { None } else { Some(text) }
@@ -969,7 +994,7 @@ mod tests {
             image_size: None, source_app: None, last_copied_at: 0, use_count: 0, copy_count: 1, board_ids: vec![],
             byte_size: 0, secret: None, expires_at: None, original: None, cleaned: None, files: None,
         };
-        ItemDetail { summary, text: text.map(str::to_string), ocr_text: None, ocr_status: None, ocr_words: None, files: None }
+        ItemDetail { summary, text: text.map(str::to_string), ocr_text: None, ocr_status: None, ocr_words: None, files: None, qr: None }
     }
 
     #[test]
@@ -984,6 +1009,16 @@ mod tests {
 ".to_string()));
         for kind in [ItemKind::Image, ItemKind::File] {
             assert_eq!(qr_text_for(&qr_detail(kind, Some("x"))), Err("no text".to_string()));
+        }
+    }
+
+    #[test]
+    fn qr_link_is_the_first_line_when_it_is_a_web_link() {
+        use super::qr_link;
+        assert_eq!(qr_link("https://a.example/x\nfoo"), Some("https://a.example/x".to_string()));
+        assert_eq!(qr_link("http://a.example/x"), Some("http://a.example/x".to_string()));
+        for not_a_link in ["javascript:alert(1)", "ftp://x", "WIFI:T:nopass;S:cafe;;", "foo\nhttps://a.example/x", ""] {
+            assert_eq!(qr_link(not_a_link), None, "{not_a_link:?}");
         }
     }
 

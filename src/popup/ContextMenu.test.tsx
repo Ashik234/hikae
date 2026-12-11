@@ -39,7 +39,7 @@ beforeEach(() => {
     if (cmd === 'item_detail') {
       const id = (args as { id: number }).id;
       const files = detailExists.map((exists, n) => ({ path: `C:\D\f${n}.txt`, name: `f${n}.txt`, folder: 'C:\D', exists }));
-      return { summary: makeItem(id), text: null, ocrText: null, ocrStatus: null, ocrWords: null, files };
+      return { summary: makeItem(id), text: null, ocrText: null, ocrStatus: null, ocrWords: null, files, qr: null };
     }
     return cmd === 'paste_item' || cmd === 'paste_item_as' ? 'pasted' : null;
   });

@@ -74,6 +74,15 @@ export interface ItemDetail {
   ocrWords: OcrWordBox[] | null;
   /** Every path of a file item, in order; null for other kinds. */
   files: FileEntry[] | null;
+  /** QR codes read from an image; null when not scanned yet or none were found. */
+  qr: QrInfo | null;
+}
+
+/** The text of an image's QR codes (one per line). A secret code (a token, a Wi-Fi password)
+ * comes with `text: null`; `revealQr` fetches it after a click. */
+export interface QrInfo {
+  text: string | null;
+  secret: boolean;
 }
 
 export interface Board {

@@ -10,7 +10,7 @@ use super::{Store, StoreError};
 use crate::frecency;
 use crate::imaging;
 use crate::files::split_path;
-use crate::model::{FileEntry, FileSummary, ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, SecretKind};
+use crate::model::{FileEntry, FileSummary, ItemDetail, ItemKind, ItemSummary, OcrWordBox, Payload, QrInfo, SecretKind};
 
 pub const MAX_TEXT_BYTES: usize = 1_048_576;
 pub const TRUNCATION_MARKER: &str = "\n… [truncated by Hikae]";
@@ -769,21 +769,33 @@ impl Store {
         };
         let text: Option<String> =
             conn.query_row("SELECT text FROM items WHERE id = ?1", [id], |r| r.get(0))?;
-        type OcrCols = (Option<String>, String, Option<String>);
+        type OcrCols = (Option<String>, String, Option<String>, Option<String>);
         let ocr: Option<OcrCols> = conn
-            .query_row("SELECT text, status, words_json FROM ocr WHERE item_id = ?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            .query_row("SELECT text, status, words_json, qr FROM ocr WHERE item_id = ?1", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?;
-        let (ocr_text, ocr_status, ocr_words) = match ocr {
-            Some((t, s, w)) => {
+        let (ocr_text, ocr_status, ocr_words, qr) = match ocr {
+            Some((t, s, w, qr)) => (
+                t,
+                // A row made by the QR scan alone: OCR has not run yet.
+                Some(s).filter(|s| s != "qr-only"),
                 // An unreadable column reads as "not scanned" here (no boxes are drawn). The
                 // backfill only selects `words_json IS NULL`, so it does not redo such a row.
-                (t, Some(s), w.and_then(|j| serde_json::from_str::<Vec<OcrWordBox>>(&j).ok()))
-            }
-            None => (None, None, None),
+                w.and_then(|j| serde_json::from_str::<Vec<OcrWordBox>>(&j).ok()),
+                qr,
+            ),
+            None => (None, None, None, None),
         };
-        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status, ocr_words, files: None }))
+        // A secret code's text stays here: the popup gets it only through `reveal_qr`.
+        let qr = qr.filter(|q| !q.is_empty()).map(|q| {
+            if crate::detect::is_secret_qr(&q) {
+                QrInfo { text: None, secret: true }
+            } else {
+                QrInfo { text: Some(q), secret: false }
+            }
+        });
+        Ok(Some(ItemDetail { summary, text, ocr_text, ocr_status, ocr_words, files: None, qr }))
     }
 
     pub fn payload(&self, id: i64) -> Result<Option<Payload>, StoreError> {

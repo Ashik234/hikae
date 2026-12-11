@@ -41,6 +41,7 @@ const detailOf = (summary: ItemSummary): ItemDetail => ({
   ocrStatus: 'ok',
   ocrWords: null,
   files: null,
+  qr: null,
   ...detailOver,
 });
 
@@ -588,4 +589,30 @@ test('viewer_has_save_button', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save to Downloads' }));
   await vi.waitFor(() => expect(called('save_image_to_downloads')[0]?.args).toEqual({ id: 1 }));
   expect(await screen.findByText('Saved Hikae-2026-12-05-143207.png')).toBeInTheDocument();
+});
+
+test('viewer_qr_badge_opens_panel_with_qr_line', async () => {
+  detailOver = { qr: { text: 'https://a.example/x', secret: false } };
+  await openViewer();
+  const info = screen.getByRole('region', { name: 'Image info' });
+  const badge = await within(info).findByRole('button', { name: 'QR' });
+  expect(screen.queryByRole('region', { name: 'Text in image' })).toBeNull();
+  await userEvent.click(badge);
+  const panel = await screen.findByRole('region', { name: 'Text in image' });
+  const line = within(panel).getByText('QR: https://a.example/x');
+  // The QR line comes first in the panel, above the text.
+  const first = panel.firstElementChild as HTMLElement;
+  expect(first.contains(line)).toBe(true);
+  expect(within(panel).getByRole('button', { name: 'Open' })).toBeTruthy();
+  // A second click keeps the panel open.
+  await userEvent.click(badge);
+  expect(screen.getByRole('region', { name: 'Text in image' })).toBeTruthy();
+});
+
+test('viewer_has_no_qr_badge_without_codes', async () => {
+  await openViewer();
+  const info = screen.getByRole('region', { name: 'Image info' });
+  // The detail has loaded once the viewer's text model is set.
+  await vi.waitFor(() => expect(usePopupStore.getState().viewerText?.itemId).toBe(1));
+  expect(within(info).queryByRole('button', { name: 'QR' })).toBeNull();
 });

@@ -4,6 +4,7 @@ import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
 import { DownloadIcon } from '../icons';
+import QrLine from '../QrLine';
 import { saveImage } from '../menuActions';
 import ThumbStrip, { keepFocus } from './ThumbStrip';
 import { highlightSegments, searchTerms } from './hits';
@@ -46,6 +47,17 @@ function InfoLine(props: {
   return (
     <header className="viewer-info" role="region" aria-label="Image info">
       <span className="viewer-info-text">{parts.join(' · ')}</span>
+      {detail?.qr && (
+        <button
+          type="button"
+          className="viewer-button"
+          title="QR code found: show its text"
+          onMouseDown={keepFocus}
+          onClick={() => !panelOpen && onTogglePanel()}
+        >
+          QR
+        </button>
+      )}
       <button
         type="button"
         className="viewer-button"
@@ -113,10 +125,13 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   };
   const label = (key: CopyKey, idle: string) =>
     fb?.key !== key ? idle : fb.state === 'copied' ? 'Copied' : 'Couldn’t copy';
+  // The image's QR codes head the panel, above its text.
+  const qrLine = detail?.qr ? <QrLine itemId={item.id} qr={detail.qr} /> : null;
 
   if (!detail?.ocrText?.trim()) {
     return (
       <section className="viewer-ocr" aria-label="Text in image">
+        {qrLine}
         <p className="viewer-ocr-empty">{detail?.ocrStatus ? 'No text found in this image.' : 'Reading text…'}</p>
       </section>
     );
@@ -124,6 +139,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   if (!vt) {
     return (
       <section className="viewer-ocr" aria-label="Text in image">
+        {qrLine}
         <p className="viewer-ocr-empty">Reading text…</p>
       </section>
     );
@@ -187,6 +203,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
 
   return (
     <section className="viewer-ocr" aria-label="Text in image">
+      {qrLine}
       <div
         className="viewer-ocr-text"
         role="listbox"
