@@ -40,13 +40,13 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         type="button"
         className="collect-btn"
         aria-pressed={collecting}
-        title="Collect copies into one item"
+        title="Join the next text copies into one item"
         tabIndex={-1}
         // Must not pull focus out of the search box.
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => void setCollect(!collecting).then((st) => usePopupStore.getState().setCollect(st))}
       >
-        Collect
+        Combine copies
       </button>
       {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
       <button

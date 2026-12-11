@@ -1,15 +1,18 @@
 import { setCollect } from '../api';
 import { usePopupStore } from '../store';
 
-/** "Collecting · N pieces · Stop" strip under the search bar while Collect mode is on. */
+/** Says what Combine copies is doing, under the search bar while it is on, with Stop. */
+function bannerText(pieces: number): string {
+  if (pieces === 0) return "Combining copies · copy text anywhere and it's added to one item";
+  return `Combining copies · ${pieces} ${pieces === 1 ? 'copy' : 'copies'} joined into one item`;
+}
+
 export default function CollectBanner() {
   const { on, pieces } = usePopupStore((s) => s.collect);
   if (!on) return null;
   return (
     <div className="collect-banner" role="status">
-      <span>
-        Collecting · {pieces} {pieces === 1 ? 'piece' : 'pieces'}
-      </span>
+      <span>{bannerText(pieces)}</span>
       <button
         type="button"
         className="collect-stop"

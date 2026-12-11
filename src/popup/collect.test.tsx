@@ -52,11 +52,12 @@ afterEach(() => {
 
 test('collect_button_toggles', async () => {
   render(<Popup />);
-  const btn = await screen.findByRole('button', { name: 'Collect' });
+  const btn = await screen.findByRole('button', { name: 'Combine copies' });
   const order = Array.from(document.querySelectorAll('.search > *'));
   expect(order.indexOf(btn)).toBeGreaterThan(order.indexOf(document.querySelector('.chips')!));
   expect(order.indexOf(btn)).toBeLessThan(order.indexOf(screen.getByRole('button', { name: 'Settings' })));
   expect(btn).toHaveAttribute('aria-pressed', 'false');
+  expect(btn).toHaveAttribute('title', 'Join the next text copies into one item');
   await userEvent.click(btn);
   expect(called('set_collect')).toEqual([{ cmd: 'set_collect', args: { on: true } }]);
   await vi.waitFor(() => expect(btn).toHaveAttribute('aria-pressed', 'true'));
@@ -68,12 +69,23 @@ test('banner_shows_pieces', async () => {
   render(<Popup />);
   await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
   await act(async () => {}); // let the initial status land before overriding it
-  expect(screen.queryByText(/Collecting/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Combining copies/)).not.toBeInTheDocument();
   act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 3 }));
-  expect(screen.getByText('Collecting · 3 pieces')).toBeInTheDocument();
+  expect(screen.getByText('Combining copies · 3 copies joined into one item')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(called('set_collect')).toEqual([{ cmd: 'set_collect', args: { on: false } }]);
-  await vi.waitFor(() => expect(screen.queryByText(/Collecting/)).not.toBeInTheDocument());
+  await vi.waitFor(() => expect(screen.queryByText(/Combining copies/)).not.toBeInTheDocument());
+});
+
+test('zero pieces explains what to do', async () => {
+  render(<Popup />);
+  await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
+  await act(async () => {}); // let the initial status land before overriding it
+  act(() => usePopupStore.getState().setCollect({ on: true, itemId: null, pieces: 0 }));
+  await act(async () => {});
+  expect(
+    screen.getByText("Combining copies · copy text anywhere and it's added to one item"),
+  ).toBeInTheDocument();
 });
 
 test('one piece is singular', async () => {
@@ -82,7 +94,7 @@ test('one piece is singular', async () => {
   await act(async () => {}); // let the initial status land before overriding it
   act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 1 }));
   await act(async () => {}); // nothing late overwrites it
-  expect(screen.getByText('Collecting · 1 piece')).toBeInTheDocument();
+  expect(screen.getByText('Combining copies · 1 copy joined into one item')).toBeInTheDocument();
 });
 
 test('status_follows_event', async () => {
@@ -91,6 +103,6 @@ test('status_follows_event', async () => {
   // The listener registers asynchronously; keep emitting until it is attached.
   await vi.waitFor(async () => {
     await act(() => emit('collect-changed', { on: true, itemId: 2, pieces: 2 }));
-    expect(screen.getByText('Collecting · 2 pieces')).toBeInTheDocument();
+    expect(screen.getByText('Combining copies · 2 copies joined into one item')).toBeInTheDocument();
   });
 });

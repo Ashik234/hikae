@@ -101,14 +101,14 @@ fn auto_install(app: &AppHandle) -> bool {
 }
 
 /// The menu layout: while paused, "Pause until resumed" becomes "Resume recording".
-/// "Stop paste queue" follows "Collect copies" while a queue runs.
+/// "Stop paste queue" follows "Combine copies" while a queue runs.
 fn menu_entries(paused: bool, collecting: bool, queue_active: bool, update_item: (&'static str, String)) -> Vec<Entry> {
     use Entry::{Check, Item, Separator};
     let item = |id, label: &str| Item(id, label.to_string());
     let mut entries = vec![
         item("open", "Open Hikae"),
         item("grab_text", "Grab text from screen"),
-        Check("collect", "Collect copies".to_string(), collecting),
+        Check("collect", "Combine copies".to_string(), collecting),
     ];
     if queue_active {
         entries.push(item("stop_queue", "Stop paste queue"));
@@ -166,7 +166,7 @@ fn tooltip_text(hotkey: Option<&str>, paused: bool, collecting: bool, queue: Que
         text.push_str("\nRecording paused");
     }
     if collecting {
-        text.push_str("\nCollecting copies");
+        text.push_str("\nCombining copies");
     }
     if queue.active {
         text.push_str(&format!("\nPaste queue {} of {}", queue.next, queue.total));
@@ -552,7 +552,7 @@ mod tests {
             let entry = menu_entries(false, on, false, update_item(None, false))
                 .into_iter()
                 .find(|e| matches!(e, Entry::Check("collect", ..)));
-            assert_eq!(entry, Some(Entry::Check("collect", "Collect copies".to_string(), on)));
+            assert_eq!(entry, Some(Entry::Check("collect", "Combine copies".to_string(), on)));
         }
     }
 
@@ -561,7 +561,7 @@ mod tests {
         assert!(!menu_ids_with(false, false, false).contains(&"stop_queue"));
         let with_queue = menu_ids_with(true, true, true);
         let at = with_queue.iter().position(|id| *id == "stop_queue").expect("stop_queue shown");
-        assert_eq!(with_queue[at - 1], "collect", "follows Collect copies");
+        assert_eq!(with_queue[at - 1], "collect", "follows Combine copies");
         let label = menu_entries(false, false, true, update_item(None, false)).into_iter().find_map(|e| match e {
             Entry::Item("stop_queue", label) => Some(label),
             _ => None,
@@ -579,7 +579,7 @@ mod tests {
         );
         assert_eq!(
             tooltip_text(Some("Super+Alt+V"), false, true, queue, None),
-            "Hikae\nShortcut: Win+Alt+V\nCollecting copies\nPaste queue 2 of 5"
+            "Hikae\nShortcut: Win+Alt+V\nCombining copies\nPaste queue 2 of 5"
         );
         let idle = QueueStatus { active: false, next: 2, total: 5 };
         assert!(!tooltip_text(Some("Super+Alt+V"), false, false, idle, None).contains("Paste queue"));
@@ -588,8 +588,8 @@ mod tests {
     #[test]
     fn tooltip_mentions_collecting() {
         let on = tooltip_text(Some("Super+Alt+V"), false, true, QueueStatus::default(), None);
-        assert_eq!(on, "Hikae\nShortcut: Win+Alt+V\nCollecting copies");
-        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, QueueStatus::default(), None).contains("Collecting"));
+        assert_eq!(on, "Hikae\nShortcut: Win+Alt+V\nCombining copies");
+        assert!(!tooltip_text(Some("Super+Alt+V"), false, false, QueueStatus::default(), None).contains("Combining"));
     }
 
     #[test]

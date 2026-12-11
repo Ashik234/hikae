@@ -534,6 +534,7 @@
   color: var(--fg-muted);
   font: inherit;
   font-size: 12px;
+  white-space: nowrap;
   cursor: default;
 }
 

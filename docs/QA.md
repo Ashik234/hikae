@@ -522,7 +522,7 @@ desktop. Check it by hand in more than one app.
 
 ### Collect mode
 
-- [ ] **On and banner**: tray "Collect copies" on, copy 3 bits of text. They become one item
+- [ ] **On and banner**: tray "Combine copies" (was "Collect copies") on, copy 3 bits of text. They become one item
       with 3 lines, and the popup banner counts the pieces.
 - [ ] **Token not appended**: a copied secret token is not appended to the collect item.
 - [ ] **Split key masked**: with collect on, copy a long private key (over 100 lines, for
