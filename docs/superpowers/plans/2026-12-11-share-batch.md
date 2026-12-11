@@ -40,7 +40,7 @@ Repo rules:
 
 1. **A copied file list with spaces, non-ASCII, emoji or UNC paths** (`C:\My Docs\report 2026.pdf`, `D:\データ\写真 1.png`, `\\srv\share\a b\c.txt`, `C:\x 👍🏽\y.txt`) comes back identical through CF_HDROP write → parse. Test in Task 3.
 2. **`{cursor}` before emoji, combining marks or CRLF** (`x{cursor}é👍🏽\r\nb`) moves the caret by user-perceived characters: CRLF and a skin-toned emoji count as one each. Test in Task 8.
-3. **Braces in a JSON snippet**: `{{`/`}}` are escapes, so `{{"when": "{date}"}}` pastes valid JSON. A snippet written with single braces loses one brace from each `}}`, as the spec rule says; the test pins this so the behaviour is deliberate. Test in Task 8.
+3. **Braces in a JSON snippet**: only `{{name}}` with a known name is an escape, so JSON such as `{"a":{"b":1}}` and `{"when": "{date}"}` keeps every brace (the date fills). Test in Task 8.
 4. **An OCR rescan (new copy, backfill, or an empty re-read) after the QR text is stored** keeps the QR text searchable. Test in Task 7.
 5. **V5 on a history that already has a user board called "snippets" (any case), or where Pinned was renamed "Snippets"**: the user board is adopted with its items and position, and the migration never fails on the UNIQUE name. Test in Task 2.
 
@@ -234,13 +234,13 @@ The `'Snippets 2'` branch exists because a Pinned board the user renamed to exac
 - [ ] **Step 3:** implement the helpers, the parser and the writer.
   - Move `CF_HDROP` from `write.rs` to `formats.rs` next to the other `CF_*` constants.
   - Register "Preferred DropEffect" in `Registered`; `write_file_drop` uses it.
-  - In `read_clipboard_gated`, after the gate: `files = with_global(CF_HDROP, parse_drop_files).flatten()`. The image block is read only when `files` is `None` or empty.
+  - In `read_clipboard_gated`, after the gate: `files = with_global(CF_HDROP, parse_drop_files).flatten()`. The image block is read first; `files` is used only when there is no text and no image.
   - Run → PASS.
 - [ ] **Step 4: failing store and ingest tests.** Build a `RawClip` with `files: Some(...)`; every other `RawClip` literal gets `files: None`.
   - `ingest.rs`:
     - `files_only_make_a_file_item`;
     - `text_wins_over_files`;
-    - `files_win_over_image`;
+    - `image_wins_over_files` (a browser image copy with a temp-file drop stays an image);
     - `image_filename_text_with_files_stays_text`;
     - `empty_drop_list_is_ignored` (`IngestOutcome::Ignored`);
     - `flagged_files_are_skipped` (`exclude_monitor` → `Skipped(ExcludeMonitor)`);
@@ -255,7 +255,7 @@ The `'Snippets 2'` branch exists because a Pinned board the user renamed to exac
   - `store_dedupe.rs` `file_items_untouched`: a file item keeps its hash, and the report shows no rehash.
   - `store_items.rs` `upgrade_secret_pass_skips_files`: `mark_existing_secrets` never marks a file item.
 - [ ] **Step 5:** run `cargo test --no-fail-fast ingest` plus `--test store_items --test store_search --test store_dedupe` → FAIL.
-- [ ] **Step 6:** implement the capture order "text, then files, then image" in `ingest_capped`.
+- [ ] **Step 6:** implement the capture order "text, then image, then files" in `ingest_capped`.
   - Paths become `String` with `to_string_lossy`, then `cap_paths`, then `NewItem { kind: File, payload: Files(kept), secret: None, .. }.prepare().with_dropped_files(d)`.
   - `collect::decide` returns `Normal` for `ItemKind::File`, as for `Image`.
   - `insert_prepared`: a duplicate bumps like an image.
@@ -488,7 +488,7 @@ The `'Snippets 2'` branch exists because a Pinned board the user renamed to exac
 - Produces: `Transform::NoPlaceholders` (`"noPlaceholders"`), the identity in `apply`.
 
 Expansion is one left-to-right scan, the spec's rule:
-- `{{` becomes `{` and `}}` becomes `}`.
+- `{{name}}` with a known name becomes the literal `{name}`; any other `{{`, `}}`, `{` or `}` is copied unchanged.
 - A known `{date}`, `{time}`, `{clipboard}` or `{cursor}` (name case-insensitive) becomes its value.
 - Anything else is copied unchanged.
 - Only the first `{cursor}` sets the mark; later ones are removed.
@@ -501,12 +501,12 @@ Expansion is one left-to-right scan, the spec's rule:
   - `"a{CURSOR}b{cursor}c"` → `"abc"`, `Some(2)`.
   - `"{cursor} {date}"` → `Some(11)`: the date's characters count.
   - `"{{date}}"` → `"{date}"`; `"{{cursor}}"` → `"{cursor}"`, `None`.
-  - `"{unknown} {"` stays unchanged; `"}}"` → `"}"`; `"}"` → `"}"`; `"{{"` → `"{"`.
+  - `"{unknown} {"` stays unchanged; `"}}"` → `"}}"`; `"}"` → `"}"`; `"{{"` → `"{{"`; `"{{unknown}}"` → `"{{unknown}}"`.
   - `cursor_counts_graphemes_crlf_as_one` (Review Focus 2): `"x{cursor}é👍🏽\r\nb"` → `"xé👍🏽\r\nb"`, `Some(4)`; `"{cursor}e\u{301}"` → `Some(1)`.
   - `"{cursor}"` followed by 2001 `a`s → `None`.
   - `json_snippet_braces` (Review Focus 3):
-    - `r#"{{"when": "{date}"}}"#` → `r#"{"when": "2026/12/11"}"#`;
-    - `r#"{"a":{"b":1}}"#` → `r#"{"a":{"b":1}"#. This is the spec's rule; the test pins it.
+    - `r#"{"when": "{date}"}"#` → `r#"{"when": "2026/12/11"}"#`;
+    - `r#"{"a":{"b":1}}"#` → unchanged (every brace kept).
   - `mentions_clipboard("x {CLIPBOARD}")` is true; `mentions_clipboard("{clip}")` is false.
   - `short_date(2026-12-11)` contains `"11"` and (`"2026"` or `"26"`); `short_time(13:05:59)` contains `"05"` and not `"59"`.
 - [ ] **Step 2: failing tests** in `paste.rs` and `transform.rs`. Use a temp `Store` with a snippet on the Snippets board.
@@ -561,7 +561,7 @@ Expansion is one left-to-right scan, the spec's rule:
   - `ContextMenu.test.tsx` `snippet_paste_as_has_without_placeholders`: a snippet's Paste as ends with "Without placeholders", which calls `paste_item_as` with `'noPlaceholders'`. A non-snippet has no such entry.
 - [ ] **Step 2:** run `npx vitest run src/lib src/popup` → FAIL. Implement: `mark.placeholder` uses `var(--accent)`, and the footer reuses `preview-info`. Run → PASS; `npm test` and `npx tsc --noEmit` → clean.
 - [ ] **Step 3: `README.md`.** Keep the existing structure.
-  - Keep what you reuse: **Copied files** (files copied in Explorer are kept as a list of paths; **Enter** pastes them as files, **Shift+Enter** as paths; right-click › **Show in Explorer**) and **Snippets** (add text to the built-in **Snippets** board; `{date}`, `{time}`, `{clipboard}` and `{cursor}` are filled when pasted; `{{` and `}}` give a literal brace; Paste as › **Without placeholders**).
+  - Keep what you reuse: **Copied files** (files copied in Explorer are kept as a list of paths; **Enter** pastes them as files, **Shift+Enter** as paths; right-click › **Show in Explorer**) and **Snippets** (add text to the built-in **Snippets** board; `{date}`, `{time}`, `{clipboard}` and `{cursor}` are filled when pasted; `{{date}}` writes a literal `{date}`; Paste as › **Without placeholders**).
   - Paste faster: **QR code** (**QR** in the preview or **Ctrl+Q** shows a text or link as a QR code to scan with a phone).
   - Find anything you copied: **QR codes in screenshots** (a QR code in a copied image is read and its text is searchable; the preview shows it with Copy and Open, and nothing opens by itself).
   - Paste as row: add the file options (Paths, Names, Paths in quotes) and Without placeholders.

@@ -81,7 +81,7 @@ Owner request (2026-12-11): "start the next batch, let's release later". I sugge
 - `{time}` — the time now, Windows short time format (no seconds).
 - `{clipboard}` — the text on the clipboard just before the paste (read before Hikae writes; empty if none or not text).
 - `{cursor}` — removed from the text; after the paste Hikae sends Left-arrow presses so the caret lands there. The count is the number of user-perceived characters after the marker, with CRLF counting as one. Only the first `{cursor}` counts; others are removed. Over 2,000 presses: skipped (caret stays at the end).
-- Names are case-insensitive. Unknown `{…}` text is left as is. `{{` and `}}` write a literal `{` / `}`.
+- Names are case-insensitive. Unknown `{…}` text and every other brace are left as is. A doubled known name, `{{date}}`, writes it literally (`{date}`).
 - Where they fill: Enter, Shift+Enter, quick-paste hotkeys, Paste as (fill first, then transform), Paste all and the paste queue (`{cursor}` is ignored in Paste all and the queue). Not on plain copy to clipboard without a paste (there is none today).
 - Paste as gains **Without placeholders** for Snippets items (pastes the stored text untouched).
 - The filled text is Hikae's own write: it never becomes a history item.
@@ -108,7 +108,7 @@ Owner request (2026-12-11): "start the next batch, let's release later". I sugge
 **Snippets — what counts and where.**
 - An item is a snippet when it is a **member of the Snippets board**, wherever it is pasted from (All, search, another board). The Rust paste paths check membership themselves (`Store::is_snippet(id)`); no view parameter.
 - Kinds: text, link, colour, JSON and code items on the board. Images and files never expand.
-- Expansion is one left-to-right scan: `{{` → `{`, `}}` → `}`, a known `{name}` (case-insensitive) → its value, anything else unchanged. So `{{cursor}}` pastes a literal `{cursor}`.
+- Expansion is one left-to-right scan: `{{name}}` with a known name → the literal `{name}`; a known `{name}` (case-insensitive) → its value; every other character, braces included, unchanged. So `{{cursor}}` pastes a literal `{cursor}` and JSON like `{"a":{"b":1}}` pastes untouched. (Ruling after planning: a general `}}` escape would break JSON snippets.)
 - `{clipboard}`: the clipboard's text read just before Hikae writes, through the same privacy flags as capture. Flagged-private content gives an empty string.
 - `{cursor}`: only after a `Pasted` outcome.
   - Hikae waits for modifiers to be released (the existing `wait_modifiers_released`, up to 1.5 s; skip if still held), waits 150 ms more, then sends Left presses.
@@ -125,7 +125,7 @@ Owner request (2026-12-11): "start the next batch, let's release later". I sugge
 
 **Files — model and paste.**
 - `RawClip` gets `files: Option<Vec<PathBuf>>`, read after the gate.
-- Capture order: text, then files, then image. When files are present, an image alongside them is ignored.
+- Capture order: text, then image, then files. When an image is present, a file list alongside it is ignored (browsers put a temp file next to a copied image). Explorer copies of image files carry no bitmap, so they stay file items. (Ruling after planning.)
 - `Payload::Files` is handled everywhere `Payload` is matched:
   - `join_texts` (paths as lines);
   - `clip_content` (plain gives paths as text);
