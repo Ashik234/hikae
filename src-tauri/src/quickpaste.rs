@@ -60,7 +60,7 @@ pub fn paste_slot(app: &AppHandle, n: usize) {
         let ids = match ids {
             Ok(ids) => ids,
             Err(e) => {
-                log::warn!("quick paste: reading the board failed: {e}");
+                log::warn!("quick paste: reading the board failed ({})", crate::dedupe::error_kind(&e));
                 return;
             }
         };
@@ -68,8 +68,9 @@ pub fn paste_slot(app: &AppHandle, n: usize) {
             log::info!("quick paste: slot {n} empty");
             return;
         };
-        if let Err(e) = paste::paste_item_to_foreground(&app, &store, id, now_ms()) {
-            log::warn!("quick paste: slot {n} failed: {e}");
+        // The error text may hold a store message: only the slot is logged.
+        if paste::paste_item_to_foreground(&app, &store, id, now_ms()).is_err() {
+            log::warn!("quick paste: slot {n} failed");
         }
     });
 }

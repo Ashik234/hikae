@@ -173,6 +173,24 @@ pub fn explorer_select_arg(path: &Path) -> String {
     format!("/select,\"{}\"", path.display())
 }
 
+/// `explorer.exe` in the Windows folder `dir`, or in `C:\Windows` when it is unknown.
+fn explorer_in(dir: Option<PathBuf>) -> PathBuf {
+    dir.unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("explorer.exe")
+}
+
+/// `%WINDIR%\explorer.exe` by absolute path (from `GetWindowsDirectoryW`), so no PATH or
+/// current-folder search can pick up another `explorer.exe`.
+fn explorer_exe() -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    // SAFETY: the buffer is valid for writes of its whole length.
+    let n = unsafe { GetWindowsDirectoryW(Some(&mut buf)) } as usize;
+    // 0 is a failure; a value past the buffer is the size it would need.
+    let dir = (n > 0 && n < buf.len()).then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])));
+    explorer_in(dir)
+}
+
 /// The path "Show in Explorer" opens for `payload`: a file item's first existing path.
 fn explorer_target(payload: Option<Payload>, exists: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
     match payload {
@@ -192,7 +210,7 @@ pub fn show_in_explorer(store: State<'_, Arc<Store>>, id: i64) -> Result<(), Str
     use std::os::windows::process::CommandExt;
     let payload = store.payload(id).map_err(|e| e.to_string())?;
     let path = explorer_target(payload, |p| p.exists())?;
-    std::process::Command::new("explorer.exe")
+    std::process::Command::new(explorer_exe())
         .raw_arg(explorer_select_arg(&path))
         .spawn()
         .map(|_| ())
@@ -530,7 +548,7 @@ pub const LICENSES_URL: &str = "https://github.com/Ashik234/hikae/blob/main/THIR
 /// Opens the third-party licenses page in the default browser (a fixed URL only).
 #[tauri::command]
 pub fn open_licenses() -> Result<(), String> {
-    std::process::Command::new("explorer.exe")
+    std::process::Command::new(explorer_exe())
         .arg(LICENSES_URL)
         .spawn()
         .map(|_| ())
@@ -1022,13 +1040,10 @@ mod tests {
     #[test]
     fn qr_text_is_the_stored_text() {
         use super::qr_text_for;
-        let link = qr_detail(ItemKind::Link, Some(" https://x.example/a 
-"));
+        let link = qr_detail(ItemKind::Link, Some(" https://x.example/a \n"));
         assert_eq!(qr_text_for(&link), Ok("https://x.example/a".to_string()));
-        let text = qr_detail(ItemKind::Text, Some(" a b 
-"));
-        assert_eq!(qr_text_for(&text), Ok(" a b 
-".to_string()));
+        let text = qr_detail(ItemKind::Text, Some(" a b \n"));
+        assert_eq!(qr_text_for(&text), Ok(" a b \n".to_string()));
         for kind in [ItemKind::Image, ItemKind::File] {
             assert_eq!(qr_text_for(&qr_detail(kind, Some("x"))), Err("no text".to_string()));
         }
@@ -1079,6 +1094,15 @@ mod tests {
         assert_eq!(FILES_NOT_FOUND, "Files not found");
         assert!(explorer_target(Some(Payload::Text("C:\\b.txt".into())), |_| true).is_err());
         assert!(explorer_target(None, |_| true).is_err());
+    }
+
+    #[test]
+    fn explorer_is_launched_by_absolute_path() {
+        use super::{explorer_exe, explorer_in};
+        assert_eq!(explorer_in(None), PathBuf::from(r"C:\Windows\explorer.exe"));
+        assert_eq!(explorer_in(Some(PathBuf::from(r"D:\Win"))), PathBuf::from(r"D:\Win\explorer.exe"));
+        let exe = explorer_exe();
+        assert!(exe.is_absolute() && exe.ends_with("explorer.exe") && exe.is_file(), "{exe:?}");
     }
 
     /// A sync command runs on the main (UI) thread. These wait on the Collect lock, which the

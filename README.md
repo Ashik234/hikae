@@ -59,7 +59,7 @@ encrypted.
 | Feature | What it does |
 | --- | --- |
 | **Keyboard first** | **Win+Alt+V** opens the popup at your text cursor. Type to search, **Enter** pastes into the app you were in. See [Keyboard shortcuts](#keyboard-shortcuts). |
-| **Paste queue** | **Ctrl+click** several items. **Enter** pastes them all on separate lines (text only); **Ctrl+Enter** pastes them one by one, each **Ctrl+V** giving the next. The tray shows "Paste queue 2 of 5". Nothing is added to history or Win+V. |
+| **Paste queue** | **Ctrl+click** several items. **Enter** pastes them all on separate lines (not with images; a file item gives its paths); **Ctrl+Enter** pastes them one by one, each **Ctrl+V** giving the next. The tray shows "Paste queue 2 of 5". Nothing is added to history or Win+V. |
 | **QR code** | **QR** in the preview, or **Ctrl+Q**, shows a text or link as a QR code to scan with a phone. |
 | **Collect copies** | Turn on **Tray › Collect copies** (or **Collect** in the popup) and each copy joins one growing item, one per line. Gather bits from several places, then paste once. Secrets are never added. |
 | **Paste as…** | Right-click › **Paste as**: Plain text, UPPERCASE, lowercase, Title Case, Trimmed, One line, or (links) Markdown link. Colours add HEX, RGB and HSL; JSON adds Formatted JSON and Minified JSON (key order is kept). Files add Paths, Names and Paths in quotes; items on the Snippets board add Without placeholders. The stored item is not changed. |

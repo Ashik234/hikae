@@ -1036,7 +1036,7 @@ fn file_drop_over_the_cap_records_dropped() {
 fn file_payload_round_trips() {
     let t = temp_store();
     let s = &t.store;
-    let list = paths(&[r"C:\My Docs\report 2026.pdf", r"D:\データ\写真 1.png", r"\srv\share\a b\c.txt", r"C:\x 👍🏽\y.txt"]);
+    let list = paths(&[r"C:\My Docs\report 2026.pdf", r"D:\データ\写真 1.png", r"\\srv\share\a b\c.txt", r"C:\x 👍🏽\y.txt"]);
     let id = s.insert_or_bump(files(&list), 1).unwrap().id;
     assert_eq!(s.payload(id).unwrap(), Some(Payload::Files(list)));
 }

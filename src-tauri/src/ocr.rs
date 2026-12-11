@@ -230,7 +230,7 @@ fn drain(
         let batch = match store.pending_ocr(BATCH) {
             Ok(b) => b,
             Err(e) => {
-                log::warn!("ocr scan failed: {e}");
+                log::warn!("ocr scan failed ({})", crate::dedupe::error_kind(&e));
                 return;
             }
         };
@@ -249,7 +249,7 @@ fn drain(
                     continue;
                 }
                 Err(e) => {
-                    log::warn!("loading image failed id={id}: {e}");
+                    log::warn!("loading image failed id={id} ({})", crate::dedupe::error_kind(&e));
                     continue;
                 }
             };
@@ -274,7 +274,7 @@ fn drain(
                     log::debug!("ocr dropped id={id}: item gone");
                     progressed = true;
                 }
-                Err(e) => log::warn!("storing ocr failed id={id}: {e}"),
+                Err(e) => log::warn!("storing ocr failed id={id} ({})", crate::dedupe::error_kind(&e)),
             }
         }
         if !progressed {
@@ -318,7 +318,7 @@ fn backfill_step_with(
         },
         Err(e) => {
             // A persistent database error won't clear by waiting; the next copy re-arms us.
-            log::warn!("ocr backfill scan failed: {e}");
+            log::warn!("ocr backfill scan failed ({})", crate::dedupe::error_kind(&e));
             return BackfillStep::Done;
         }
     };
@@ -327,7 +327,7 @@ fn backfill_step_with(
     }
     let give_up = |why: &str| {
         if let Err(e) = store.mark_words_attempted(id) {
-            log::warn!("ocr backfill: marking id={id} failed: {e}");
+            log::warn!("ocr backfill: marking id={id} failed ({})", crate::dedupe::error_kind(&e));
         }
         log::warn!("ocr backfill skipped id={id}: {why}");
         BackfillStep::Processed { id, text_changed: false }
@@ -337,7 +337,7 @@ fn backfill_step_with(
         Ok(Some(Payload::Text(_) | Payload::Files(_))) => return give_up("not an image"),
         // Deleted meanwhile; the deletion refreshed the list itself.
         Ok(None) => return BackfillStep::Processed { id, text_changed: false },
-        Err(e) => return give_up(&format!("loading image failed: {e}")),
+        Err(e) => return give_up(&format!("loading image failed ({})", crate::dedupe::error_kind(&e))),
     };
     if r.status == "unavailable" {
         return BackfillStep::Done;
@@ -358,7 +358,7 @@ fn backfill_step_with(
             log::debug!("ocr backfill dropped id={id}: item gone");
             return BackfillStep::Processed { id, text_changed: false };
         }
-        Err(e) => return give_up(&format!("storing failed: {e}")),
+        Err(e) => return give_up(&format!("storing failed ({})", crate::dedupe::error_kind(&e))),
     }
     BackfillStep::Processed { id, text_changed }
 }
