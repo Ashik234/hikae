@@ -254,3 +254,13 @@ test('failed_paste_all_shows_a_note', async () => {
   await userEvent.keyboard('{Enter}');
   await vi.waitFor(() => expect(usePopupStore.getState().note?.text).toBe('Couldn’t paste the picked items'));
 });
+
+test('paste_all_takes_file_items', async () => {
+  items[1] = makeItem(2, { kind: 'file', preview: '' });
+  await open();
+  ctrlClick(rows()[0]);
+  ctrlClick(rows()[1]);
+  expect(screen.getByRole('button', { name: 'Paste all' })).toBeEnabled();
+  await userEvent.keyboard('{Enter}');
+  await vi.waitFor(() => expect(called('paste_all')).toEqual([{ cmd: 'paste_all', args: { ids: [1, 2] } }]));
+});

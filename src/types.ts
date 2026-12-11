@@ -1,6 +1,6 @@
-export type ItemKind = 'text' | 'link' | 'color' | 'json' | 'code' | 'image';
+export type ItemKind = 'text' | 'link' | 'color' | 'json' | 'code' | 'image' | 'file';
 
-export type Filter = 'all' | 'links' | 'images' | 'code' | 'colors';
+export type Filter = 'all' | 'links' | 'images' | 'code' | 'colors' | 'files';
 
 export type SecretKind = 'apiKey' | 'token' | 'card' | 'privateKey';
 

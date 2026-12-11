@@ -63,6 +63,9 @@ export interface PopupState {
   /** A short popup note ("Saved …"); `seq` restarts its timer when the same text repeats. */
   note: { text: string; seq: number } | null;
   showNote(text: string): void;
+  /** A note to show at the next popup open (kept through `reset`, which turns it into `note`). */
+  pendingNote: string | null;
+  noteOnNextShow(text: string): void;
   clearNote(): void;
   /** The secret the user pressed "Show" on; cleared when the selection moves or the popup hides. */
   revealedId: number | null;
@@ -265,6 +268,11 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     set((s) => ({ note: { text, seq: (s.note?.seq ?? 0) + 1 } }));
   },
 
+  pendingNote: null as string | null,
+  noteOnNextShow(text) {
+    set({ pendingNote: text });
+  },
+
   clearNote() {
     set({ note: null });
   },
@@ -278,7 +286,15 @@ export const usePopupStore = create<PopupState>((set, get) => ({
     clearTimeout(queryTimer);
     queryTimer = undefined;
     latestRefresh = undefined;
-    set({ ...initial, items: [], pending: true, clock: Date.now() });
+    set((s) => ({
+      ...initial,
+      items: [],
+      pending: true,
+      clock: Date.now(),
+      // A note queued while the popup was hidden shows now, once.
+      note: s.pendingNote === null ? null : { text: s.pendingNote, seq: (s.note?.seq ?? 0) + 1 },
+      pendingNote: null,
+    }));
   },
 
   openViewer(id) {

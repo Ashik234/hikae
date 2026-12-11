@@ -115,3 +115,13 @@ test('row_meta_shows_copy_count_above_one', async () => {
   expect(row2.querySelector('.row-meta')?.textContent).not.toMatch(/×/);
   expect(row2.querySelector('.row-copies')).toBeNull();
 });
+
+test('files_chip_after_colors', async () => {
+  await renderPopup();
+  const labels = within(screen.getByRole('group', { name: 'Filter' }))
+    .getAllByRole('button')
+    .map((b) => b.textContent);
+  expect(labels).toEqual(['All', 'Links', 'Images', 'Code', 'Colors', 'Files']);
+  await userEvent.click(screen.getByRole('button', { name: 'Files' }));
+  await vi.waitFor(() => expect(searchArgs[searchArgs.length - 1]).toMatchObject({ filter: 'files' }));
+});

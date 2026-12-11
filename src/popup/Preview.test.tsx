@@ -4,7 +4,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import * as highlight from '../lib/highlight';
 import { usePopupStore } from '../store';
 import { makeItem } from '../test-utils';
-import type { ItemKind, ItemSummary } from '../types';
+import type { FileEntry, ItemKind, ItemSummary } from '../types';
 import Preview from './Preview';
 
 vi.mock('../lib/highlight', async (importOriginal) => {
@@ -15,9 +15,11 @@ vi.mock('../lib/highlight', async (importOriginal) => {
 const CODE = 'function add(a, b) {\n  return a + b;\n}\nconst x = add(1, 2);\nconsole.log(x);';
 
 let texts: Record<number, string>;
+let fileDetail: FileEntry[] | null = null;
 
 beforeEach(() => {
   texts = {};
+  fileDetail = null;
   vi.mocked(highlight.highlightCode).mockClear();
   mockIPC(
     (cmd, args) => {
@@ -25,7 +27,7 @@ beforeEach(() => {
       if (cmd === 'item_detail') {
         const id = (args as { id: number }).id;
         const summary = usePopupStore.getState().items.find((i) => i.id === id) as ItemSummary;
-        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: null };
+        return { summary, text: texts[id], ocrText: null, ocrStatus: null, ocrWords: null, files: fileDetail };
       }
       return null;
     },
@@ -216,4 +218,22 @@ test('secret_preview_shows_copy_count', () => {
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
   render(<Preview />);
   expect(screen.getByText('Copied 2 times')).toBeTruthy();
+});
+
+test('file_preview_lists_paths_and_missing', async () => {
+  const files = { firstName: 'a.txt', firstFolder: 'C:\One', count: 2, dropped: 5 };
+  const item = makeItem(1, { kind: 'file', preview: '', files });
+  fileDetail = [
+    { path: 'C:\One\a.txt', name: 'a.txt', folder: 'C:\One', exists: true },
+    { path: 'D:\Two\b.txt', name: 'b.txt', folder: 'D:\Two', exists: false },
+  ];
+  usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
+  render(<Preview />);
+  expect(screen.getByText('a.txt + 1 more')).toBeInTheDocument();
+  expect(await screen.findByText('b.txt')).toBeInTheDocument();
+  expect(screen.getByText('a.txt')).toBeInTheDocument();
+  expect(screen.getByText('C:\One')).toBeInTheDocument();
+  expect(screen.getByText('D:\Two')).toBeInTheDocument();
+  expect(screen.getAllByText('missing')).toHaveLength(1);
+  expect(screen.getByText('+5 more not kept')).toBeInTheDocument();
 });

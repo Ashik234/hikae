@@ -1,6 +1,6 @@
 import { usePopupStore } from '../store';
 import type { ItemKind, ItemSummary } from '../types';
-import { CodeIcon, ColorIcon, GlobeIcon, ImageIcon, JsonIcon, TextIcon } from './icons';
+import { CodeIcon, ColorIcon, GlobeIcon, ImageIcon, JsonIcon, TextIcon, FileIcon } from './icons';
 import { openMenu } from './menuActions';
 import { SECRET_LABELS } from './secret';
 import { pasteGuarded } from './useKeyboard';
@@ -15,6 +15,7 @@ const ICONS: Record<ItemKind, () => React.JSX.Element> = {
   json: JsonIcon,
   image: ImageIcon,
   color: ColorIcon,
+  file: FileIcon,
 };
 
 export const chipLabel = (item: ItemSummary) => {

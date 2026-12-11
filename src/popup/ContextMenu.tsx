@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PasteTransform } from '../api';
+import { itemDetail, showInExplorer, type PasteTransform } from '../api';
 import { pinnedBoard } from '../lib/boards';
 import { usePopupStore } from '../store';
-import type { ItemKind } from '../types';
+import type { ItemDetail, ItemKind } from '../types';
 import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
 import { findItem, pasteAsGuarded, pasteGuarded, pasteOriginalGuarded, pinToBoard, removeItem } from './useKeyboard';
 import '../styles/overlays.css';
@@ -43,6 +43,13 @@ const PASTE_AS_BY_KIND: Partial<Record<ItemKind, { label: string; transform: Pas
   ],
 };
 
+/** A file item's "Paste as": Paths is the plain paste (one path per line). */
+const FILE_PASTE_AS: { label: string; transform: PasteTransform | null }[] = [
+  { label: 'Paths', transform: null },
+  { label: 'Names', transform: 'fileNames' },
+  { label: 'Paths in quotes', transform: 'filePathsQuoted' },
+];
+
 const closeMenu = () => usePopupStore.setState({ menu: null, menuSubOpen: false });
 
 /** Right-click menu for a row or a shelf chip. */
@@ -64,9 +71,28 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
   const [subActive, setSubActive] = useState(0);
 
   const kind = item?.kind;
+  const isFile = kind === 'file';
+  // "Show in Explorer" needs an existing path, so a file item's detail is read once.
+  const [detail, setDetail] = useState<ItemDetail | null>(null);
+  useEffect(() => {
+    if (!isFile) return;
+    let stale = false;
+    itemDetail(menu.id)
+      .then((d) => !stale && setDetail(d))
+      .catch((err) => console.warn('item detail failed', err));
+    return () => {
+      stale = true;
+    };
+  }, [isFile, menu.id]);
+  const anyExists = !!detail?.files?.some((f) => f.exists);
   const isImage = kind === 'image';
   const canPasteAs = !!kind && !isImage;
-  const subEntries: Entry[] = canPasteAs
+  const subEntries: Entry[] = isFile
+    ? FILE_PASTE_AS.map((p) => ({
+        label: p.label,
+        run: () => void (p.transform ? pasteAsGuarded(menu.id, p.transform) : pasteGuarded(menu.id, true)),
+      }))
+    : canPasteAs
     ? [
         { label: 'Plain text', run: () => void pasteGuarded(menu.id, true) },
         ...(PASTE_AS_BY_KIND[kind] ?? TEXT_PASTE_AS).map((p) => ({ label: p.label, run: () => void pasteAsGuarded(menu.id, p.transform) })),
@@ -87,6 +113,19 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
       disabled: rowIndex < 0, // the preview follows the list selection
       run: () => usePopupStore.setState({ selected: rowIndex, previewOpen: true }),
     },
+    ...(isFile
+      ? [
+          {
+            label: 'Show in Explorer',
+            disabled: !anyExists,
+            run: () =>
+              void showInExplorer(menu.id).catch((err) => {
+                console.warn('show in explorer failed', err);
+                usePopupStore.getState().showNote('Files not found');
+              }),
+          },
+        ]
+      : []),
     ...(item?.sourceApp
       ? [{ label: `Show only from ${appName(item.sourceApp)}`, run: () => filterByApp(item.sourceApp!) }]
       : []),

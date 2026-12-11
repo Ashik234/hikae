@@ -6,6 +6,7 @@ import { usePopupStore } from '../store';
 import { appName, filterByApp, openMenu } from './menuActions';
 import { pasteGuarded } from './useKeyboard';
 import ColorCard from './cards/ColorCard';
+import FileCard from './cards/FileCard';
 import ImageCard from './cards/ImageCard';
 import LinkCard from './cards/LinkCard';
 import SecretCard from './cards/SecretCard';
@@ -18,6 +19,7 @@ const CARDS: Record<ItemKind, (p: { item: ItemSummary }) => React.JSX.Element> =
   json: CodeCard,
   image: ImageCard,
   text: TextCard,
+  file: FileCard,
 };
 
 export interface ItemRowProps {

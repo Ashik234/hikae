@@ -140,3 +140,36 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.preview-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.preview-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  user-select: text;
+}
+.preview-file-name {
+  font-weight: 600;
+  word-break: break-all;
+}
+.preview-file-folder {
+  color: var(--fg-muted);
+  font-size: 12px;
+  word-break: break-all;
+}
+.preview-file-missing {
+  color: var(--fg-muted);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+.preview-file-more {
+  color: var(--fg-muted);
+  font-size: 12px;
+}

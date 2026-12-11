@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { addToBoard, deleteItem, hidePopup, listBoards, openSettings, pasteAll, pasteItem, pasteItemAs, pasteOriginalLink, removeFromBoard, startPasteQueue, type PasteTransform } from '../api';
+import type { PasteOutcome } from '../types';
 import { usePopupStore, type FlipDelta, type Zone, type ZoomKind } from '../store';
 import { pinnedBoard } from '../lib/boards';
 import { orderedBoards, toggleBoard } from './BoardsRow';
@@ -11,6 +12,13 @@ const ZONES: Zone[] = ['list', 'shelf', 'boards'];
 
 let pasting = false;
 
+/** Shown at the next open: the popup is hidden while a paste runs, so a toast would never be seen. */
+const PATHS_NOTE = 'Files not found — pasted their paths';
+
+function noteOutcome(outcome: PasteOutcome): void {
+  if (outcome === 'pastedPaths') usePopupStore.getState().noteOnNextShow(PATHS_NOTE);
+}
+
 /** Pastes an item; ignored while another paste is in flight (the backend has no guard). */
 export function pasteGuarded(id: number, plain: boolean): Promise<void> {
   return pasteResolved(() => id, plain, false);
@@ -21,7 +29,7 @@ export async function pasteAsGuarded(id: number, transform: PasteTransform): Pro
   if (pasting) return;
   pasting = true;
   try {
-    await pasteItemAs(id, transform);
+    noteOutcome(await pasteItemAs(id, transform));
   } catch (err) {
     console.warn('paste as failed', err);
   } finally {
@@ -56,7 +64,7 @@ export async function pasteAllGuarded(): Promise<void> {
   if (pasting || !canPasteAll()) return;
   pasting = true;
   try {
-    await pasteAll(usePopupStore.getState().multi);
+    noteOutcome(await pasteAll(usePopupStore.getState().multi));
   } catch (err) {
     console.warn('paste all failed', err);
     usePopupStore.getState().showNote(PICKED_FAILED);
@@ -71,7 +79,7 @@ export async function startQueueGuarded(): Promise<void> {
   if (pasting || multi.length < 2) return;
   pasting = true;
   try {
-    await startPasteQueue(multi);
+    noteOutcome(await startPasteQueue(multi));
   } catch (err) {
     console.warn('paste one by one failed', err);
     usePopupStore.getState().showNote(PICKED_FAILED);
@@ -97,7 +105,7 @@ async function pasteResolved(
     const id = await resolve();
     if (id === undefined) return;
     // 'clipboardOnly' means the backend already hid the popup; nothing more to do either way.
-    await pasteItem(id, plain);
+    noteOutcome(await pasteItem(id, plain));
   } catch (err) {
     console.warn('paste failed', err);
   } finally {

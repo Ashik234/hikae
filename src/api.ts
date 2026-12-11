@@ -54,7 +54,9 @@ export type PasteTransform =
   | 'colorRgb'
   | 'colorHsl'
   | 'jsonPretty'
-  | 'jsonMinify';
+  | 'jsonMinify'
+  | 'fileNames'
+  | 'filePathsQuoted';
 
 /** "Paste as…": pastes the item's text changed by `transform`; the stored item is untouched. */
 export const pasteItemAs = (id: number, transform: PasteTransform) =>
@@ -65,6 +67,8 @@ export const pasteOriginalLink = (id: number) => invoke<PasteOutcome>('paste_ori
 export const saveImageToDownloads = (id: number) => invoke<string>('save_image_to_downloads', { id });
 /** Puts an image item on the clipboard as a file (a temp PNG), so Explorer and upload boxes take it. */
 export const copyImageAsFile = (id: number) => invoke<void>('copy_image_as_file', { id });
+/** Opens Explorer with the file item's first existing path selected. Rejects when none exists. */
+export const showInExplorer = (id: number) => invoke<void>('show_in_explorer', { id });
 export const copyOcrText = (id: number) => invoke<void>('copy_ocr_text', { id });
 export const copyText = (text: string) => invoke<void>('copy_text', { text });
 /** The user pressed the popup's top bar: the backend watches for a drag and saves where it ends. */

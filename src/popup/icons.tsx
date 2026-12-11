@@ -77,3 +77,9 @@ export const DownloadIcon = () => (
     <path d="M8 2.5v7M5 7l3 3 3-3M3 13h10" />
   </Icon>
 );
+
+export const FileIcon = () => (
+  <Icon>
+    <path d="M4 1.5h5l3 3v10H4zM9 1.5v3h3" />
+  </Icon>
+);

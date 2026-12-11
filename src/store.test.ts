@@ -1,4 +1,5 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { pasteGuarded } from './popup/useKeyboard';
 import { usePopupStore } from './store';
 import type { ItemSummary } from './types';
 
@@ -160,4 +161,13 @@ test('selectWords_with_an_unchanged_range_does_not_touch_the_store', () => {
   expect(usePopupStore.getState().viewerSelection).toBe(selBefore);
   usePopupStore.getState().selectWords({ anchor: 1, focus: 4 });
   expect(usePopupStore.getState().viewerSelection).toEqual({ itemId: 1, anchor: 1, focus: 4 });
+});
+
+test('pasted_paths_note_shows_on_next_open', async () => {
+  mockIPC((cmd) => (cmd === 'paste_item' ? 'pastedPaths' : null));
+  await pasteGuarded(1, false);
+  expect(usePopupStore.getState().pendingNote).toBe('Files not found — pasted their paths');
+  usePopupStore.getState().reset();
+  expect(usePopupStore.getState().note?.text).toBe('Files not found — pasted their paths');
+  expect(usePopupStore.getState().pendingNote).toBeNull();
 });

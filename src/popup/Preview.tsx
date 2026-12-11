@@ -5,6 +5,7 @@ import { highlightCode, withinHighlightLimits } from '../lib/highlight';
 import { reflowJson } from '../lib/json';
 import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind, ItemSummary } from '../types';
+import { fileLabel } from './cards/FileCard';
 import { SECRET_LABELS, SECRET_MASK } from './secret';
 import '../styles/preview.css';
 
@@ -70,6 +71,23 @@ function ColorPreview({ item }: { item: ItemSummary }) {
   );
 }
 
+function FilePreview({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
+  const f = item.files;
+  if (!detail?.files) return <div className="preview-file-name">{f ? fileLabel(f) : ''}</div>;
+  return (
+    <div className="preview-files">
+      {detail.files.map((e, i) => (
+        <div className="preview-file" key={`${i}-${e.path}`}>
+          <span className="preview-file-name">{e.name}</span>
+          <span className="preview-file-folder">{e.folder}</span>
+          {!e.exists && <span className="preview-file-missing">missing</span>}
+        </div>
+      ))}
+      {f && f.dropped > 0 && <div className="preview-file-more">{`+${f.dropped} more not kept`}</div>}
+    </div>
+  );
+}
+
 function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail | null }) {
   const text = detail?.text ?? item.preview;
   const showOriginal = usePopupStore((s) => s.originalShownId === item.id);
@@ -109,6 +127,8 @@ function PreviewBody({ item, detail }: { item: ItemSummary; detail: ItemDetail |
           )}
         </div>
       );
+    case 'file':
+      return <FilePreview item={item} detail={detail} />;
     case 'color':
       return <ColorPreview item={item} />;
     default:

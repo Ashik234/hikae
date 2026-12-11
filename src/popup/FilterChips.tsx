@@ -7,6 +7,7 @@ const FILTERS: Array<[Filter, string]> = [
   ['images', 'Images'],
   ['code', 'Code'],
   ['colors', 'Colors'],
+  ['files', 'Files'],
 ];
 
 export default function FilterChips() {

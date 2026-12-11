@@ -30,11 +30,17 @@ const subLabels = () =>
 
 beforeEach(() => {
   calls = [];
+  detailExists = [true];
   saveImpl = () => 'Hikae-2026-12-05-143207.png';
   usePopupStore.getState().reset();
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
     if (cmd === 'save_image_to_downloads') return saveImpl();
+    if (cmd === 'item_detail') {
+      const id = (args as { id: number }).id;
+      const files = detailExists.map((exists, n) => ({ path: `C:\D\f${n}.txt`, name: `f${n}.txt`, folder: 'C:\D', exists }));
+      return { summary: makeItem(id), text: null, ocrText: null, ocrStatus: null, ocrWords: null, files };
+    }
     return cmd === 'paste_item' || cmd === 'paste_item_as' ? 'pasted' : null;
   });
 });
@@ -237,4 +243,47 @@ test('pin_uses_pinned_not_snippets', async () => {
   await vi.waitFor(() => expect(called('add_to_board')).toHaveLength(1));
   expect(called('add_to_board')[0].args).toEqual({ itemId: 1, boardId: 1 });
   expect(called('remove_from_board')).toHaveLength(0);
+});
+
+const fileItem = () => makeItem(1, { kind: 'file', preview: '', files: { firstName: 'a.txt', firstFolder: 'C:\D', count: 1, dropped: 0 } });
+let detailExists: boolean[];
+
+test('file_paste_as_entries', async () => {
+  open(fileItem());
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  expect(subLabels()).toEqual(['Paths', 'Names', 'Paths in quotes']);
+  await userEvent.click(within(screen.getByRole('menu', { name: 'Paste as' })).getByText('Names'));
+  expect(called('paste_item_as')).toEqual([{ cmd: 'paste_item_as', args: { id: 1, transform: 'fileNames' } }]);
+  cleanup();
+  usePopupStore.getState().reset();
+  open(fileItem());
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  await userEvent.click(within(screen.getByRole('menu', { name: 'Paste as' })).getByText('Paths in quotes'));
+  expect(called('paste_item_as')[1].args).toEqual({ id: 1, transform: 'filePathsQuoted' });
+  cleanup();
+  usePopupStore.getState().reset();
+  open(fileItem());
+  await userEvent.hover(screen.getByText('Paste as ▸'));
+  await userEvent.click(within(screen.getByRole('menu', { name: 'Paste as' })).getByText('Paths'));
+  expect(called('paste_item')).toEqual([{ cmd: 'paste_item', args: { id: 1, plain: true } }]);
+});
+
+test('show_in_explorer_entry', async () => {
+  detailExists = [true];
+  open(fileItem());
+  const labels = () => screen.getAllByRole('menuitem').map((m) => m.textContent);
+  expect(labels()[labels().indexOf('Preview') + 1]).toBe('Show in Explorer');
+  const entry = screen.getByText('Show in Explorer');
+  await vi.waitFor(() => expect(entry).not.toHaveAttribute('aria-disabled'));
+  expect(called('item_detail')).toHaveLength(1);
+  await userEvent.click(entry);
+  expect(called('show_in_explorer')).toEqual([{ cmd: 'show_in_explorer', args: { id: 1 } }]);
+});
+
+test('show_in_explorer_disabled_when_all_missing', async () => {
+  detailExists = [false, false];
+  open(fileItem());
+  await vi.waitFor(() => expect(called('item_detail')).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.getByText('Show in Explorer')).toHaveAttribute('aria-disabled', 'true');
 });

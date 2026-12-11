@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { makeItem } from '../../test-utils';
 import ColorCard from './ColorCard';
+import FileCard from './FileCard';
 import ImageCard from './ImageCard';
 import LinkCard from './LinkCard';
 
@@ -45,4 +46,15 @@ test('image card uses thumb url', () => {
 test('image card shows OCR text when present', () => {
   render(<ImageCard item={makeItem(7, { kind: 'image', preview: 'Invoice #42', imageSize: [800, 600] })} />);
   expect(screen.getByText('Invoice #42')).toBeInTheDocument();
+});
+
+test('file_row_shows_first_name_count_and_folder', () => {
+  const files = { firstName: 'report.pdf', firstFolder: 'C:\Docs', count: 3, dropped: 0 };
+  const { unmount } = render(<FileCard item={makeItem(5, { kind: 'file', preview: '', files })} />);
+  expect(screen.getByText('report.pdf + 2 more')).toBeInTheDocument();
+  expect(screen.getByText('C:\Docs')).toBeInTheDocument();
+  unmount();
+  render(<FileCard item={makeItem(5, { kind: 'file', preview: '', files: { ...files, count: 1 } })} />);
+  expect(screen.getByText('report.pdf')).toBeInTheDocument();
+  expect(screen.queryByText(/more/)).toBeNull();
 });
