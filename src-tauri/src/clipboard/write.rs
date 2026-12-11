@@ -309,21 +309,33 @@ mod tests {
         b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
     }
 
+    /// The paste queue renders exactly these formats, so a file item pastes as files there.
     #[test]
     fn payload_formats_for_files_is_hdrop_plus_copy_effect() {
-        let paths = vec![PathBuf::from(r"C:\My Docs\report 2026.pdf"), PathBuf::from(r"\\srv\share\a b\c.txt")];
+        let paths = vec![
+            PathBuf::from(r"C:\My Docs\report 2026.pdf"),
+            PathBuf::from(r"\\srv\share\a b\c.txt"),
+            PathBuf::from("D:\\\u{65e5}\u{672c}\\\u{00e9}t\u{00e9}.txt"),
+        ];
         let formats = payload_formats(&Payload::Files(paths.clone())).unwrap();
         let effect = registered().preferred_drop_effect;
         assert_ne!(effect, 0, "registered");
-        assert_eq!(formats, [(CF_HDROP, drop_files_bytes(&paths)), (effect, 1u32.to_le_bytes().to_vec())]);
         assert_eq!(CF_HDROP, 15);
+        assert_eq!(formats.len(), 2);
+        assert_eq!(formats[0].0, CF_HDROP);
+        assert_eq!(formats[1], (effect, vec![1, 0, 0, 0]), "DROPEFFECT_COPY");
+        // The DROPFILES block reads back as the same paths, in order.
+        assert_eq!(super::super::read::parse_drop_files(&formats[0].1), Some(paths));
     }
 
     #[test]
-    fn payload_formats_match_what_write_payload_writes() {
+    fn payload_formats_for_text_is_unicode_text() {
         let text = payload_formats(&Payload::Text("ab".into())).unwrap();
         assert_eq!(text, [(CF_UNICODETEXT, vec![b'a', 0, b'b', 0, 0, 0])]);
+    }
 
+    #[test]
+    fn payload_formats_for_an_image_is_png_plus_dib() {
         let img = image::RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
         img.write_to(&mut png, image::ImageFormat::Png).unwrap();

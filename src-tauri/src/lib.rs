@@ -485,6 +485,7 @@ pub fn run() {
             commands::copy_text,
             commands::save_image_to_downloads,
             commands::copy_image_as_file,
+            commands::show_in_explorer,
             commands::get_settings,
             commands::update_settings,
             commands::popup_drag_begin,

@@ -1,5 +1,6 @@
 //! Tauri command surface and the `img` protocol (thumbnails, full images, favicons).
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -160,6 +161,44 @@ pub fn copy_image_as_file(store: State<'_, Arc<Store>>, id: i64) -> Result<(), S
     let png = image_png(&store, id)?;
     let path = write_png_unique(&export::temp_dir(), &png)?;
     clipboard::write_file_drop(&path).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The error "Show in Explorer" gives when none of a file item's paths exists.
+pub const FILES_NOT_FOUND: &str = "Files not found";
+
+/// `explorer.exe`'s argument that opens the folder of `path` with it selected. Passed with
+/// `raw_arg`: `arg` would escape the inner quotes.
+pub fn explorer_select_arg(path: &Path) -> String {
+    format!("/select,\"{}\"", path.display())
+}
+
+/// The path "Show in Explorer" opens for `payload`: a file item's first existing path.
+fn explorer_target(payload: Option<Payload>, exists: impl Fn(&Path) -> bool) -> Result<PathBuf, String> {
+    match payload {
+        Some(Payload::Files(paths)) => {
+            paths.into_iter().find(|p| exists(p)).ok_or_else(|| FILES_NOT_FOUND.to_string())
+        }
+        Some(_) => Err("not a file item".to_string()),
+        None => Err("item not found".to_string()),
+    }
+}
+
+/// "Show in Explorer": opens Explorer with the file item's first existing path selected.
+/// Only an existing path reaches Explorer, so it cannot hold a quote (Windows forbids it in
+/// names) to break out of `/select,"…"`; no shell is involved. The path is never logged.
+#[tauri::command(async)]
+pub fn show_in_explorer(store: State<'_, Arc<Store>>, id: i64) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let payload = store.payload(id).map_err(|e| e.to_string())?;
+    let path = explorer_target(payload, |p| p.exists())?;
+    std::process::Command::new("explorer.exe")
+        .raw_arg(explorer_select_arg(&path))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| {
+            log::warn!("show in explorer id={id}: launch failed ({:?})", e.kind());
+            "Explorer could not be opened".to_string()
+        })
 }
 
 /// The text to copy, or None when there is nothing worth putting on the clipboard.
@@ -541,8 +580,8 @@ pub async fn paste_original_link(
     .map_err(|e| e.to_string())?
 }
 
-/// "Paste all": the items' texts joined with line breaks, pasted once. Fails with
-/// "Paste all works with text only" if any item is not text.
+/// "Paste all": the items' texts (a file item's paths) joined with line breaks, pasted
+/// once. Fails with "Paste all works with text only" if any item is an image.
 #[tauri::command]
 pub async fn paste_all(app: AppHandle, store: State<'_, Arc<Store>>, ids: Vec<i64>) -> Result<PasteOutcome, String> {
     let store = store.inner().clone();
@@ -658,8 +697,10 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 mod tests {
     use super::{
         SettingsEffects, copy_payload, UiInfo, adopt_backend_fields, autostart_fix, img_response, registry_writes_allowed,
-        settings_effects, write_autostart_if_allowed, hotkeys_for,
+        settings_effects, write_autostart_if_allowed, hotkeys_for, explorer_select_arg, explorer_target,
+        FILES_NOT_FOUND,
     };
+    use std::path::{Path, PathBuf};
     use crate::popup;
     use crate::settings::{Settings, Theme};
     use crate::model::{ItemKind, Payload};
@@ -902,6 +943,23 @@ mod tests {
         assert!(!settings_effects(&never, &old).clear_expiries, "Never -> 10 min");
         assert!(!settings_effects(&off, &old).clear_expiries, "turning it back on");
         assert!(!settings_effects(&never, &never).clear_expiries);
+    }
+
+    #[test]
+    fn explorer_select_arg_quotes_the_path() {
+        assert_eq!(explorer_select_arg(Path::new(r"C:\a b\c.txt")), r#"/select,"C:\a b\c.txt""#);
+    }
+
+    #[test]
+    fn explorer_target_is_the_first_existing_path() {
+        let paths = vec![PathBuf::from(r"C:\gone.txt"), PathBuf::from(r"D:\b.txt"), PathBuf::from(r"E:\c.txt")];
+        let exists = |p: &Path| p != Path::new(r"C:\gone.txt");
+        let files = Some(Payload::Files(paths.clone()));
+        assert_eq!(explorer_target(files.clone(), exists), Ok(PathBuf::from(r"D:\b.txt")));
+        assert_eq!(explorer_target(files, |_| false), Err(FILES_NOT_FOUND.to_string()));
+        assert_eq!(FILES_NOT_FOUND, "Files not found");
+        assert!(explorer_target(Some(Payload::Text("C:\\b.txt".into())), |_| true).is_err());
+        assert!(explorer_target(None, |_| true).is_err());
     }
 
     /// A sync command runs on the main (UI) thread. These wait on the Collect lock, which the

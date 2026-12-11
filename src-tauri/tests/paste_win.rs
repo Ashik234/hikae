@@ -6,8 +6,11 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use hikae_lib::clipboard::write_text;
+use hikae_lib::model::Payload;
 use hikae_lib::paste::{PasteOutcome, send_paste};
+use hikae_lib::queue::{self, QueueHooks};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
 };
@@ -89,4 +92,39 @@ fn paste_round_trip_into_notepad() {
         Some(window_text(edit)).filter(|t| !t.is_empty())
     });
     assert_eq!(pasted.as_deref(), Some("hikae paste test"));
+}
+
+/// CF_HDROP.
+const CF_HDROP: u32 = 15;
+
+/// Ends the queue even when an assertion fails.
+struct StopQueue;
+
+impl Drop for StopQueue {
+    fn drop(&mut self) {
+        queue::stop();
+    }
+}
+
+/// The queue renders a file item with the same formats as a direct paste, so it pastes as
+/// files: once armed, the clipboard offers CF_HDROP.
+#[test]
+#[ignore]
+fn queue_arms_a_file_item_as_hdrop() {
+    let file = std::env::current_exe().expect("test binary path");
+    let hooks = QueueHooks {
+        load: Box::new(move |id| {
+            Ok(Some(match id {
+                1 => Payload::Files(vec![file.clone()]),
+                _ => Payload::Text("hikae queue test".into()),
+            }))
+        }),
+        on_status: Box::new(|_| {}),
+        on_pasted: Box::new(|_| {}),
+    };
+    let status = queue::start(vec![1, 2], hooks).expect("queue starts");
+    let _stop = StopQueue;
+    assert!(status.active);
+    // SAFETY: plain Win32 query; it does not open the clipboard or ask for a render.
+    assert!(unsafe { IsClipboardFormatAvailable(CF_HDROP) }.is_ok(), "CF_HDROP is offered");
 }

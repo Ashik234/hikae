@@ -166,8 +166,11 @@ export interface QueueStatus {
   total: number;
 }
 
-/** Result of pasting an item. */
-export type PasteOutcome = 'pasted' | 'clipboardOnly';
+/**
+ * Result of pasting an item. 'pastedPaths': every file of a file item was missing, so its
+ * paths were pasted as text instead.
+ */
+export type PasteOutcome = 'pasted' | 'clipboardOnly' | 'pastedPaths';
 
 export interface UpdateInfo {
   version: string;

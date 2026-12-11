@@ -18,6 +18,11 @@ pub enum Transform {
     ColorHsl,
     JsonPretty,
     JsonMinify,
+    /// A file item's paths (one per line) as their file names, one per line.
+    FileNames,
+    /// A file item's paths (one per line), each in double quotes, space-separated (for a
+    /// command line).
+    FilePathsQuoted,
 }
 
 /// Applies `t` to `text`. `title` is only used by `MarkdownLink` (the link's fetched title).
@@ -56,7 +61,26 @@ pub fn apply(t: Transform, text: &str, title: Option<&str>) -> String {
             let indent = (t == Transform::JsonPretty).then_some(2);
             crate::jsonfmt::reflow(text, indent).unwrap_or_else(|| text.to_string())
         }
+        Transform::FileNames => path_lines(text).map(file_name).collect::<Vec<_>>().join("\r\n"),
+        Transform::FilePathsQuoted => path_lines(text).map(quoted_path).collect::<Vec<_>>().join(" "),
     }
+}
+
+/// The non-empty lines of a file item's text (its paths).
+fn path_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|l| !l.trim().is_empty())
+}
+
+/// The path's last component; a path without one (a drive root) is kept whole.
+fn file_name(path: &str) -> &str {
+    std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path)
+}
+
+/// `path` in double quotes. Trailing backslashes are doubled so the closing quote is not
+/// read as escaped (`"E:\\"`). A Windows path cannot contain a quote itself.
+fn quoted_path(path: &str) -> String {
+    let trailing = path.len() - path.trim_end_matches('\\').len();
+    format!("\"{path}{}\"", "\\".repeat(trailing))
 }
 
 /// First letter of each whitespace-separated word upper-case, the rest lower-case.
@@ -145,6 +169,22 @@ mod tests {
         assert_eq!(t, Transform::JsonPretty);
         let t: Transform = serde_json::from_str("\"colorHsl\"").unwrap();
         assert_eq!(t, Transform::ColorHsl);
+    }
+
+    #[test]
+    fn file_names_and_quoted_paths() {
+        let paths = "C:\\a\\x.txt\nD:\\y z.pdf";
+        assert_eq!(apply(Transform::FileNames, paths, None), "x.txt\r\ny z.pdf");
+        assert_eq!(apply(Transform::FilePathsQuoted, paths, None), "\"C:\\a\\x.txt\" \"D:\\y z.pdf\"");
+        assert_eq!(apply(Transform::FileNames, "C:\\a\\x.txt", None), "x.txt");
+        // A drive root has no file name: it stays whole.
+        assert_eq!(apply(Transform::FileNames, "E:\\", None), "E:\\");
+        // A trailing backslash would escape the closing quote on a command line: doubled.
+        assert_eq!(apply(Transform::FilePathsQuoted, "E:\\\nC:\\a", None), "\"E:\\\\\" \"C:\\a\"");
+        let t: Transform = serde_json::from_str("\"fileNames\"").unwrap();
+        assert_eq!(t, Transform::FileNames);
+        let t: Transform = serde_json::from_str("\"filePathsQuoted\"").unwrap();
+        assert_eq!(t, Transform::FilePathsQuoted);
     }
 
     #[test]

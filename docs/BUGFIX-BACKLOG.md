@@ -74,7 +74,8 @@ The v1 must-fix items B1–B17 were cleared on `fix/v1-bugfixes`; what remains b
   - a second Ctrl+V during a re-arm can repeat an item;
   - [x] a busy clipboard on the very first arm fails the start (tools batch, Z1: retried like a re-arm);
   - no test for the `start_paste_queue` failure note.
-- [ ] Multi-select: Ctrl+Space is swallowed in every zone; no `file` kind exists for the Paste all check.
+- [ ] Multi-select: Ctrl+Space is swallowed in every zone.
+- [x] Multi-select: no `file` kind exists for the Paste all check (share batch, W4: file items paste their paths in Paste all; the queue pastes them as files).
 - [ ] Y1–Y3 test gaps: no `pgp(201)` or mid-document PGP tests; no test for a fragment-only removal combined with `&&`.
 - [x] `store_open` test flake (seen once in v0.1.5): `fresh_db_is_latest_with_pinned_board` failed with a SQLCipher "PRAGMA key" error on a fresh temp DB. Fixed in the tools batch (Z4): `temp_store()` retries any error, on a fresh dir each time.
 - [ ] `stop_paste_queue` can block briefly while a re-arm is running (bounded).

@@ -2,7 +2,9 @@
 //! the popup, give the foreground back to the window the popup was summoned over and
 //! send it Ctrl+V. Never logs content.
 
+use std::borrow::Cow;
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -40,6 +42,9 @@ pub enum PasteOutcome {
     Pasted,
     /// The item is on the clipboard, but no keystroke was sent.
     ClipboardOnly,
+    /// Every file of a file item was missing, so its paths went on the clipboard as text
+    /// (whether Ctrl+V was sent is not reported). The popup says so on its next open.
+    PastedPaths,
 }
 
 fn key(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -116,27 +121,55 @@ pub fn send_paste(target: Option<isize>, modifier_timeout: Duration) -> PasteOut
 }
 
 /// What goes on the clipboard: for a plain paste of an image, its OCR text if it has
-/// any; otherwise the payload itself (text is always written as CF_UNICODETEXT only).
+/// any; for a plain paste of files, their paths one per line; otherwise the payload
+/// itself (text is always written as CF_UNICODETEXT only).
 fn clip_content(payload: Payload, plain: bool, ocr_text: Option<String>) -> Payload {
-    match (&payload, ocr_text) {
+    match (payload, ocr_text) {
         (Payload::Image { .. }, Some(text)) if plain && !text.is_empty() => Payload::Text(text),
-        _ => payload,
+        (Payload::Files(paths), _) if plain => Payload::Text(paths_text(&paths)),
+        (payload, _) => payload,
     }
 }
 
-/// The texts joined with `"\r\n"`, in order; `None` if any payload is not text.
+/// The paths one per line, joined with `"\r\n"`.
+fn paths_text(paths: &[PathBuf]) -> String {
+    paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\r\n")
+}
+
+/// Files to paste: the files themselves if any of `paths` exists (the target skips the
+/// missing ones), else their paths as text. The flag is `true` when it fell back to text.
+pub(crate) fn files_payload(paths: &[PathBuf], exists: impl Fn(&Path) -> bool) -> (Payload, bool) {
+    if paths.iter().any(|p| exists(p)) {
+        (Payload::Files(paths.to_vec()), false)
+    } else {
+        (Payload::Text(paths_text(paths)), true)
+    }
+}
+
+/// [`files_payload`] for a file payload, checked against the disk; any other payload is
+/// returned unchanged.
+fn with_files_checked(payload: Payload) -> (Payload, bool) {
+    match payload {
+        Payload::Files(paths) => files_payload(&paths, |p| p.exists()),
+        other => (other, false),
+    }
+}
+
+/// The texts joined with `"\r\n"`, in order, a file item giving its paths one per line
+/// (W4); `None` if any payload is an image.
 pub fn join_texts(payloads: &[Payload]) -> Option<String> {
     payloads
         .iter()
         .map(|p| match p {
-            Payload::Text(s) => Some(s.as_str()),
-            Payload::Image { .. } | Payload::Files(_) => None,
+            Payload::Text(s) => Some(Cow::Borrowed(s.as_str())),
+            Payload::Files(paths) => Some(Cow::Owned(paths_text(paths))),
+            Payload::Image { .. } => None,
         })
         .collect::<Option<Vec<_>>>()
         .map(|texts| texts.join("\r\n"))
 }
 
-/// The error "Paste all" gives when a selected item is not text.
+/// The error "Paste all" gives when a selected item is an image.
 pub const PASTE_ALL_TEXT_ONLY: &str = "Paste all works with text only";
 
 /// Hides the popup on the main thread and waits (bounded) until it is hidden, so the
@@ -175,8 +208,14 @@ pub fn paste_item(
     } else {
         None
     };
-    clipboard::write_payload(&clip_content(payload, plain, ocr_text)).map_err(|e| e.to_string())?;
-    finish_paste(app, store, id, now_ms, plain)
+    let (content, fell_back) = with_files_checked(clip_content(payload, plain, ocr_text));
+    clipboard::write_payload(&content).map_err(|e| e.to_string())?;
+    let outcome = finish_paste(app, store, id, now_ms, plain)?;
+    if fell_back {
+        log::info!("paste id={id}: files missing, pasted their paths");
+        return Ok(PasteOutcome::PastedPaths);
+    }
+    Ok(outcome)
 }
 
 /// Pastes `text` (already transformed) as plain text through the same hide, target,
@@ -208,17 +247,20 @@ pub fn paste_item_to_foreground(
         .payload(id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("item {id} not found"))?;
+    // No popup to tell about a fallback to paths: the outcome stays the keystroke's.
+    let (payload, fell_back) = with_files_checked(payload);
     clipboard::write_payload(&payload).map_err(|e| e.to_string())?;
     let target = Some(foreground.0 as isize);
     let outcome = send_paste(target, QUICK_MODIFIER_TIMEOUT);
     record_use(store, id, now_ms);
-    log::info!("quick paste id={id} outcome={outcome:?}");
+    log::info!("quick paste id={id} outcome={outcome:?} pasted_paths={fell_back}");
     Ok(outcome)
 }
 
-/// "Paste all": the text items `ids`, joined with line breaks in this order, pasted once as
-/// plain text through the same flow as [`paste_text`]. Fails with [`PASTE_ALL_TEXT_ONLY`]
-/// if any is not text. Each item gets its frecency bump. Blocking: run it off the UI thread.
+/// "Paste all": the items `ids` as text (a file item gives its paths), joined with line
+/// breaks in this order, pasted once as plain text through the same flow as [`paste_text`].
+/// Fails with [`PASTE_ALL_TEXT_ONLY`] if any is an image. Each item gets its frecency bump.
+/// Blocking: run it off the UI thread.
 pub fn paste_all(app: &AppHandle, store: &Store, ids: &[i64], now_ms: i64) -> Result<PasteOutcome, String> {
     if ids.is_empty() {
         return Err("nothing to paste".to_string());
@@ -311,6 +353,7 @@ mod tests {
     fn paste_outcome_matches_ts_shape() {
         assert_eq!(serde_json::to_value(PasteOutcome::Pasted).unwrap(), "pasted");
         assert_eq!(serde_json::to_value(PasteOutcome::ClipboardOnly).unwrap(), "clipboardOnly");
+        assert_eq!(serde_json::to_value(PasteOutcome::PastedPaths).unwrap(), "pastedPaths");
     }
 
     fn image() -> Payload {
@@ -336,6 +379,34 @@ mod tests {
         assert_eq!(join_texts(&texts[..1]).as_deref(), Some("a"));
         assert_eq!(join_texts(&[Payload::Text("a".into()), image()]), None);
         assert_eq!(join_texts(&[image()]), None);
+    }
+
+    fn two_files() -> Payload {
+        Payload::Files(vec![PathBuf::from(r"C:\x.txt"), PathBuf::from(r"D:\y z.pdf")])
+    }
+
+    #[test]
+    fn join_texts_takes_file_paths_as_lines() {
+        let got = join_texts(&[Payload::Text("a".into()), two_files()]);
+        assert_eq!(got.as_deref(), Some("a\r\nC:\\x.txt\r\nD:\\y z.pdf"));
+        assert_eq!(join_texts(&[two_files()]).as_deref(), Some("C:\\x.txt\r\nD:\\y z.pdf"));
+        assert_eq!(join_texts(&[Payload::Text("a".into()), two_files(), image()]), None);
+    }
+
+    #[test]
+    fn plain_file_paste_is_paths_as_text() {
+        assert_eq!(clip_content(two_files(), true, None), Payload::Text("C:\\x.txt\r\nD:\\y z.pdf".into()));
+        assert_eq!(clip_content(two_files(), false, None), two_files());
+    }
+
+    #[test]
+    fn files_payload_falls_back_only_when_all_missing() {
+        let paths = [PathBuf::from(r"C:\x.txt"), PathBuf::from(r"D:\y z.pdf")];
+        let only_second = |p: &Path| p == Path::new(r"D:\y z.pdf");
+        assert_eq!(files_payload(&paths, only_second), (Payload::Files(paths.to_vec()), false));
+        assert_eq!(files_payload(&paths, |_| true), (Payload::Files(paths.to_vec()), false));
+        assert_eq!(files_payload(&paths, |_| false), (Payload::Text("C:\\x.txt\r\nD:\\y z.pdf".into()), true));
+        assert_eq!(files_payload(&paths[..1], |_| false), (Payload::Text("C:\\x.txt".into()), true));
     }
 
     #[test]
