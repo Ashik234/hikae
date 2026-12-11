@@ -5,6 +5,7 @@ import { usePopupStore } from '../store';
 import type { ItemDetail, ItemKind } from '../types';
 import { appName, copyImageFile, filterByApp, saveImage } from './menuActions';
 import { findItem, pasteAsGuarded, pasteGuarded, pasteOriginalGuarded, pinToBoard, removeItem } from './useKeyboard';
+import { errorKind } from './viewer/copy';
 import '../styles/overlays.css';
 
 const MENU_W = 188;
@@ -79,7 +80,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     let stale = false;
     itemDetail(menu.id)
       .then((d) => !stale && setDetail(d))
-      .catch((err) => console.warn('item detail failed', err));
+      .catch((err) => console.warn('item detail failed', errorKind(err)));
     return () => {
       stale = true;
     };
@@ -122,7 +123,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
             disabled: !anyExists,
             run: () =>
               void showInExplorer(menu.id).catch((err) => {
-                console.warn('show in explorer failed', err);
+                console.warn('show in explorer failed', errorKind(err));
                 usePopupStore.getState().showNote('Files not found');
               }),
           },

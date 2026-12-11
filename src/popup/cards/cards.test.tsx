@@ -49,10 +49,10 @@ test('image card shows OCR text when present', () => {
 });
 
 test('file_row_shows_first_name_count_and_folder', () => {
-  const files = { firstName: 'report.pdf', firstFolder: 'C:\Docs', count: 3, dropped: 0 };
+  const files = { firstName: 'report.pdf', firstFolder: 'C:\\Docs', count: 3, dropped: 0 };
   const { unmount } = render(<FileCard item={makeItem(5, { kind: 'file', preview: '', files })} />);
   expect(screen.getByText('report.pdf + 2 more')).toBeInTheDocument();
-  expect(screen.getByText('C:\Docs')).toBeInTheDocument();
+  expect(screen.getByText('C:\\Docs')).toBeInTheDocument();
   unmount();
   render(<FileCard item={makeItem(5, { kind: 'file', preview: '', files: { ...files, count: 1 } })} />);
   expect(screen.getByText('report.pdf')).toBeInTheDocument();

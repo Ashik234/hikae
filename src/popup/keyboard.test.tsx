@@ -653,6 +653,24 @@ describe('QR code', () => {
     expect(called('hide_popup')).toHaveLength(0);
   });
 
+  test('esc_closes_a_menu_over_the_qr_first', async () => {
+    await renderPopup();
+    screen.getByLabelText('Search').focus();
+    await userEvent.keyboard('{Control>}q{/Control}');
+    await screen.findByRole('img', { name: 'QR code' });
+    act(() => usePopupStore.setState({ menu: { id: 1, x: 0, y: 0 } }));
+    await userEvent.keyboard('{Escape}');
+    expect(usePopupStore.getState().menu).toBeNull();
+    expect(usePopupStore.getState().qrShown).toBe(true);
+    expect(usePopupStore.getState().previewOpen).toBe(true);
+    act(() => usePopupStore.setState({ pickerOpen: true, pickerItemId: 1 }));
+    await userEvent.keyboard('{Escape}');
+    expect(usePopupStore.getState().pickerOpen).toBe(false);
+    expect(usePopupStore.getState().qrShown).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    expect(usePopupStore.getState().qrShown).toBe(false);
+  });
+
   test('ctrl_q_on_image_row_does_nothing', async () => {
     items = [makeItem(1, { kind: 'image' })];
     await renderPopup();

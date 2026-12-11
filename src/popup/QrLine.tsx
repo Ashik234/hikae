@@ -7,10 +7,16 @@ import '../styles/preview.css';
 /** The QR text shown on the line; Copy always takes all of it. */
 export const QR_SHOWN_CHARS = 200;
 
-/** The first line, when it is an http(s) link: the backend opens only that (`qr_link`). */
+/** Characters `qr_link` refuses in a link: whitespace, control characters, `\` and `,`. */
+const RISKY_LINK_CHARS = /[\s\p{Cc}\\,]/u;
+
+/** The first line, when it is an http(s) link the backend will open (the same checks as
+ * `qr_link`); any other text gets Copy only. */
 export function qrWebLink(text: string): boolean {
+  const line = text.split('\n')[0].trim();
+  if (RISKY_LINK_CHARS.test(line)) return false;
   try {
-    const url = new URL(text.split('\n')[0].trim());
+    const url = new URL(line);
     return url.protocol === 'http:' || url.protocol === 'https:';
   } catch {
     return false;

@@ -296,7 +296,8 @@ export default function Preview() {
             type="button"
             className="preview-secret-toggle"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => usePopupStore.setState({ revealedId: revealed ? null : item.id })}
+            // Hide ends the QR too, so the next Show starts with the text.
+            onClick={() => usePopupStore.setState(revealed ? { revealedId: null, qrShown: false } : { revealedId: item.id })}
           >
             {revealed ? 'Hide' : 'Show'}
           </button>

@@ -1,5 +1,6 @@
 import { usePopupStore } from '../store';
 import type { ItemKind, ItemSummary } from '../types';
+import { fileLabel } from './cards/FileCard';
 import { CodeIcon, ColorIcon, GlobeIcon, ImageIcon, JsonIcon, TextIcon, FileIcon } from './icons';
 import { openMenu } from './menuActions';
 import { SECRET_LABELS } from './secret';
@@ -20,7 +21,11 @@ const ICONS: Record<ItemKind, () => React.JSX.Element> = {
 
 export const chipLabel = (item: ItemSummary) => {
   if (item.secret) return SECRET_LABELS[item.secret];
-  const raw = item.title ?? (item.kind === 'image' ? 'Image' : item.preview.trim().split(/\r?\n/)[0]);
+  // A file item shows its name (+ how many more), as the list does, not its full path.
+  const raw =
+    item.kind === 'file' && item.files
+      ? fileLabel(item.files)
+      : (item.title ?? (item.kind === 'image' ? 'Image' : item.preview.trim().split(/\r?\n/)[0]));
   return raw.length > MAX_CHIP_CHARS ? `${raw.slice(0, MAX_CHIP_CHARS - 1)}…` : raw;
 };
 

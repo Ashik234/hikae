@@ -85,6 +85,14 @@ test('shelf chip label is capped at 24 chars', async () => {
   expect(within(screen.getByRole('region', { name: 'Frequent' })).getByText('x'.repeat(23) + '…')).toBeInTheDocument();
 });
 
+test('shelf chip for a file item shows the file label', async () => {
+  const files = { firstName: 'report.pdf', firstFolder: 'C:\\Users\\me\\Documents', count: 3, dropped: 0 };
+  frequent = [makeItem(10, { kind: 'file', preview: 'C:\\Users\\me\\Documents\\report.pdf\nC:\\b.txt', files })];
+  await renderPopup();
+  const shelf = screen.getByRole('region', { name: 'Frequent' });
+  expect(within(shelf).getByText('report.pdf + 2 more')).toBeInTheDocument();
+});
+
 test('shelf and boards hidden while searching', async () => {
   await renderPopup();
   await userEvent.type(screen.getByLabelText('Search'), 'a');

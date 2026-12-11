@@ -38,7 +38,7 @@ beforeEach(() => {
     if (cmd === 'save_image_to_downloads') return saveImpl();
     if (cmd === 'item_detail') {
       const id = (args as { id: number }).id;
-      const files = detailExists.map((exists, n) => ({ path: `C:\D\f${n}.txt`, name: `f${n}.txt`, folder: 'C:\D', exists }));
+      const files = detailExists.map((exists, n) => ({ path: `C:\\D\\f${n}.txt`, name: `f${n}.txt`, folder: 'C:\\D', exists }));
       return { summary: makeItem(id), text: null, ocrText: null, ocrStatus: null, ocrWords: null, files, qr: null };
     }
     return cmd === 'paste_item' || cmd === 'paste_item_as' ? 'pasted' : null;
@@ -272,7 +272,7 @@ test('snippet_json_paste_as_keeps_without_placeholders_last', async () => {
   expect(labels[labels.length - 1]).toBe('Without placeholders');
 });
 
-const fileItem = () => makeItem(1, { kind: 'file', preview: '', files: { firstName: 'a.txt', firstFolder: 'C:\D', count: 1, dropped: 0 } });
+const fileItem = () => makeItem(1, { kind: 'file', preview: '', files: { firstName: 'a.txt', firstFolder: 'C:\\D', count: 1, dropped: 0 } });
 let detailExists: boolean[];
 
 test('file_paste_as_entries', async () => {

@@ -6,6 +6,7 @@ import { usePopupStore } from '../store';
 import { makeItem } from '../test-utils';
 import type { FileEntry, ItemKind, ItemSummary, QrInfo } from '../types';
 import Preview from './Preview';
+import { qrWebLink } from './QrLine';
 
 vi.mock('../lib/highlight', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/highlight')>();
@@ -268,19 +269,19 @@ test('secret_preview_shows_copy_count', () => {
 });
 
 test('file_preview_lists_paths_and_missing', async () => {
-  const files = { firstName: 'a.txt', firstFolder: 'C:\One', count: 2, dropped: 5 };
+  const files = { firstName: 'a.txt', firstFolder: 'C:\\One', count: 2, dropped: 5 };
   const item = makeItem(1, { kind: 'file', preview: '', files });
   fileDetail = [
-    { path: 'C:\One\a.txt', name: 'a.txt', folder: 'C:\One', exists: true },
-    { path: 'D:\Two\b.txt', name: 'b.txt', folder: 'D:\Two', exists: false },
+    { path: 'C:\\One\\a.txt', name: 'a.txt', folder: 'C:\\One', exists: true },
+    { path: 'D:\\Two\\b.txt', name: 'b.txt', folder: 'D:\\Two', exists: false },
   ];
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
   render(<Preview />);
   expect(screen.getByText('a.txt + 1 more')).toBeInTheDocument();
   expect(await screen.findByText('b.txt')).toBeInTheDocument();
   expect(screen.getByText('a.txt')).toBeInTheDocument();
-  expect(screen.getByText('C:\One')).toBeInTheDocument();
-  expect(screen.getByText('D:\Two')).toBeInTheDocument();
+  expect(screen.getByText('C:\\One')).toBeInTheDocument();
+  expect(screen.getByText('D:\\Two')).toBeInTheDocument();
   expect(screen.getAllByText('missing')).toHaveLength(1);
   expect(screen.getByText('+5 more not kept')).toBeInTheDocument();
 });
@@ -323,6 +324,18 @@ describe('QR code', () => {
     expect(await screen.findByRole('img', { name: 'QR code' })).toBeTruthy();
   });
 
+  test('hiding_a_secret_ends_its_qr', async () => {
+    usePopupStore.setState({ items: [makeItem(1, { secret: 'apiKey' })], selected: 0, previewOpen: true });
+    render(<Preview />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await userEvent.click(screen.getByRole('button', { name: 'QR' }));
+    await screen.findByRole('img', { name: 'QR code' });
+    await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(usePopupStore.getState().qrShown).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.queryByRole('img', { name: 'QR code' })).toBeNull();
+  });
+
   test('qr_other_error_shows_generic_text', async () => {
     qrImpl = () => Promise.reject('boom');
     await show('text', 'hello');
@@ -353,6 +366,29 @@ describe('QR line', () => {
     showImage();
     expect(await screen.findByText('QR: TABLE 12')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+  });
+
+  test('qr_web_link_matches_what_the_backend_opens', () => {
+    expect(qrWebLink('https://a.example/x')).toBe(true);
+    expect(qrWebLink('http://a.example/x\nmore')).toBe(true);
+    for (const risky of [
+      'https://a.example/a,b',
+      'https://a.example\\x',
+      'https://a.example/a b',
+      'https://a.example/a\u0007b',
+      'https://a.example/a\tb',
+      'ftp://a.example/x',
+      'javascript:alert(1)',
+    ]) {
+      expect(qrWebLink(risky)).toBe(false);
+    }
+  });
+
+  test('risky_link_has_copy_but_no_open', async () => {
+    qrDetail = { text: 'https://a.example/?,\\\\host\\share\\x.exe', secret: false };
+    showImage();
+    expect(await screen.findByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
   });
 
