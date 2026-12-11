@@ -228,7 +228,7 @@ pub fn paste_item(
         log::info!("paste id={id}: files missing, pasted their paths");
         return Ok(PasteOutcome::PastedPaths);
     }
-    after_paste(outcome, cursor);
+    after_paste(outcome, cursor, paste_target(app));
     Ok(outcome)
 }
 
@@ -271,7 +271,7 @@ pub fn paste_item_to_foreground(
     record_use(store, id, now_ms);
     log::info!("quick paste id={id} outcome={outcome:?} pasted_paths={fell_back}");
     // The user may still hold the shortcut's modifiers: waited for again before the presses.
-    after_paste(outcome, cursor);
+    after_paste(outcome, cursor, target);
     Ok(outcome)
 }
 
@@ -375,18 +375,44 @@ pub(crate) fn snippet_loader(store: Arc<Store>, fill: Fill) -> Box<dyn Fn(i64) -
     })
 }
 
-/// `{cursor}`: after a paste, `n` Left presses put the caret on the marker. Waits for the
-/// user's modifiers to be up (else the presses would arrive as e.g. Ctrl+Alt+Left) and
-/// skips the presses if they are still held after 1.5 s.
-fn move_caret_left(n: usize) {
-    if n == 0 {
-        return;
+/// The Left presses to send after a paste: only when Ctrl+V was sent (`Pasted`) and the
+/// `{cursor}` is not already at the end.
+fn presses_for(outcome: PasteOutcome, cursor: Option<usize>) -> Option<usize> {
+    match (outcome, cursor) {
+        (PasteOutcome::Pasted, Some(n)) if n > 0 => Some(n),
+        _ => None,
     }
+}
+
+/// Why the Left presses may not be sent now: `None` when `target` (the window the paste
+/// went to) still has the foreground and no modifier is down.
+fn press_blocker(target: Option<isize>, foreground: isize, modifier_down: bool) -> Option<&'static str> {
+    if target.is_none_or(|t| t == 0 || t != foreground) {
+        Some("target window lost the foreground")
+    } else if modifier_down {
+        Some("a modifier key went down")
+    } else {
+        None
+    }
+}
+
+/// `{cursor}`: after a paste into `target`, `n` Left presses put the caret on the marker.
+/// Waits for the user's modifiers to be up (else the presses would arrive as e.g.
+/// Ctrl+Alt+Left), skipping the presses if they are still held after 1.5 s, then 150 ms.
+/// Right before sending, the presses are skipped unless `target` still has the foreground
+/// and no modifier is down (a Left in another app, or a Shift+Left selection, would do harm).
+fn move_caret_left(n: usize, target: Option<isize>) {
     if !wait_modifiers_released(QUICK_MODIFIER_TIMEOUT) {
         log::warn!("paste: modifier keys still held; cursor presses={n} skipped");
         return;
     }
     std::thread::sleep(CURSOR_DELAY);
+    // SAFETY: plain Win32 query.
+    let foreground = unsafe { GetForegroundWindow() }.0 as isize;
+    if let Some(reason) = press_blocker(target, foreground, any_modifier_down()) {
+        log::warn!("paste: {reason}; cursor presses={n} skipped");
+        return;
+    }
     let inputs = left_inputs(n);
     // SAFETY: `inputs` is a valid INPUT slice and cbsize is the size of one INPUT.
     let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
@@ -397,22 +423,25 @@ fn move_caret_left(n: usize) {
     }
 }
 
-/// Moves the caret for `cursor` only when the paste was sent.
-fn after_paste(outcome: PasteOutcome, cursor: Option<usize>) {
-    match (outcome, cursor) {
-        (PasteOutcome::Pasted, Some(n)) => move_caret_left(n),
-        (_, Some(n)) => log::info!("paste: cursor presses={n} skipped, outcome={outcome:?}"),
-        (_, None) => {}
+/// Moves the caret for `cursor` in `target` (the window pasted into), only when the paste
+/// was sent.
+fn after_paste(outcome: PasteOutcome, cursor: Option<usize>, target: Option<isize>) {
+    match (presses_for(outcome, cursor), cursor) {
+        (Some(n), _) => move_caret_left(n, target),
+        (None, Some(n)) if n > 0 => log::info!("paste: cursor presses={n} skipped, outcome={outcome:?}"),
+        _ => {}
     }
+}
+
+/// The window the popup was summoned over, which a popup paste goes to.
+fn paste_target(app: &AppHandle) -> Option<isize> {
+    app.try_state::<PasteTarget>().and_then(|t| *t.0.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// Hides the popup, restores the target window and sends it Ctrl+V.
 fn paste_into_target(app: &AppHandle) -> PasteOutcome {
     hide_popup_now(app);
-    let target = app
-        .try_state::<PasteTarget>()
-        .and_then(|t| *t.0.lock().unwrap_or_else(|e| e.into_inner()));
-    send_paste(target, MODIFIER_TIMEOUT)
+    send_paste(paste_target(app), MODIFIER_TIMEOUT)
 }
 
 fn record_use(store: &Store, id: i64, now_ms: i64) {
@@ -543,6 +572,27 @@ mod tests {
         let pair = [(VK_LEFT, KEYBD_EVENT_FLAGS(0)), (VK_LEFT, KEYEVENTF_KEYUP)];
         assert_eq!(keys, [pair, pair, pair].concat());
         assert!(left_inputs(0).is_empty());
+    }
+
+    #[test]
+    fn cursor_presses_only_after_a_sent_paste() {
+        assert_eq!(presses_for(PasteOutcome::Pasted, Some(3)), Some(3));
+        assert_eq!(presses_for(PasteOutcome::Pasted, Some(0)), None, "caret already at the end");
+        assert_eq!(presses_for(PasteOutcome::Pasted, None), None);
+        for outcome in [PasteOutcome::ClipboardOnly, PasteOutcome::PastedPaths] {
+            assert_eq!(presses_for(outcome, Some(3)), None, "{outcome:?}");
+            assert_eq!(presses_for(outcome, None), None, "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn cursor_presses_need_the_target_in_front_and_no_modifier() {
+        assert_eq!(press_blocker(Some(42), 42, false), None);
+        assert!(press_blocker(Some(42), 7, false).is_some(), "another window took the foreground");
+        assert!(press_blocker(Some(42), 0, false).is_some(), "no foreground window");
+        assert!(press_blocker(None, 42, false).is_some(), "no target");
+        assert!(press_blocker(Some(0), 0, false).is_some(), "null target");
+        assert!(press_blocker(Some(42), 42, true).is_some(), "Shift+Left would select");
     }
 
     fn test_fill() -> Fill {

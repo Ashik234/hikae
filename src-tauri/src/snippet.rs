@@ -259,6 +259,13 @@ mod tests {
     }
 
     #[test]
+    fn filled_values_are_not_expanded_again() {
+        let f = Fill { clipboard: "{cursor}{date}".into(), ..fill() };
+        let e = expand("{clipboard}", &f);
+        assert_eq!((e.text.as_str(), e.cursor_left), ("{cursor}{date}", None));
+    }
+
+    #[test]
     fn json_snippet_braces() {
         assert_eq!(ex(r#"{"when": "{date}"}"#).0, r#"{"when": "2026/12/11"}"#);
         assert_eq!(ex(r#"{"a":{"b":1}}"#), (r#"{"a":{"b":1}}"#.into(), None));
