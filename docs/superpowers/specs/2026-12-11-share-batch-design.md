@@ -19,7 +19,7 @@ Owner request (2026-12-11): "start the next batch, let's release later". I sugge
 - Anti-goals: Hikae storing copies of files (it stores paths only); placeholders expanding in ordinary history items (only Snippets board items expand); a QR read from a screenshot ever being opened without the owner clicking.
 
 ## Global constraints
-- Do NOT copy code from Ditto or CopyQ (GPL) or Recopy (PolyForm Noncommercial). New crates must be MIT and/or Apache-2.0.
+- Do NOT copy code from Ditto or CopyQ (GPL) or Recopy (PolyForm Noncommercial). New crates must be MIT and/or Apache-2.0, or another permissive licence already shipped by Hikae (ISC, Zlib) with its notice added to THIRD_PARTY_NOTICES.md. (Ruling during the build: `rqrr` is "(MIT OR Apache-2.0) AND ISC" because it ports quirc.)
 - Privacy rules unchanged: skip content flagged `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0` or "Clipboard Viewer Ignore"; never log clipboard content, paths, QR text or snippet text (counts and kinds only).
 - No real-format fake tokens in source (build with `concat!`/`format!`).
 - No version bump.
