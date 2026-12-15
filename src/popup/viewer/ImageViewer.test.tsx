@@ -33,6 +33,8 @@ const img = (id: number, over: Partial<ItemSummary> = {}) =>
   });
 const text = (id: number) => makeItem(id);
 let detailOver: Partial<ItemDetail> = {};
+let settingsOver: Record<string, unknown> = {};
+let saveImpl: () => unknown = () => null;
 let copyTextImpl: () => unknown = () => null;
 const detailOf = (summary: ItemSummary): ItemDetail => ({
   summary,
@@ -51,6 +53,8 @@ beforeEach(() => {
   items = [img(1), text(2), img(3)];
   viewerMode = () => null;
   detailOver = {};
+  settingsOver = {};
+  saveImpl = () => null;
   copyTextImpl = () => null;
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [] });
@@ -77,7 +81,9 @@ beforeEach(() => {
         case 'save_image_to_downloads':
           return 'Hikae-2026-12-05-143207.png';
         case 'get_settings':
-          return { theme: 'system' };
+          return { theme: 'system', ...settingsOver };
+        case 'set_viewer_panel_width':
+          return saveImpl();
         case 'ui_info':
           return { accent: '#112233', backdrop: 'solid' };
         default:
@@ -476,7 +482,7 @@ test('panel_shows_paragraphs_in_ui_font', async () => {
   expect(panel.querySelector('pre')).toBeNull();
   expect(panel.querySelectorAll('.viewer-para')).toHaveLength(2);
   const r = rows(panel);
-  expect(r.map((x) => x.textContent?.replace('⧉', '').trim())).toEqual(['alpha one', 'beta two', 'gamma three']);
+  expect(r.map((x) => x.textContent?.trim())).toEqual(['alpha one', 'beta two', 'gamma three']);
 });
 
 test('row_hover_sets_hover_line', async () => {
@@ -515,7 +521,7 @@ test('row_copy_icon_copies_one_line', async () => {
 
 test('copy_selection_disabled_without_selection', async () => {
   const panel = await openPanel();
-  const btn = within(panel).getByRole('button', { name: 'Copy selection' });
+  const btn = within(panel).getByRole('button', { name: /^Copy selection/ });
   expect(btn).toBeDisabled();
   fireEvent.click(rows(panel)[0]);
   expect(btn).toBeEnabled();
@@ -553,7 +559,7 @@ test('copy_failure_shows_couldnt_copy', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const panel = await openPanel();
   fireEvent.click(rows(panel)[0]);
-  await userEvent.click(within(panel).getByRole('button', { name: 'Copy selection' }));
+  await userEvent.click(within(panel).getByRole('button', { name: /^Copy selection/ }));
   await vi.waitFor(() => expect(within(panel).getByRole('button', { name: 'Couldn’t copy' })).toBeInTheDocument());
   warn.mockRestore();
 });
@@ -601,8 +607,10 @@ test('viewer_qr_badge_opens_panel_with_qr_line', async () => {
   const panel = await screen.findByRole('region', { name: 'Text in image' });
   const line = within(panel).getByText('QR: https://a.example/x');
   // The QR line comes first in the panel, above the text.
-  const first = panel.firstElementChild as HTMLElement;
-  expect(first.contains(line)).toBe(true);
+  const head = within(panel).getByRole('heading', { name: /Text in image/ });
+  expect(head.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const lines = panel.querySelector('.viewer-lines') as HTMLElement;
+  expect(line.compareDocumentPosition(lines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(panel).getByRole('button', { name: 'Open' })).toBeTruthy();
   // A second click keeps the panel open.
   await userEvent.click(badge);
@@ -615,4 +623,121 @@ test('viewer_has_no_qr_badge_without_codes', async () => {
   // The detail has loaded once the viewer's text model is set.
   await vi.waitFor(() => expect(usePopupStore.getState().viewerText?.itemId).toBe(1));
   expect(within(info).queryByRole('button', { name: 'QR' })).toBeNull();
+});
+
+// ---- readable, resizable panel ----
+const mainEl = () => document.querySelector('.viewer-main') as HTMLElement;
+const panelW = () => mainEl().style.getPropertyValue('--panel-w');
+const grip = () => screen.getByRole('separator', { name: 'Resize text panel' });
+const openWide = async (stored: number | null = null) => {
+  restoreLayout();
+  restoreLayout = fakeLayout(1000, 1600);
+  settingsOver = { viewerPanelWidth: stored };
+  const panel = await openPanel();
+  await vi.waitFor(() => expect(panelW()).not.toBe(''));
+  return panel;
+};
+const drag = (moves: number[], end: 'up' | 'lostcapture' = 'up') => {
+  fireEvent.pointerDown(grip(), { clientX: 1000, pointerId: 1 });
+  for (const x of moves) fireEvent.pointerMove(grip(), { clientX: x, pointerId: 1 });
+  if (end === 'lostcapture') fireEvent.lostPointerCapture(grip(), { pointerId: 1 });
+  fireEvent.pointerUp(grip(), { clientX: moves[moves.length - 1], pointerId: 1 });
+};
+
+test('panel_opens_at_340_when_nothing_stored', async () => {
+  await openWide(null);
+  await vi.waitFor(() => expect(called('get_settings').length).toBeGreaterThan(0));
+  expect(panelW()).toBe('340px');
+});
+
+test('panel_uses_stored_width_clamped', async () => {
+  await openWide(1200);
+  await vi.waitFor(() => expect(panelW()).toBe('800px'));
+});
+
+test('panel_column_is_pixels_not_percent', async () => {
+  await openWide(null);
+  const style = mainEl().getAttribute('style') ?? '';
+  expect(style).toContain('px');
+  expect(style).not.toContain('%');
+});
+
+test('drag_resizes_and_saves_once', async () => {
+  await openWide(null);
+  drag([900, 880]);
+  expect(panelW()).toBe('460px');
+  expect(called('set_viewer_panel_width')).toHaveLength(1);
+  expect(called('set_viewer_panel_width')[0].args).toEqual({ px: 460 });
+});
+
+test('lost_capture_ends_drag_and_saves_once', async () => {
+  await openWide(null);
+  drag([900], 'lostcapture');
+  expect(called('set_viewer_panel_width')).toHaveLength(1);
+  expect(called('set_viewer_panel_width')[0].args).toEqual({ px: 440 });
+});
+
+test('double_click_resets_to_340', async () => {
+  await openWide(600);
+  await vi.waitFor(() => expect(panelW()).toBe('600px'));
+  fireEvent.doubleClick(grip());
+  expect(panelW()).toBe('340px');
+  expect(called('set_viewer_panel_width')).toHaveLength(1);
+  expect(called('set_viewer_panel_width')[0].args).toEqual({ px: 340 });
+});
+
+test('window_shrink_reclamps', async () => {
+  await openWide(700);
+  await vi.waitFor(() => expect(panelW()).toBe('700px'));
+  restoreLayout();
+  restoreLayout = fakeLayout(1000, 800);
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(panelW()).toBe('400px');
+});
+
+test('failed_save_keeps_width', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  saveImpl = () => Promise.reject('denied');
+  await openWide(null);
+  drag([900, 880]);
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('panel width save failed', 'denied'));
+  expect(panelW()).toBe('460px');
+  expect(warn.mock.calls.flat().join(' ')).not.toContain('alpha');
+  warn.mockRestore();
+});
+
+test('header_shows_line_count', async () => {
+  const panel = await openPanel();
+  expect(within(panel).getByRole('heading', { name: 'Text in image · 3 lines' })).toBeInTheDocument();
+});
+
+test('header_shows_singular_line', async () => {
+  const panel = await openPanel({ ocrText: 'only', ocrWords: [] });
+  expect(within(panel).getByRole('heading', { name: 'Text in image · 1 line' })).toBeInTheDocument();
+});
+
+test('copy_selection_shows_count', async () => {
+  const panel = await openPanel();
+  const btn = within(panel).getByRole('button', { name: /^Copy selection/ });
+  expect(btn).toBeDisabled();
+  expect(btn).not.toHaveTextContent('·');
+  fireEvent.click(rows(panel)[0]);
+  fireEvent.click(rows(panel)[1], { shiftKey: true });
+  expect(within(panel).getByRole('button', { name: 'Copy selection · 2' })).toBeEnabled();
+});
+
+test('drag_selection_counts_touched_lines', async () => {
+  const panel = await openPanel();
+  const m = model();
+  act(() => usePopupStore.getState().selectWords({ anchor: m.lines[0].words[1], focus: m.lines[1].words[0] }));
+  expect(within(panel).getByRole('button', { name: 'Copy selection · 2' })).toBeEnabled();
+});
+
+test('row_copy_button_has_icon_and_name', async () => {
+  const panel = await openPanel();
+  fireEvent.mouseEnter(rows(panel)[0]);
+  const btn = within(rows(panel)[0]).getByRole('button', { name: 'Copy line' });
+  expect(btn.querySelector('svg')).not.toBeNull();
 });

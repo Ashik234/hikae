@@ -28,13 +28,13 @@ export const makeItem = (id: number, over: Partial<ItemSummary> = {}): ItemSumma
  * jsdom has no layout: give scroll containers a height so the virtual list renders rows,
  * and a no-op scrollTo. Returns a restore function.
  */
-export function fakeLayout(height = 1000): () => void {
+export function fakeLayout(height = 1000, width = 640): () => void {
   const proto = HTMLElement.prototype;
   const prevHeight = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
   const prevWidth = Object.getOwnPropertyDescriptor(proto, 'clientWidth');
   const prevScrollTo = proto.scrollTo;
   Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => height });
-  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => 640 });
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: () => width });
   proto.scrollTo = function scrollTo() {} as typeof proto.scrollTo;
   const restore = (name: string, prev: PropertyDescriptor | undefined) => {
     if (prev) Object.defineProperty(proto, name, prev);

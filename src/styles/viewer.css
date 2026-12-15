@@ -64,8 +64,13 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* --panel-w is set inline (px) while the text panel is open; a % here would be cyclic. */
+  grid-template-columns: minmax(0, 1fr) var(--panel-w);
   grid-template-rows: minmax(0, 1fr);
+}
+
+.viewer-main:not([style*="--panel-w"]) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .viewer-stage {
@@ -123,23 +128,66 @@
 }
 
 .viewer-ocr {
-  flex: none;
+  position: relative;
+  width: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 8px;
-  width: min(32%, 360px);
   padding: 12px;
-  overflow: auto;
   border-left: 1px solid var(--hairline);
   user-select: none;
+}
+
+.viewer-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.viewer-grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 2px;
+  height: 28px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.viewer-grip:hover::after {
+  background: var(--accent);
+}
+
+.viewer-ocr-head {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.viewer-ocr-head span {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+.viewer-lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .viewer-ocr-text {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  align-self: stretch;
 }
 
 .viewer-para {
@@ -148,20 +196,21 @@
 }
 
 .viewer-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 6px;
   padding: 2px 4px;
   border-radius: 4px;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13.5px;
+  line-height: 1.5;
   cursor: pointer;
 }
 
 .viewer-row-text {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .viewer-ocr-text:focus-visible {
@@ -170,8 +219,17 @@
   border-radius: 4px;
 }
 
-.viewer-ocr-text:focus-visible .viewer-row.active {
-  outline: 1px solid var(--accent);
+/* Keyboard cursor: a short accent pill on the row's left edge. */
+.viewer-ocr-text:focus-visible .viewer-row.active::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 3px;
+  height: 14px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 .viewer-row:hover {
@@ -184,7 +242,10 @@
 
 .viewer-row-copy {
   flex: none;
-  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
   border: 0;
   background: transparent;
   color: var(--fg-muted);
@@ -203,9 +264,9 @@
 }
 
 .viewer-ocr-actions {
+  flex: none;
   display: flex;
   gap: 8px;
-  margin-top: auto;
 }
 
 .viewer-ocr-empty {

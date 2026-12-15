@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { copyOcrText, imgUrl, itemDetail } from '../../api';
+import { Check, Copy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { copyOcrText, getSettings, imgUrl, itemDetail, setViewerPanelWidth } from '../../api';
+import { Button } from '@/components/ui/button';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
@@ -11,6 +13,8 @@ import { highlightSegments, searchTerms } from './hits';
 import ZoomLayer from './ZoomLayer';
 import { copyWithFeedback, errorKind } from './copy';
 import { buildTextModel, linesRange, rangeWords } from './textModel';
+import PanelGrip from './PanelGrip';
+import { clampPanelWidth } from './panelWidth';
 
 /** `1887437` → `1.8 MB`. */
 export function formatBytes(n: number): string {
@@ -94,7 +98,17 @@ function InfoLine(props: {
 const COPIED_MS = 1200;
 type CopyKey = 'selection' | 'all' | `line-${number}`;
 
-function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDetail | null; query: string }) {
+function OcrPanel({
+  item,
+  detail,
+  query,
+  grip,
+}: {
+  item: ItemSummary;
+  detail: ItemDetail | null;
+  query: string;
+  grip: ReactNode;
+}) {
   const vt = usePopupStore((s) => (s.viewerText?.itemId === item.id ? s.viewerText : null));
   const sel = usePopupStore((s) => (s.viewerSelection?.itemId === item.id ? s.viewerSelection : null));
   const selectWords = usePopupStore((s) => s.selectWords);
@@ -131,6 +145,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   if (!detail?.ocrText?.trim()) {
     return (
       <section className="viewer-ocr" aria-label="Text in image">
+        {grip}
         {qrLine}
         <p className="viewer-ocr-empty">{detail?.ocrStatus ? 'No text found in this image.' : 'Reading text…'}</p>
       </section>
@@ -139,6 +154,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
   if (!vt) {
     return (
       <section className="viewer-ocr" aria-label="Text in image">
+        {grip}
         {qrLine}
         <p className="viewer-ocr-empty">Reading text…</p>
       </section>
@@ -203,73 +219,90 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
 
   return (
     <section className="viewer-ocr" aria-label="Text in image">
+      {grip}
+      <h3 className="viewer-ocr-head">
+        Text in image{' '}
+        <span>
+          · {model.lines.length} {model.lines.length === 1 ? 'line' : 'lines'}
+        </span>
+      </h3>
       {qrLine}
-      <div
-        className="viewer-ocr-text"
-        role="listbox"
-        aria-label="Lines of text"
-        aria-multiselectable="true"
-        tabIndex={0}
-        aria-activedescendant={rowId(active)}
-        onKeyDown={onListKey}
-      >
-        {model.paragraphs.map((para, pi) => (
-          <div key={pi} className="viewer-para" role="presentation">
-            {para.map((id) => {
-              const line = model.lines[id];
-              const key: CopyKey = `line-${id}`;
-              return (
-                <div
-                  key={id}
-                  role="presentation"
-                  className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}${id === active ? ' active' : ''}`}
-                  onMouseDown={keepFocus}
-                  onMouseEnter={() => canSelect && hoverLine(id)}
-                  onMouseLeave={() => canSelect && hoverLine(null)}
-                  onClick={(e) => {
-                    setActiveId(id);
-                    onRowClick(id, e.shiftKey);
-                  }}
-                >
-                  <span
-                    id={rowId(id)}
-                    role="option"
-                    aria-selected={selectedLines.has(id)}
-                    className="viewer-row-text"
-                  >
-                    {highlightSegments(line.text, terms).map((seg, i) =>
-                      seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="viewer-row-copy"
-                    aria-label="Copy line"
-                    tabIndex={-1}
+      <div className="viewer-lines">
+        <div
+          className="viewer-ocr-text"
+          role="listbox"
+          aria-label="Lines of text"
+          aria-multiselectable="true"
+          tabIndex={0}
+          aria-activedescendant={rowId(active)}
+          onKeyDown={onListKey}
+        >
+          {model.paragraphs.map((para, pi) => (
+            <div key={pi} className="viewer-para" role="presentation">
+              {para.map((id) => {
+                const line = model.lines[id];
+                const key: CopyKey = `line-${id}`;
+                return (
+                  <div
+                    key={id}
+                    role="presentation"
+                    className={`viewer-row${selectedLines.has(id) ? ' selected' : ''}${id === active ? ' active' : ''}`}
                     onMouseDown={keepFocus}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!e.repeat) void copy(key, line.text);
-                    }}
+                    onMouseEnter={() => canSelect && hoverLine(id)}
+                    onMouseLeave={() => canSelect && hoverLine(null)}
                     onClick={(e) => {
-                      e.stopPropagation();
-                      void copy(key, line.text);
+                      setActiveId(id);
+                      onRowClick(id, e.shiftKey);
                     }}
                   >
-                    {label(key, '⧉')}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                    <span
+                      id={rowId(id)}
+                      role="option"
+                      aria-selected={selectedLines.has(id)}
+                      className="viewer-row-text"
+                    >
+                      {highlightSegments(line.text, terms).map((seg, i) =>
+                        seg.hit ? <mark key={i}>{seg.text}</mark> : seg.text,
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="viewer-row-copy"
+                      aria-label="Copy line"
+                      tabIndex={-1}
+                      onMouseDown={keepFocus}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!e.repeat) void copy(key, line.text);
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void copy(key, line.text);
+                      }}
+                    >
+                      {fb?.key === key ? (
+                        <>
+                          {fb.state === 'copied' && <Check aria-hidden="true" size={13} />}
+                          {label(key, '')}
+                        </>
+                      ) : (
+                        <Copy aria-hidden="true" size={13} />
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </div>
       <div className="viewer-ocr-actions">
         {canSelect && (
-          <button
+          <Button
             type="button"
+            size="sm"
             disabled={!sel}
             onMouseDown={keepFocus}
             onClick={() => {
@@ -277,11 +310,13 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
               if (t) void copy('selection', t);
             }}
           >
-            {label('selection', 'Copy selection')}
-          </button>
+            {label('selection', selectedLines.size > 0 ? `Copy selection · ${selectedLines.size}` : 'Copy selection')}
+          </Button>
         )}
-        <button
+        <Button
           type="button"
+          size="sm"
+          variant="outline"
           onMouseDown={keepFocus}
           onClick={() => {
             void copyOcrText(item.id).then(
@@ -294,7 +329,7 @@ function OcrPanel({ item, detail, query }: { item: ItemSummary; detail: ItemDeta
           }}
         >
           {label('all', 'Copy all')}
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -346,6 +381,31 @@ export default function ImageViewer() {
   const togglePanel = usePopupStore((s) => s.toggleViewerPanel);
   const item = items.find((i) => i.id === id);
 
+  // The text panel is a pixel column, 260 px up to half the viewer; the saved width is re-clamped
+  // to this window, and saved only when a drag ends.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const [stored, setStored] = useState<number | null>(null);
+  const [viewerWidth, setViewerWidth] = useState(0);
+  const mounted = item !== undefined;
+  useEffect(() => {
+    getSettings().then(
+      (s) => setStored(s?.viewerPanelWidth ?? null),
+      (err) => console.warn('settings load failed', errorKind(err)),
+    );
+  }, []);
+  useEffect(() => {
+    const measure = () => setViewerWidth(mainRef.current?.clientWidth ?? 0);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [mounted]);
+  const width = clampPanelWidth(stored, viewerWidth);
+  const commitWidth = (px: number) => {
+    const shown = clampPanelWidth(px, viewerWidth);
+    setStored(shown);
+    setViewerPanelWidth(shown).catch((err) => console.warn('panel width save failed', errorKind(err)));
+  };
+
   useEffect(() => {
     setDetail(null);
     if (id === null) return;
@@ -386,9 +446,27 @@ export default function ImageViewer() {
         panelOpen={panelOpen}
         onTogglePanel={togglePanel}
       />
-      <div className="viewer-main">
+      <div
+        className="viewer-main"
+        ref={mainRef}
+        style={panelOpen ? ({ '--panel-w': `${width}px` } as React.CSSProperties) : undefined}
+      >
         <ZoomLayer item={item} detail={current} query={query} />
-        {panelOpen && <OcrPanel item={item} detail={current} query={query} />}
+        {panelOpen && (
+          <OcrPanel
+            item={item}
+            detail={current}
+            query={query}
+            grip={
+              <PanelGrip
+                width={width}
+                max={viewerWidth > 0 ? Math.floor(viewerWidth / 2) : undefined}
+                onResize={(px) => setStored(clampPanelWidth(px, viewerWidth))}
+                onCommit={commitWidth}
+              />
+            }
+          />
+        )}
       </div>
       <ThumbStrip items={items} currentId={item.id} />
       <ViewerFooter />
