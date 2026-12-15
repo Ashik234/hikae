@@ -33,9 +33,18 @@ test('scroller_leaves_room_for_the_focus_ring', () => {
   expect(rule).toMatch(/overflow-y:\s*auto/);
 });
 
-test('footer_never_wraps_visibly', () => {
-  expect(popupCss).toMatch(/\.footer\s*\{[^}]*flex-wrap:\s*wrap[^}]*overflow:\s*hidden/s);
-  expect(popupCss).toMatch(/\.footer-hint\s*\{[^}]*white-space:\s*nowrap/);
+test('footer_hints_fill_the_bar_so_wrapped_ones_are_hidden', () => {
+  const footer = /\.footer\s*\{([^}]*)\}/.exec(popupCss)?.[1] ?? '';
+  const hint = /\.footer-hint\s*\{([^}]*)\}/.exec(popupCss)?.[1] ?? '';
+  expect(footer).toMatch(/flex-wrap:\s*wrap/);
+  expect(footer).toMatch(/overflow:\s*hidden/);
+  expect(footer).toMatch(/box-sizing:\s*border-box/);
+  expect(footer).toMatch(/--footer-h:\s*34px/);
+  expect(footer).toMatch(/height:\s*var\(--footer-h\)/);
+  // Content box = footer height minus the 1px top border; a shorter line would show row 2.
+  expect(footer).toMatch(/border-top:\s*1px/);
+  expect(hint).toMatch(/height:\s*calc\(var\(--footer-h\)\s*-\s*1px\)/);
+  expect(hint).toMatch(/white-space:\s*nowrap/);
 });
 
 test('thumb_strip_has_no_scrollbar', () => {

@@ -469,7 +469,9 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0 16px;
-  height: 34px;
+  --footer-h: 34px;
+  box-sizing: border-box;
+  height: var(--footer-h);
   padding: 0 16px;
   overflow: hidden;
   border-top: 1px solid var(--hairline);
@@ -477,8 +479,13 @@
   font-size: 12px;
 }
 
-/* Hints that do not fit wrap into a hidden second row, so they drop from the end. */
+/* Hints that do not fit wrap into a second row. Each hint is exactly as tall as the
+   footer's content box (height minus the 1px top border), so every flex line fills the
+   box and the second row starts fully below the clipped edge: whole hints drop from the end. */
 .footer-hint {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--footer-h) - 1px);
   white-space: nowrap;
 }
 
