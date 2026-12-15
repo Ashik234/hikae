@@ -4,7 +4,7 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5), then the tools batch (I7 filter by app, I8 colour tools, I12 JSON tools, I19 duplicate cleanup, plus fixes; version set at release).
+**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5), then the tools batch (I7 filter by app, I8 colour tools, I12 JSON tools, I19 duplicate cleanup, plus fixes; version set at release), then the shadcn/ui batch (U1 popup, viewer, Settings and Welcome on shadcn/ui, resizable 340 px text panel; version set at release).
 
 ## Next versions (features only, 2026-12-05)
 
@@ -19,24 +19,13 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 Chosen by the owner on 2026-12-11 for the next batch. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
 
-### Already on branch `feat/combine-copies` (not merged)
+### Combine copies rename and tooltips: on `main`, version set at release
 - **Collect renamed to "Combine copies".** The bar explains itself ("copy text anywhere and it's added to one item", then "N copies joined into one item"), and the tray item and README follow.
 - **Styled tooltips** on the Combine copies and Settings buttons. This is a small in-house `Tooltip` component, a stopgap until U1 below replaces it with the shadcn Tooltip.
 
-### U1 — Move the whole UI to shadcn/ui
-- **Why:** the owner wants one consistent component library for the popup, the viewer and Settings, starting with real tooltips everywhere in place of `title` attributes.
-- **What:**
-  - Adopt [shadcn/ui](https://ui.shadcn.com) (MIT; components are copied into the repo and built on Radix primitives).
-  - Replace the hand-written buttons, chips, menus, dialogs, switches, inputs and tooltips across the popup, image viewer and Settings.
-  - Every `title=` hint becomes a shadcn `Tooltip`, including the one on Settings with its Ctrl+, keycaps.
-- **Open questions:**
-  - **Tailwind.** shadcn needs Tailwind CSS. The app has plain CSS with tokens in `src/styles/tokens.css`, so either move fully to Tailwind or map the tokens into Tailwind's theme.
-  - **The look must stay.** Keep the Windows look: Segoe UI, light/dark/acrylic backdrops, `--accent`, and the compact 52 px rows.
-  - **Keyboard and focus.** Radix focus handling must not pull focus out of the search box, and keyboard rules such as Esc order and the Tab zones must still hold.
-  - **Bundle size and start-up time** of the popup.
-  - **Tests.** jsdom tests rely on roles and names, so check them as each component is swapped.
-  - **Order of work:** popup first, then viewer, then Settings; or all at once.
-- **Size:** L.
+### U1 — Move the whole UI to shadcn/ui: done in this batch (version set at release)
+- The popup, image viewer, Settings and Welcome now use shadcn/ui (Radix) components in the Hikae look (the A + C look: Windows feel, `--accent`, compact 52 px rows), with real tooltips in place of `title` hints.
+- The viewer's OCR text panel is rebuilt: 340 px wide, resizable from 260 px to 50% of the window, and the width is remembered.
 
 ### U2 — First-run tour
 - **Why:** features such as Combine copies, Snippets, QR, Paste as and the paste queue are hard to discover; the owner did not recognise Combine copies when testing.

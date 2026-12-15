@@ -598,3 +598,21 @@ Copied files, QR codes (show and read), snippets with placeholders, and four fix
 - [ ] **W2**: Tab to a line's copy button in the viewer; Enter copies the line.
 - [ ] **W3**: starting with `HIKAE_PROFILE_DIR=relative` uses the normal profile and logs a warning.
 - [ ] **Ignored tests for the owner** (run with `--ignored --test-threads=1` on a spare session, they use the real clipboard): `clipboard_win.rs::file_drop_round_trip`, `clipboard_win.rs::placeholder_clipboard_read_skips_private_content`, `paste_win.rs::queue_arms_a_file_item_as_hdrop`.
+
+## shadcn batch owner checks
+
+The popup, image viewer, Settings and Welcome on shadcn/ui, plus the resizable text panel. Tick them after installing the build that contains the shadcn batch (version set at release).
+
+- [ ] **Wide strip:** open a wide, short screenshot (like 1755 × 145) in the viewer and press T. The text panel is about 340 px wide, the lines read as whole words, and Copy all copies everything.
+- [ ] **Small window:** same with a normal screenshot in a small window. The panel never goes under 260 px and the words don't break.
+- [ ] **Resize:** drag the panel edge wider, close Hikae, and reopen the viewer. The width is kept. Double-click the edge: it goes back to 340.
+- [ ] **Copying lines:** hover a line and click its copy button; select two lines and use "Copy selection · 2". Both paste correctly.
+- [ ] **Viewer footer:** at the smallest viewer size the footer hints stay on one line, and the thumbnail strip shows no scrollbar.
+- [ ] **Popup tooltips:** hover the gear, Combine copies, a row's ×N, a row's app name, and the QR button. Each shows a dark tooltip after a short delay, and typing still goes into search.
+- [ ] **Popup keyboard:** right-click menu, submenu, Ctrl+B board picker and Esc order all work exactly as before, and focus stays in search.
+- [ ] **Settings:** every on/off is a switch and every dropdown is the new select. Changing each still saves (reopen Settings to check).
+- [ ] **Clear history:** the dialog has Cancel focused, and Esc cancels.
+- [ ] **Themes:** light, dark, mica and acrylic in Settings › General; the popup, viewer and Settings all follow.
+- [ ] **Look:** the popup still looks like Hikae (Segoe UI, blue accent, seal, pill on the selected row), not like a generic web app.
+- [ ] **Popup show time**: measure as in the existing show-time check, compare to the last recorded value; no regression beyond noise.
+- [ ] **Row tooltips while scrolling**: scroll a 1000-item history with a DevTools performance trace running: no long frames from row tooltips.
