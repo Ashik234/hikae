@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Hint from '@/components/Hint';
+import { Button } from '@/components/ui/button';
 import { copyOcrText, imgUrl, itemDetail, qrSvg } from '../api';
 import { contrastRatio, parseColor, ratioText, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
 import { isSnippetItem } from '../lib/boards';
@@ -85,15 +86,17 @@ function QrView({ id }: { id: number }) {
 function QrToggle({ shown }: { shown: boolean }) {
   return (
     <Hint label="Show as a QR code" keys={['Ctrl', 'Q']} side="top">
-      <button
+      <Button
         type="button"
-        className="preview-qr-toggle"
+        variant="outline"
+        size="sm"
+        className={`h-6 px-2.5 text-xs${shown ? ' bg-primary/15 border-primary/60' : ''}`}
         aria-pressed={shown}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => usePopupStore.getState().toggleQr()}
       >
         {shown ? 'Text' : 'QR'}
-      </button>
+      </Button>
     </Hint>
   );
 }
@@ -189,9 +192,9 @@ function PreviewBody({ item, detail, snippet }: { item: ItemSummary; detail: Ite
           {detail?.ocrText && (
             <div className="preview-ocr">
               <pre>{detail.ocrText}</pre>
-              <button type="button" onClick={() => void copyOcrText(item.id)}>
+              <Button type="button" variant="outline" size="sm" className="h-6 px-2.5 text-xs" onClick={() => void copyOcrText(item.id)}>
                 Copy text
-              </button>
+              </Button>
             </div>
           )}
         </>
@@ -294,15 +297,17 @@ export default function Preview() {
         <div className="preview-secret-bar">
           <span className="preview-secret-label">{SECRET_LABELS[item.secret!]}</span>
           {revealed && <QrToggle shown={qrShown} />}
-          <button
+          <Button
             type="button"
-            className="preview-secret-toggle"
+            variant="outline"
+            size="sm"
+            className="h-6 px-2.5 text-xs"
             onMouseDown={(e) => e.preventDefault()}
             // Hide ends the QR too, so the next Show starts with the text.
             onClick={() => usePopupStore.setState(revealed ? { revealedId: null, qrShown: false } : { revealedId: item.id })}
           >
             {revealed ? 'Hide' : 'Show'}
-          </button>
+          </Button>
         </div>
         {revealed && qrShown ? (
           <QrView id={item.id} />

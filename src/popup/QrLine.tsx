@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { copyText, openQrLink, revealQr } from '../api';
 import type { QrInfo } from '../types';
 import { errorKind } from './viewer/copy';
@@ -32,9 +33,9 @@ export default function QrLine({ itemId, qr }: { itemId: number; qr: QrInfo }) {
   const warn = (what: string) => (err: unknown) => console.warn(what, errorKind(err));
 
   const button = (label: string, onClick: () => void) => (
-    <button type="button" className="qr-line-button" onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
+    <Button type="button" variant="outline" size="sm" className="h-6 px-2.5 text-xs" onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
       {label}
-    </button>
+    </Button>
   );
 
   if (text === null) {

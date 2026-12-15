@@ -87,6 +87,7 @@ function Picker() {
     <div className="overlay-scrim" onMouseDown={close}>
       <div
         className="picker"
+        data-slot="picker"
         role="dialog"
         aria-label="Add to board"
         onMouseDown={(e) => e.stopPropagation()}
@@ -113,6 +114,7 @@ function Picker() {
               role="option"
               aria-selected={i === active}
               className="picker-option"
+              data-slot="picker-option"
               onMouseEnter={() => setIndex(i)}
               onClick={() => void choose(opt)}
             >

@@ -314,3 +314,18 @@ test('show_in_explorer_disabled_when_all_missing', async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.getByText('Show in Explorer')).toHaveAttribute('aria-disabled', 'true');
 });
+
+test('menu_has_bordered_surface_slot', () => {
+  open(makeItem(1));
+  const menu = screen.getByRole('menu', { name: 'Item actions' });
+  expect(menu).toHaveAttribute('data-slot', 'menu');
+  for (const item of within(menu).getAllByRole('menuitem')) expect(item).toHaveAttribute('data-slot', 'menu-item');
+});
+
+test('separator_before_delete_is_not_a_menu_item', async () => {
+  open(makeItem(1));
+  const menu = screen.getByRole('menu', { name: 'Item actions' });
+  const sep = within(menu).getByRole('separator');
+  expect(sep.nextElementSibling).toHaveTextContent('Delete');
+  expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).not.toContain('');
+});

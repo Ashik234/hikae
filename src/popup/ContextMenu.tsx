@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { itemDetail, showInExplorer, type PasteTransform } from '../api';
 import { isSnippetItem, pinnedBoard } from '../lib/boards';
 import { usePopupStore } from '../store';
@@ -11,7 +11,8 @@ import '../styles/overlays.css';
 const MENU_W = 188;
 const SUB_W = 168;
 const MENU_ROW_H = 28;
-const MENU_PAD = 8;
+const MENU_PAD = 10; // 4 px padding and the 1 px border, both sides
+const SEPARATOR_H = 9; // 1 px rule with 4 px margins
 const POPUP_W = 640;
 const POPUP_H = 480;
 const EDGE = 4;
@@ -188,44 +189,50 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const height = entries.length * MENU_ROW_H + MENU_PAD;
+  const height = entries.length * MENU_ROW_H + SEPARATOR_H + MENU_PAD;
   const left = Math.max(EDGE, Math.min(menu.x, POPUP_W - MENU_W - EDGE));
   const top = Math.max(EDGE, Math.min(menu.y, POPUP_H - height - EDGE));
   const subHeight = subEntries.length * MENU_ROW_H + MENU_PAD;
   const subLeft = left + MENU_W + SUB_W + EDGE <= POPUP_W ? left + MENU_W - 2 : left - SUB_W + 2;
-  const subTop = Math.max(EDGE, Math.min(top + 4 + subIndex * MENU_ROW_H, POPUP_H - subHeight - EDGE));
+  const subTop = Math.max(EDGE, Math.min(top + 5 + subIndex * MENU_ROW_H, POPUP_H - subHeight - EDGE));
 
   return (
     <div className="overlay-scrim" onMouseDown={closeMenu} onContextMenu={(e) => e.preventDefault()}>
       <ul
         className="ctx-menu"
+        data-slot="menu"
         role="menu"
         aria-label="Item actions"
         style={{ left, top, width: MENU_W }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {entries.map((entry, i) => (
-          <li
-            key={entry.label}
-            role="menuitem"
-            aria-disabled={entry.disabled || undefined}
-            aria-haspopup={i === subIndex ? 'menu' : undefined}
-            data-active={i === active}
-            className="ctx-item"
-            onMouseEnter={() => {
-              setActive(i);
-              if (i === subIndex) openSub();
-              else setSubOpen(false);
-            }}
-            onClick={() => (i === subIndex ? openSub() : activate(entry))}
-          >
-            {entry.label}
-          </li>
+          <Fragment key={entry.label}>
+            {/* Delete sits apart; the separator is not an entry, so the arrow keys never land on it. */}
+            {i === entries.length - 1 && <li role="separator" className="ctx-sep" />}
+            <li
+              role="menuitem"
+              data-slot="menu-item"
+              aria-disabled={entry.disabled || undefined}
+              aria-haspopup={i === subIndex ? 'menu' : undefined}
+              data-active={i === active}
+              className="ctx-item"
+              onMouseEnter={() => {
+                setActive(i);
+                if (i === subIndex) openSub();
+                else setSubOpen(false);
+              }}
+              onClick={() => (i === subIndex ? openSub() : activate(entry))}
+            >
+              {entry.label}
+            </li>
+          </Fragment>
         ))}
       </ul>
       {subOpen && subEntries.length > 0 && (
         <ul
           className="ctx-menu"
+          data-slot="menu"
           role="menu"
           aria-label="Paste as"
           style={{ left: subLeft, top: subTop, width: SUB_W }}
@@ -235,6 +242,7 @@ function Menu({ menu }: { menu: { id: number; x: number; y: number } }) {
             <li
               key={entry.label}
               role="menuitem"
+              data-slot="menu-item"
               data-active={i === subActive}
               className="ctx-item"
               onMouseEnter={() => setSubActive(i)}

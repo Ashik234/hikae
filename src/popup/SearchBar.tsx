@@ -1,6 +1,8 @@
 import type { Ref } from 'react';
 import { setCollect } from '../api';
+import { Settings } from 'lucide-react';
 import Hint from '@/components/Hint';
+import { Button } from '@/components/ui/button';
 import { usePopupStore } from '../store';
 import FilterChips from './FilterChips';
 import { LIST_ID } from './ItemList';
@@ -38,9 +40,11 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
       />
       <FilterChips />
       <Hint label="Join the next text copies into one item">
-        <button
+        <Button
           type="button"
-          className="collect-btn"
+          variant="outline"
+          size="sm"
+          className={`h-7 flex-none px-2.5 text-xs${collecting ? ' bg-primary/15 border-primary/60' : ''}`}
           aria-pressed={collecting}
           tabIndex={-1}
           // Must not pull focus out of the search box.
@@ -48,23 +52,21 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
           onClick={() => void setCollect(!collecting).then((st) => usePopupStore.getState().setCollect(st))}
         >
           Combine copies
-        </button>
+        </Button>
       </Hint>
       {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
       <Hint label="Open settings" keys={['Ctrl', ',']}>
-        <button
+        <Button
           type="button"
-          className="gear"
+          variant="ghost"
+          size="icon"
+          className="size-7 flex-none text-muted-foreground"
           aria-label="Settings"
           tabIndex={-1}
           onClick={() => void openSettingsFromPopup()}
         >
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" />
-            <circle cx="12" cy="12" r="6.5" />
-          </svg>
-        </button>
+          <Settings size={15} aria-hidden="true" />
+        </Button>
       </Hint>
     </div>
   );

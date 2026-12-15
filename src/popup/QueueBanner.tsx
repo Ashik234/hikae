@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { stopPasteQueue } from '../api';
 import { usePopupStore } from '../store';
 
@@ -10,15 +11,17 @@ export default function QueueBanner() {
       <span>
         Pasting one by one · {next} of {total}
       </span>
-      <button
+      <Button
         type="button"
-        className="collect-stop"
+        variant="outline"
+        size="sm"
+        className="h-6 px-2.5 text-xs border-primary/60"
         tabIndex={-1}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => void stopPasteQueue().catch((err) => console.warn('stop queue failed', err))}
       >
         Stop
-      </button>
+      </Button>
     </div>
   );
 }

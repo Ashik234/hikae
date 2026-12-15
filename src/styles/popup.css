@@ -121,24 +121,6 @@
     0 1px 2px rgb(0 0 0 / 0.08);
 }
 
-.gear {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: default;
-}
-
-.gear:hover {
-  color: var(--fg);
-}
-
 /* ---- Frequent / Boards strips ---- */
 
 .strips {
@@ -539,31 +521,7 @@
   margin: 0 6px;
 }
 
-/* Collect mode: top-bar toggle and the banner under the search bar. */
-.collect-btn {
-  flex: none;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: default;
-}
-
-.collect-btn:hover {
-  color: var(--fg);
-}
-
-.collect-btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--selected);
-  color: var(--fg);
-}
-
+/* Collect mode: the banner under the search bar. */
 .collect-banner {
   flex: none;
   display: flex;
@@ -575,22 +533,6 @@
   background: var(--selected);
   color: var(--fg);
   font-size: 12px;
-}
-
-.collect-stop {
-  height: 22px;
-  padding: 0 10px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  cursor: default;
-}
-
-.collect-stop:hover {
-  background: var(--bg-elevated);
 }
 
 /* Order number of a row picked for the paste queue. */
@@ -635,27 +577,6 @@
 }
 
 .selection-sep {
-  color: var(--fg-muted);
-}
-
-.selection-btn {
-  height: 22px;
-  padding: 0 10px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  cursor: default;
-}
-
-.selection-btn:hover:not(:disabled) {
-  background: var(--bg-elevated);
-}
-
-.selection-btn:disabled {
-  border-color: var(--hairline);
   color: var(--fg-muted);
 }
 }

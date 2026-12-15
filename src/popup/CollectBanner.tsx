@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { setCollect } from '../api';
 import { usePopupStore } from '../store';
 
@@ -13,15 +14,17 @@ export default function CollectBanner() {
   return (
     <div className="collect-banner" role="status">
       <span>{bannerText(pieces)}</span>
-      <button
+      <Button
         type="button"
-        className="collect-stop"
+        variant="outline"
+        size="sm"
+        className="h-6 px-2.5 text-xs border-primary/60"
         tabIndex={-1}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => void setCollect(false).then((st) => usePopupStore.getState().setCollect(st))}
       >
         Stop
-      </button>
+      </Button>
     </div>
   );
 }

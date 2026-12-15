@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
 import { pasteAllGuarded, startQueueGuarded } from './useKeyboard';
@@ -19,40 +20,44 @@ export default function SelectionBar() {
         // A disabled button emits no pointer events, so a plain (unfocusable) span carries the hint.
         <Hint label="Paste all works with text only" side="top">
           <span>
-            <button type="button" className="selection-btn" tabIndex={-1} disabled onMouseDown={keepFocus}>
+            <Button type="button" variant="outline" size="sm" className="h-6 px-2.5 text-xs" tabIndex={-1} disabled onMouseDown={keepFocus}>
               Paste all
-            </button>
+            </Button>
           </span>
         </Hint>
       ) : (
-        <button
+        <Button
           type="button"
-          className="selection-btn"
+          variant="outline"
+          size="sm"
+          className="h-6 px-2.5 text-xs"
           tabIndex={-1}
           onMouseDown={keepFocus}
           onClick={() => void pasteAllGuarded()}
         >
           Paste all
-        </button>
+        </Button>
       )}
       <span className="selection-sep" aria-hidden="true">
         {' · '}
       </span>
-      <button type="button" className="selection-btn" tabIndex={-1} onMouseDown={keepFocus} onClick={() => void startQueueGuarded()}>
+      <Button type="button" variant="outline" size="sm" className="h-6 px-2.5 text-xs" tabIndex={-1} onMouseDown={keepFocus} onClick={() => void startQueueGuarded()}>
         Paste one by one
-      </button>
+      </Button>
       <span className="selection-sep" aria-hidden="true">
         {' · '}
       </span>
-      <button
+      <Button
         type="button"
-        className="selection-btn"
+        variant="outline"
+        size="sm"
+        className="h-6 px-2.5 text-xs"
         tabIndex={-1}
         onMouseDown={keepFocus}
         onClick={() => usePopupStore.getState().clearMulti()}
       >
         Clear
-      </button>
+      </Button>
     </div>
   );
 }
