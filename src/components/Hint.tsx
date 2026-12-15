@@ -18,9 +18,7 @@ export default function Hint({ label, keys, side = 'bottom', children }: HintPro
       <TooltipContent side={side} className="flex items-center gap-2">
         <span>{label}</span>
         {keys?.map((k, i) => (
-          <Kbd key={i} className="bg-white/15 text-white">
-            {k}
-          </Kbd>
+          <Kbd key={i}>{k}</Kbd>
         ))}
       </TooltipContent>
     </Tooltip>

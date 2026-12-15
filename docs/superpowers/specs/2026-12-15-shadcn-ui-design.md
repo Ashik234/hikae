@@ -145,7 +145,7 @@ Name clash: shadcn's `--accent` means "hover surface", while Hikae's `--accent` 
   - Saved when a drag ends (on release only, not while dragging) through a new command, `set_viewer_panel_width(px: u32)`. It patches this one field under the settings lock and persists, so it never races with the Settings window's whole-struct `update_settings`.
   - `update_settings` keeps the stored `viewer_panel_width` and ignores the incoming value, the way it already treats `popup_pos`. That way an open Settings window can't overwrite a newer width.
   - Read with `get_settings` when the viewer opens.
-  - The stored value is the raw dragged width; clamping is applied at render, so a smaller monitor never gets a panel wider than half the window.
+  - The saved value is the width shown when the drag ends: already clamped to the current window and rounded to whole px (fractional DPI scaling gives fractional pointer coordinates). Clamping is also applied at render, so a smaller monitor never gets a panel wider than half the window.
 - **Text:**
   - Lines are 13.5 px with a 1.5 line height (today 12 px / 1.45).
   - `overflow-wrap: break-word`, not `anywhere`: words wrap whole, and only a single token longer than the line (a long URL or hash) breaks.

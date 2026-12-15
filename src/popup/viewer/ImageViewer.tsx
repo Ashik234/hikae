@@ -1,5 +1,5 @@
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { copyOcrText, getSettings, imgUrl, itemDetail, setViewerPanelWidth } from '../../api';
 import { Button } from '@/components/ui/button';
 import Hint from '@/components/Hint';
@@ -16,7 +16,7 @@ import ZoomLayer from './ZoomLayer';
 import { copyWithFeedback, errorKind } from './copy';
 import { buildTextModel, linesRange, rangeWords } from './textModel';
 import PanelGrip from './PanelGrip';
-import { clampPanelWidth } from './panelWidth';
+import { clampPanelWidth, PANEL_MIN } from './panelWidth';
 
 /** `1887437` → `1.8 MB`. */
 export function formatBytes(n: number): string {
@@ -70,7 +70,6 @@ function InfoLine(props: {
         type="button"
         variant="outline"
         size="sm"
-        className={panelOpen ? 'bg-primary/15 border-primary/60' : undefined}
         aria-label={panelOpen ? 'Hide text' : 'Show text'}
         aria-pressed={panelOpen}
         onMouseDown={keepFocus}
@@ -402,8 +401,8 @@ export default function ImageViewer() {
       (err) => console.warn('settings load failed', errorKind(err)),
     );
   }, []);
-  useEffect(() => {
-    const measure = () => setViewerWidth(mainRef.current?.clientWidth ?? 0);
+  useLayoutEffect(() => {
+    const measure =() => setViewerWidth(mainRef.current?.clientWidth ?? 0);
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
@@ -469,7 +468,7 @@ export default function ImageViewer() {
             grip={
               <PanelGrip
                 width={width}
-                max={viewerWidth > 0 ? Math.floor(viewerWidth / 2) : undefined}
+                max={viewerWidth > 0 ? Math.max(PANEL_MIN, Math.floor(viewerWidth / 2)) : undefined}
                 onResize={(px) => setStored(clampPanelWidth(px, viewerWidth))}
                 onCommit={commitWidth}
               />

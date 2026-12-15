@@ -23,6 +23,28 @@ test('shows_label_and_keycaps_on_hover', async () => {
   expect(caps).toEqual(['Ctrl', ',']);
 });
 
+test('keycaps_carry_no_theme_dependent_tooltip_classes', async () => {
+  const user = userEvent.setup();
+  render(
+    <TooltipProvider delayDuration={0}>
+      <Hint label="Open settings" keys={['Ctrl', ',']}>
+        <button>g</button>
+      </Hint>
+    </TooltipProvider>,
+  );
+  await user.hover(screen.getByRole('button', { name: 'g' }));
+  await screen.findByRole('tooltip');
+  const content = document.querySelector('[data-slot="tooltip-content"]') as HTMLElement;
+  // The dark surface styles its keycaps once, on the tooltip itself.
+  expect(content.className).toContain('[&_[data-slot=kbd]]:bg-white/15');
+  expect(content.className).toContain('[&_[data-slot=kbd]]:text-white');
+  const caps = content.querySelectorAll('kbd[data-slot="kbd"]');
+  expect(caps).toHaveLength(2);
+  for (const k of caps) {
+    expect(k.className).not.toMatch(/tooltip-content|text-background/);
+  }
+});
+
 test('waits_for_the_delay', async () => {
   vi.useFakeTimers();
   // RTL's async wrapper waits on a real timer it cannot see through vitest fake

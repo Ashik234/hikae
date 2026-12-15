@@ -90,7 +90,7 @@ function QrToggle({ shown }: { shown: boolean }) {
         type="button"
         variant="outline"
         size="sm"
-        className={`h-6 px-2.5 text-xs${shown ? ' bg-primary/15 border-primary/60' : ''}`}
+        className="h-6 px-2.5 text-xs"
         aria-pressed={shown}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => usePopupStore.getState().toggleQr()}

@@ -712,6 +712,18 @@ test('drag_resizes_and_saves_once', async () => {
   expect(called('set_viewer_panel_width')[0].args).toEqual({ px: 460 });
 });
 
+test('fractional_pointer_coordinates_save_an_integer_width', async () => {
+  await openWide(null);
+  drag([950.25, 879.6]); // fractional DPI scaling: 340 + 120.4 = 460.4
+  expect(panelW()).toBe('460px');
+  expect(grip()).toHaveAttribute('aria-valuenow', '460');
+  const saved = called('set_viewer_panel_width');
+  expect(saved).toHaveLength(1);
+  const px = (saved[0].args as { px: number }).px;
+  expect(Number.isInteger(px)).toBe(true);
+  expect(px).toBe(460);
+});
+
 test('lost_capture_ends_drag_and_saves_once', async () => {
   await openWide(null);
   drag([900], 'lostcapture');

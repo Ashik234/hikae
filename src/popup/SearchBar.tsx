@@ -44,7 +44,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
           type="button"
           variant="outline"
           size="sm"
-          className={`h-7 flex-none px-2.5 text-xs${collecting ? ' bg-primary/15 border-primary/60' : ''}`}
+          className="h-7 flex-none px-2.5 text-xs"
           aria-pressed={collecting}
           tabIndex={-1}
           // Must not pull focus out of the search box.

@@ -21,7 +21,7 @@ Chosen by the owner on 2026-12-11 for the next batch. Each still goes through br
 
 ### Combine copies rename and tooltips: on `main`, version set at release
 - **Collect renamed to "Combine copies".** The bar explains itself ("copy text anywhere and it's added to one item", then "N copies joined into one item"), and the tray item and README follow.
-- **Styled tooltips** on the Combine copies and Settings buttons. This is a small in-house `Tooltip` component, a stopgap until U1 below replaces it with the shadcn Tooltip.
+- **Styled tooltips** on the Combine copies and Settings buttons. These now use the shadcn Tooltip (U1 below); the old in-house `Tooltip` component is deleted.
 
 ### U1 — Move the whole UI to shadcn/ui: done in this batch (version set at release)
 - The popup, image viewer, Settings and Welcome now use shadcn/ui (Radix) components in the Hikae look (the A + C look: Windows feel, `--accent`, compact 52 px rows), with real tooltips in place of `title` hints.
