@@ -1,0 +1,61 @@
+/* Tailwind v4 + shadcn/ui, bridged onto Hikae's own tokens (tokens.css).
+   No preflight: existing elements are not restyled. Layer order puts the legacy
+   hand-written CSS between Tailwind's theme and its utilities. */
+@layer theme, legacy, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Follow Hikae's theme setting (data-theme), or the OS while it is not forced light.
+   Same rule as tokens.css. */
+@custom-variant dark {
+  :root[data-theme="dark"] & {
+    @slot;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) & {
+      @slot;
+    }
+  }
+}
+
+/* Every shadcn v4 part sets data-slot. Without preflight, give them what its
+   border and sizing utilities expect. */
+@layer theme {
+  [data-slot] {
+    box-sizing: border-box;
+    border: 0 solid;
+  }
+}
+
+/* shadcn's variable names mapped onto Hikae's tokens. Only --color-* here: the
+   :root --accent stays Hikae's blue (set inline by applyUiInfo), and shadcn's
+   "accent" (hover surface) lives only as --color-accent. */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--bg-elevated);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--bg-elevated);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #fff;
+  --color-secondary: color-mix(in srgb, var(--fg) 6%, transparent);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: color-mix(in srgb, var(--fg) 6%, transparent);
+  --color-muted-foreground: var(--fg-muted);
+  --color-accent: color-mix(in srgb, var(--fg) 6%, transparent);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: #c42b1c;
+  --color-destructive-foreground: #fff;
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+
+  --radius-sm: 6px;
+  --radius-md: var(--radius);
+  --radius-lg: 10px;
+
+  --font-sans: var(--font);
+}

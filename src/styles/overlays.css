@@ -1,3 +1,4 @@
+@layer legacy {
 /* Board picker and context menu: overlays inside the popup. */
 
 .overlay-scrim {
@@ -171,4 +172,5 @@
   .tooltip {
     animation: none;
   }
+}
 }

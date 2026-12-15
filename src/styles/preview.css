@@ -1,3 +1,4 @@
+@layer legacy {
 /* Preview overlay (Quick Look) */
 .preview {
   position: absolute;
@@ -239,4 +240,5 @@ mark.placeholder {
 }
 .qr-line-button:hover {
   background: var(--hover);
+}
 }

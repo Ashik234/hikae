@@ -1,3 +1,4 @@
+@layer legacy {
 /* Popup: search bar, Frequent/Boards strips, history list, footer hints.
    Colors derive from tokens.css so light/dark, accent and backdrop all follow. */
 
@@ -641,4 +642,5 @@
 .selection-btn:disabled {
   border-color: var(--hairline);
   color: var(--fg-muted);
+}
 }

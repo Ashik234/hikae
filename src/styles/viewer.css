@@ -1,3 +1,4 @@
+@layer legacy {
 /* Image viewer: info line, image stage (+ OCR panel), thumbnail strip, footer hints.
    It fills the popup, which grows to 80% of the monitor while the viewer is open. */
 
@@ -311,4 +312,5 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
 }

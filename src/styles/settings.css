@@ -1,3 +1,4 @@
+@layer legacy {
 /* Settings and Welcome windows: decorated, opaque, following the theme tokens. */
 
 .settings,
@@ -343,4 +344,5 @@ kbd {
   display: flex;
   gap: 8px;
   flex-shrink: 0;
+}
 }

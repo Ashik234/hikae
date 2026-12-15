@@ -1,3 +1,4 @@
+@layer legacy {
 /* Token-based highlight.js theme: quiet, follows light/dark like tokens.css. */
 :root {
   --hl-keyword: #7a3fd1;
@@ -104,4 +105,5 @@
 
 .hljs-strong {
   font-weight: 600;
+}
 }
