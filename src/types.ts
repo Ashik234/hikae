@@ -134,6 +134,8 @@ export interface Settings {
   /** null = the Pinned board. */
   quickPasteBoard: number | null;
   quickPasteKeys: 'ctrlAlt' | 'ctrlShift' | 'altShift';
+  /** Width in px of the viewer's text panel, as last dragged. null = the default. Backend-owned. */
+  viewerPanelWidth: number | null;
 }
 
 export interface UiInfo {

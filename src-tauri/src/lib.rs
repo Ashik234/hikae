@@ -493,6 +493,7 @@ pub fn run() {
             commands::open_qr_link,
             commands::get_settings,
             commands::update_settings,
+            commands::set_viewer_panel_width,
             commands::popup_drag_begin,
             commands::clear_history,
             commands::set_pause,

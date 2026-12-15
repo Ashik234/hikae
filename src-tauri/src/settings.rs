@@ -87,6 +87,17 @@ pub struct Settings {
     /// Board the quick-paste keys read from. `None` or a deleted board = Pinned.
     pub quick_paste_board: Option<i64>,
     pub quick_paste_keys: QuickPasteKeys,
+    /// Width in px of the viewer's text panel as last dragged. `None` = the default.
+    /// Backend-owned: only `set_viewer_panel_width` changes it.
+    pub viewer_panel_width: Option<u32>,
+}
+
+/// Smallest and largest stored viewer panel width, in px.
+const PANEL_WIDTH_RANGE: std::ops::RangeInclusive<u32> = 260..=4000;
+
+/// Keeps a stored panel width sane; the viewer re-clamps to its own window when it opens.
+pub fn clamp_stored_panel_width(px: u32) -> u32 {
+    px.clamp(*PANEL_WIDTH_RANGE.start(), *PANEL_WIDTH_RANGE.end())
 }
 
 impl Settings {
@@ -128,6 +139,7 @@ impl Default for Settings {
             quick_paste: false,
             quick_paste_board: None,
             quick_paste_keys: QuickPasteKeys::CtrlAlt,
+            viewer_panel_width: None,
         }
     }
 }
@@ -435,6 +447,27 @@ mod tests {
         .unwrap();
         assert!(json.contains(r#""popupPlacement":"remembered""#), "{json}");
         assert!(json.contains(r#""popupPos":{"x":1,"y":2,"monitor":"M"}"#), "{json}");
+    }
+
+    #[test]
+    fn viewer_panel_width_defaults_to_none() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V"}"#).unwrap();
+        assert_eq!(s.viewer_panel_width, None);
+    }
+
+    #[test]
+    fn viewer_panel_width_round_trips() {
+        let json = serde_json::to_string(&Settings { viewer_panel_width: Some(420), ..Settings::default() }).unwrap();
+        assert!(json.contains(r#""viewerPanelWidth":420"#), "{json}");
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.viewer_panel_width, Some(420));
+    }
+
+    #[test]
+    fn clamp_stored_panel_width_limits() {
+        assert_eq!(clamp_stored_panel_width(100), 260);
+        assert_eq!(clamp_stored_panel_width(420), 420);
+        assert_eq!(clamp_stored_panel_width(9000), 4000);
     }
 
     #[test]

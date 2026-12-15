@@ -410,6 +410,7 @@ fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
     new.last_update_check = current.last_update_check;
     new.last_vacuum = current.last_vacuum;
     new.secrets_marked = current.secrets_marked;
+    new.viewer_panel_width = current.viewer_panel_width;
     new.popup_pos = match new.popup_placement {
         settings::PopupPlacement::Cursor => None,
         settings::PopupPlacement::Remembered => current.popup_pos.clone(),
@@ -501,6 +502,29 @@ fn update_settings_blocking(app: &AppHandle, mut new: Settings) -> Result<Settin
 #[tauri::command]
 pub async fn update_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
     tauri::async_runtime::spawn_blocking(move || update_settings_blocking(&app, settings))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn set_viewer_panel_width_blocking(app: &AppHandle, px: u32) -> Result<(), String> {
+    let state = app.state::<SettingsState>();
+    let current = {
+        let mut g = state.settings.write().map_err(|e| e.to_string())?;
+        g.viewer_panel_width = Some(settings::clamp_stored_panel_width(px));
+        if let Err(e) = state.persist(&g) {
+            log::warn!("saving the viewer panel width failed: {e}");
+        }
+        g.clone()
+    };
+    let _ = app.emit("settings-changed", &current);
+    Ok(())
+}
+
+/// Remembers the viewer text panel width (clamped). A dedicated command so a drag never
+/// races the Settings window's whole-struct `update_settings`.
+#[tauri::command]
+pub async fn set_viewer_panel_width(app: AppHandle, px: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_viewer_panel_width_blocking(&app, px))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -793,6 +817,14 @@ mod tests {
         assert_eq!(copy_payload(""), None);
         assert_eq!(copy_payload("  \n"), None);
         assert_eq!(copy_payload("x"), Some("x"));
+    }
+
+    #[test]
+    fn update_settings_keeps_stored_panel_width() {
+        let old = Settings { viewer_panel_width: Some(500), ..Settings::default() };
+        let mut new = Settings { viewer_panel_width: Some(300), ..Settings::default() };
+        adopt_backend_fields(&old, &mut new);
+        assert_eq!(new.viewer_panel_width, Some(500));
     }
 
     #[test]

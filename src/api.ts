@@ -86,6 +86,8 @@ export const viewerMode = (on: boolean) => invoke<void>('viewer_mode', { on });
 
 export const getSettings = () => invoke<Settings>('get_settings');
 export const updateSettings = (settings: Settings) => invoke<Settings>('update_settings', { settings });
+/** Stores the viewer text panel width (the backend clamps it); never touches other settings. */
+export const setViewerPanelWidth = (px: number) => invoke<void>('set_viewer_panel_width', { px });
 /** `update_settings` rejects with this after applying a change it could not write to disk. */
 export const NOT_SAVED = 'not-saved';
 export const NOT_SAVED_NOTICE = "Settings couldn't be saved. Your changes apply until Hikae restarts.";
