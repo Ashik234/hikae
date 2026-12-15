@@ -1,11 +1,14 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getSettings, onHistoryChanged, onPopupShown, onSettingsChanged, uiInfo } from './api';
 import Popup from './popup/Popup';
-import Settings from './settings/Settings';
-import Welcome from './welcome/Welcome';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { HINT_DELAY_MS } from '@/components/Hint';
 import { usePopupStore } from './store';
 import type { Settings as SettingsModel } from './types';
+
+const Settings = lazy(() => import('./settings/Settings'));
+const Welcome = lazy(() => import('./welcome/Welcome'));
 
 function applyTheme(theme: SettingsModel['theme']) {
   const root = document.documentElement;
@@ -74,14 +77,21 @@ function PopupWindow() {
 export default function App() {
   const label = getCurrentWebviewWindow().label;
   useAppearance(label);
+  let screen = null;
   switch (label) {
     case 'popup':
-      return <PopupWindow />;
+      screen = <PopupWindow />;
+      break;
     case 'settings':
-      return <Settings />;
+      screen = <Settings />;
+      break;
     case 'welcome':
-      return <Welcome />;
-    default:
-      return null;
+      screen = <Welcome />;
+      break;
   }
+  return (
+    <TooltipProvider delayDuration={HINT_DELAY_MS}>
+      <Suspense fallback={null}>{screen}</Suspense>
+    </TooltipProvider>
+  );
 }
