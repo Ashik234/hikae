@@ -22,27 +22,27 @@ import '../styles/viewer.css';
 function Footer({ searching }: { searching: boolean }) {
   return (
     <footer className="footer" aria-label="Keyboard shortcuts">
-      <span>
+      <span className="footer-hint">
         <kbd>↵</kbd> paste
       </span>
-      <span>
+      <span className="footer-hint">
         <kbd>⇧</kbd>
         <kbd>↵</kbd> plain
       </span>
       {/* While searching, Space types unless the selection was moved with the arrows first. */}
-      <span title={searching ? 'Move with ↑/↓, then press Space' : undefined}>
+      <span className="footer-hint" title={searching ? 'Move with ↑/↓, then press Space' : undefined}>
         {searching && <kbd>↓</kbd>}
         <kbd>Space</kbd> preview
       </span>
-      <span>
+      <span className="footer-hint">
         <kbd>Ctrl</kbd>
         <kbd>B</kbd> board
       </span>
-      <span>
+      <span className="footer-hint">
         <kbd>Ctrl</kbd>
         <kbd>Q</kbd> QR
       </span>
-      <span>
+      <span className="footer-hint">
         <kbd>Ctrl</kbd> <kbd>,</kbd> settings
       </span>
     </footer>

@@ -467,12 +467,19 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 0 16px;
   height: 34px;
   padding: 0 16px;
+  overflow: hidden;
   border-top: 1px solid var(--hairline);
   color: var(--fg-muted);
   font-size: 12px;
+}
+
+/* Hints that do not fit wrap into a hidden second row, so they drop from the end. */
+.footer-hint {
+  white-space: nowrap;
 }
 
 .footer kbd {

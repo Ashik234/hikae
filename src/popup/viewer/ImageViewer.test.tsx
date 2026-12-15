@@ -10,6 +10,7 @@ import { buildTextModel, linesRange } from './textModel';
 import { fakeLayout, makeItem } from '../../test-utils';
 import type { ItemDetail, ItemSummary } from '../../types';
 import Popup from '../Popup';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn() }));
 
@@ -103,7 +104,11 @@ afterEach(() => {
 });
 
 const renderPopup = async () => {
-  render(<Popup />);
+  render(
+    <TooltipProvider delayDuration={0}>
+      <Popup />
+    </TooltipProvider>,
+  );
   await usePopupStore.getState().refresh();
   await screen.findAllByRole('option');
 };
@@ -615,6 +620,43 @@ test('viewer_qr_badge_opens_panel_with_qr_line', async () => {
   // A second click keeps the panel open.
   await userEvent.click(badge);
   expect(screen.getByRole('region', { name: 'Text in image' })).toBeTruthy();
+});
+
+test('toolbar_buttons_keep_names', async () => {
+  const dialog = await openViewer();
+  const show = within(dialog).getByRole('button', { name: 'Show text' });
+  expect(show).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.keyboard('t');
+  expect(within(dialog).getByRole('button', { name: 'Hide text' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(dialog).getByRole('button', { name: 'Save to Downloads' })).toHaveTextContent('Save');
+  expect(within(dialog).getByRole('button', { name: 'Close viewer' })).toBeTruthy();
+});
+
+test('save_has_hint', async () => {
+  const dialog = await openViewer();
+  await userEvent.hover(within(dialog).getByRole('button', { name: 'Save to Downloads' }));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Save to Downloads');
+});
+
+test('qr_chip_has_hint', async () => {
+  detailOver = { qr: { text: 'https://a.example/x', secret: false } };
+  const dialog = await openViewer();
+  await userEvent.hover(await within(dialog).findByRole('button', { name: 'QR' }));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('QR code found: show its text');
+});
+
+test('toolbar_click_keeps_focus', async () => {
+  const dialog = await openViewer();
+  const before = document.activeElement;
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save to Downloads' }));
+  expect(document.activeElement).toBe(before);
+});
+
+test('footer_hints_are_spans', async () => {
+  const dialog = await openViewer();
+  const footer = within(dialog).getByRole('contentinfo', { name: 'Keyboard shortcuts' });
+  expect(footer.children.length).toBeGreaterThan(3);
+  for (const c of Array.from(footer.children)) expect(c).toHaveClass('footer-hint');
 });
 
 test('viewer_has_no_qr_badge_without_codes', async () => {

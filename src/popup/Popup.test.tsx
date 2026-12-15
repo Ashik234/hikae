@@ -125,3 +125,10 @@ test('files_chip_after_colors', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Files' }));
   await vi.waitFor(() => expect(searchArgs[searchArgs.length - 1]).toMatchObject({ filter: 'files' }));
 });
+
+test('footer_hints_are_spans', async () => {
+  await renderPopup();
+  const footer = screen.getByRole('contentinfo', { name: 'Keyboard shortcuts' });
+  expect(footer.children.length).toBeGreaterThan(3);
+  for (const c of Array.from(footer.children)) expect(c).toHaveClass('footer-hint');
+});

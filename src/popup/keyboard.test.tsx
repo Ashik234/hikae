@@ -8,6 +8,7 @@ import type { ItemDetail, ItemSummary } from '../types';
 import { numberHints } from './ItemList';
 import { buildTextModel } from './viewer/textModel';
 import Popup from './Popup';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
@@ -65,7 +66,11 @@ afterEach(() => {
 });
 
 const renderPopup = async () => {
-  render(<Popup />);
+  render(
+    <TooltipProvider delayDuration={0}>
+      <Popup />
+    </TooltipProvider>,
+  );
   await usePopupStore.getState().refresh();
   await screen.findAllByRole('option');
 };

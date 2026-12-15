@@ -2,6 +2,8 @@ import { Check, Copy } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { copyOcrText, getSettings, imgUrl, itemDetail, setViewerPanelWidth } from '../../api';
 import { Button } from '@/components/ui/button';
+import Hint from '@/components/Hint';
+import { Kbd } from '@/components/ui/kbd';
 import { relativeTime } from '../../lib/time';
 import { nextImageId, usePopupStore } from '../../store';
 import type { ItemDetail, ItemSummary } from '../../types';
@@ -52,45 +54,52 @@ function InfoLine(props: {
     <header className="viewer-info" role="region" aria-label="Image info">
       <span className="viewer-info-text">{parts.join(' · ')}</span>
       {detail?.qr && (
-        <button
-          type="button"
-          className="viewer-button"
-          title="QR code found: show its text"
-          onMouseDown={keepFocus}
-          onClick={() => !panelOpen && onTogglePanel()}
-        >
-          QR
-        </button>
+        <Hint label="QR code found: show its text">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onMouseDown={keepFocus}
+            onClick={() => !panelOpen && onTogglePanel()}
+          >
+            QR
+          </Button>
+        </Hint>
       )}
-      <button
+      <Button
         type="button"
-        className="viewer-button"
+        variant="outline"
+        size="sm"
+        className={panelOpen ? 'bg-primary/15 border-primary/60' : undefined}
         aria-label={panelOpen ? 'Hide text' : 'Show text'}
         aria-pressed={panelOpen}
         onMouseDown={keepFocus}
         onClick={onTogglePanel}
       >
-        <kbd>T</kbd> text
-      </button>
-      <button
+        <Kbd>T</Kbd> text
+      </Button>
+      <Hint label="Save to Downloads">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Save to Downloads"
+          onMouseDown={keepFocus}
+          onClick={() => void saveImage(item.id)}
+        >
+          <DownloadIcon /> Save
+        </Button>
+      </Hint>
+      <Button
         type="button"
-        className="viewer-button"
-        aria-label="Save to Downloads"
-        title="Save to Downloads"
-        onMouseDown={keepFocus}
-        onClick={() => void saveImage(item.id)}
-      >
-        <DownloadIcon />
-      </button>
-      <button
-        type="button"
-        className="viewer-button"
+        variant="ghost"
+        size="icon"
         aria-label="Close viewer"
         onMouseDown={keepFocus}
         onClick={closeViewer}
       >
         ✕
-      </button>
+      </Button>
     </header>
   );
 }
@@ -337,34 +346,36 @@ function ViewerFooter() {
   const panelOpen = usePopupStore((s) => s.viewerPanelOpen);
   return (
     <footer className="footer" aria-label="Keyboard shortcuts">
-      <span>
+      <span className="footer-hint">
         <kbd>↵</kbd> paste
       </span>
-      <span>
-        <kbd>⇧</kbd>
-        <kbd>↵</kbd> paste text
-      </span>
-      <span>
+      <span className="footer-hint">
         <kbd>←</kbd>
         <kbd>→</kbd> next
       </span>
-      <span>
+      <span className="footer-hint">
         <kbd>T</kbd> text
       </span>
       {panelOpen && (
+        <span className="footer-hint">
+          <kbd>Ctrl</kbd> <kbd>C</kbd> copy
+        </span>
+      )}
+      <span className="footer-hint">
+        <kbd>Esc</kbd> back
+      </span>
+      <span className="footer-hint">
+        <kbd>⇧</kbd>
+        <kbd>↵</kbd> paste text
+      </span>
+      {panelOpen && (
         <>
-          <span>drag text to select</span>
-          <span>
+          <span className="footer-hint">drag text to select</span>
+          <span className="footer-hint">
             <kbd>Shift</kbd> drag move
-          </span>
-          <span>
-            <kbd>Ctrl</kbd> <kbd>C</kbd> copy
           </span>
         </>
       )}
-      <span>
-        <kbd>Esc</kbd> back
-      </span>
     </footer>
   );
 }

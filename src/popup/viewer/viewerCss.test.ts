@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 
 declare const process: { cwd(): string };
+const popupCss = fs.readFileSync(`${process.cwd()}/src/styles/popup.css`, 'utf8') as string;
 const css = fs.readFileSync(`${process.cwd()}/src/styles/viewer.css`, 'utf8') as string;
 
 test('text_rows_wrap_at_word_boundaries', () => {
@@ -30,4 +31,13 @@ test('scroller_leaves_room_for_the_focus_ring', () => {
   // ring = 2px outline + 2px offset; the pill sits 2px outside the row. Both need >= 4px.
   expect(rule).toMatch(/padding:\s*([4-9]|\d\d)px/);
   expect(rule).toMatch(/overflow-y:\s*auto/);
+});
+
+test('footer_never_wraps_visibly', () => {
+  expect(popupCss).toMatch(/\.footer\s*\{[^}]*flex-wrap:\s*wrap[^}]*overflow:\s*hidden/s);
+  expect(popupCss).toMatch(/\.footer-hint\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+test('thumb_strip_has_no_scrollbar', () => {
+  expect(css).toMatch(/\.viewer-thumbs\s*\{[^}]*scrollbar-width:\s*none/);
 });
