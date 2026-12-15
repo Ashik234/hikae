@@ -282,14 +282,12 @@ function OcrPanel({
                         void copy(key, line.text);
                       }}
                     >
-                      {fb?.key === key ? (
-                        <>
-                          {fb.state === 'copied' && <Check aria-hidden="true" size={13} />}
-                          {label(key, '')}
-                        </>
+                      {fb?.key === key && fb.state === 'copied' ? (
+                        <Check aria-hidden="true" size={13} />
                       ) : (
                         <Copy aria-hidden="true" size={13} />
                       )}
+                      {fb?.key === key && <span className="viewer-row-copy-flash">{label(key, '')}</span>}
                     </button>
                   </div>
                 );

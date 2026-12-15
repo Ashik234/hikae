@@ -33,6 +33,7 @@ export default function PanelGrip(props: {
       aria-valuemax={max}
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => {
+        if (e.pointerType !== 'mouse') return; // mouse-only: touch and pen never resize
         e.preventDefault();
         drag.current = { startX: e.clientX, startWidth: width, last: width, moved: false };
         try {

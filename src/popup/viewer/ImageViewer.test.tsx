@@ -638,8 +638,8 @@ const openWide = async (stored: number | null = null) => {
   return panel;
 };
 const drag = (moves: number[], end: 'up' | 'lostcapture' = 'up') => {
-  fireEvent.pointerDown(grip(), { clientX: 1000, pointerId: 1 });
-  for (const x of moves) fireEvent.pointerMove(grip(), { clientX: x, pointerId: 1 });
+  fireEvent.pointerDown(grip(), { clientX: 1000, pointerId: 1, pointerType: 'mouse' });
+  for (const x of moves) fireEvent.pointerMove(grip(), { clientX: x, pointerId: 1, pointerType: 'mouse' });
   if (end === 'lostcapture') fireEvent.lostPointerCapture(grip(), { pointerId: 1 });
   fireEvent.pointerUp(grip(), { clientX: moves[moves.length - 1], pointerId: 1 });
 };
@@ -739,5 +739,27 @@ test('row_copy_button_has_icon_and_name', async () => {
   const panel = await openPanel();
   fireEvent.mouseEnter(rows(panel)[0]);
   const btn = within(rows(panel)[0]).getByRole('button', { name: 'Copy line' });
+  expect(btn.querySelector('svg')).not.toBeNull();
+});
+
+test('touch_drag_neither_resizes_nor_saves', async () => {
+  await openWide(null);
+  fireEvent.pointerDown(grip(), { clientX: 1000, pointerId: 2, pointerType: 'touch' });
+  fireEvent.pointerMove(grip(), { clientX: 800, pointerId: 2, pointerType: 'touch' });
+  fireEvent.pointerUp(grip(), { clientX: 800, pointerId: 2, pointerType: 'touch' });
+  expect(panelW()).toBe('340px');
+  expect(called('set_viewer_panel_width')).toHaveLength(0);
+});
+
+test('grip_has_no_tab_stop', async () => {
+  await openWide(null);
+  expect(grip()).not.toHaveAttribute('tabindex');
+});
+
+test('row_copy_flash_keeps_the_label_and_the_button_name', async () => {
+  const panel = await openPanel();
+  const btn = within(rows(panel)[0]).getByRole('button', { name: 'Copy line' });
+  await userEvent.click(btn);
+  await vi.waitFor(() => expect(btn).toHaveTextContent('Copied'));
   expect(btn.querySelector('svg')).not.toBeNull();
 });

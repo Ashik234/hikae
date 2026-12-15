@@ -147,7 +147,6 @@
   z-index: 1;
   width: 6px;
   cursor: col-resize;
-  touch-action: none;
 }
 
 .viewer-grip::after {
@@ -182,6 +181,8 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  /* Room for the focus ring (2px + 2px offset) and the active pill, which the scroller would clip. */
+  padding: 4px;
 }
 
 .viewer-ocr-text {
@@ -242,15 +243,26 @@
 
 .viewer-row-copy {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
-  border: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12px;
   opacity: 0;
+}
+
+/* The flash word ("Copied") stays readable to assistive tech without widening the square. */
+.viewer-row-copy-flash {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .viewer-row:hover .viewer-row-copy,
