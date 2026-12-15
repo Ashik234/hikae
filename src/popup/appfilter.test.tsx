@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
@@ -55,7 +56,7 @@ test('withAppFilter and appName', () => {
 
 test('click_app_name_filters', async () => {
   results = (q) => (q === '' ? [makeItem(1, { sourceApp: 'chrome.exe' }), makeItem(2)] : [makeItem(1, { sourceApp: 'chrome.exe' })]);
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await usePopupStore.getState().refresh();
   usePopupStore.setState({ selected: 1 });
 
@@ -102,11 +103,12 @@ test('app_name_with_a_space_filters_on_its_first_word', async () => {
 
 test('click_app_name_with_a_space_filters_on_its_first_word', async () => {
   results = () => [makeItem(1, { sourceApp: 'github desktop.exe' })];
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await usePopupStore.getState().refresh();
 
   const name = await screen.findByText('github desktop');
-  expect(name).toHaveAttribute('title', 'Show only from github desktop');
+  await userEvent.hover(name);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Show only from github desktop');
   await userEvent.click(name);
 
   expect((screen.getByLabelText('Search') as HTMLInputElement).value).toBe('app:github ');
@@ -121,7 +123,7 @@ test('context menu has no app entry without a source app', () => {
 
 test('click_app_name_keeps_the_other_terms', async () => {
   results = () => [makeItem(1, { sourceApp: 'chrome.exe' })];
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await userEvent.type(screen.getByLabelText('Search'), 'invoice receipt');
   await usePopupStore.getState().refresh();
 

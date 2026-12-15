@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import * as highlight from '../lib/highlight';
@@ -57,7 +58,7 @@ async function show(kind: ItemKind, text: string) {
   const item = makeItem(1, { kind, preview: text.length < 2000 ? text : text.slice(0, 2000) });
   texts[1] = text;
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
-  const view = render(<Preview />);
+  const view = render(<Preview />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(view.container.querySelector('pre')?.textContent).toBe(text));
   return view;
 }
@@ -78,7 +79,7 @@ async function showOnBoard(kind: ItemKind, text: string, boardId: number) {
   const item = makeItem(1, { kind, preview: text, boardIds: [boardId] });
   texts[1] = text;
   usePopupStore.setState({ items: [item], boards: BOARDS, selected: 0, previewOpen: true });
-  const view = render(<Preview />);
+  const view = render(<Preview />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(view.container.querySelector('pre')?.textContent).toBe(text));
   return view;
 }
@@ -141,7 +142,7 @@ test('highlight_not_rerun_for_same_text', async () => {
 
 test('colour_preview_formats_and_contrast', () => {
   usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: '#5B5BD6', color: '#5B5BD6' })], selected: 0, previewOpen: true });
-  const { container } = render(<Preview />);
+  const { container } = render(<Preview />, { wrapper: TooltipProvider });
   const t = container.textContent ?? '';
   expect(t).toContain('#5B5BD6');
   expect(t).toContain('rgb(91, 91, 214)');
@@ -153,7 +154,7 @@ test('colour_preview_formats_and_contrast', () => {
 test('colour_contrast_ratio_matches_its_badge', () => {
   // #777777 on white is 4.478: below AA, so the ratio must not print as 4.5.
   usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: '#777777', color: '#777777' })], selected: 0, previewOpen: true });
-  const { container } = render(<Preview />);
+  const { container } = render(<Preview />, { wrapper: TooltipProvider });
   expect(container.querySelector('.preview-contrast')?.textContent).toMatch(/White\s*4\.4:1\s*AA large/);
 });
 
@@ -161,7 +162,7 @@ test('json_preview_keeps_order_and_number_text', async () => {
   const text = '{"b":1,"a":1.0}';
   texts[1] = text;
   usePopupStore.setState({ items: [makeItem(1, { kind: 'json', preview: text })], selected: 0, previewOpen: true });
-  const { container } = render(<Preview />);
+  const { container } = render(<Preview />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(container.querySelector('pre')?.textContent).toBe('{\n  "b": 1,\n  "a": 1.0\n}'));
 });
 
@@ -184,7 +185,7 @@ test('json_whose_reflow_exceeds_caps_shows_raw_text', async () => {
 
 test('hsl_deg_colour_preview_values', () => {
   usePopupStore.setState({ items: [makeItem(1, { kind: 'color', preview: 'hsl(120deg 100% 25%)', color: 'hsl(120deg 100% 25%)' })], selected: 0, previewOpen: true });
-  const { container } = render(<Preview />);
+  const { container } = render(<Preview />, { wrapper: TooltipProvider });
   const t = container.textContent ?? '';
   expect(t).toContain('#008000');
   expect(t).toContain('rgb(0, 128, 0)');
@@ -213,7 +214,7 @@ describe('cleaned links', () => {
 
   test('preview_cleaned_line', async () => {
     usePopupStore.setState({ items: [link(2)], selected: 0, previewOpen: true });
-    const { container } = render(<Preview />);
+    const { container } = render(<Preview />, { wrapper: TooltipProvider });
     expect(container.querySelector('.preview-cleaned')?.textContent).toBe('Cleaned 2 trackers · Show original');
     expect(container.querySelector('.preview-link-url')?.textContent).toBe('https://a.test/');
     await userEvent.click(screen.getByRole('button', { name: 'Show original' }));
@@ -224,20 +225,20 @@ describe('cleaned links', () => {
 
   test('preview_cleaned_line_singular', () => {
     usePopupStore.setState({ items: [link(1)], selected: 0, previewOpen: true });
-    render(<Preview />);
+    render(<Preview />, { wrapper: TooltipProvider });
     expect(screen.getByText(/^Cleaned 1 tracker ·/)).toBeInTheDocument();
   });
 
   test('no_cleaned_line_without_original', () => {
     usePopupStore.setState({ items: [makeItem(1, { kind: 'link', preview: 'https://a.test/' })], selected: 0, previewOpen: true });
-    render(<Preview />);
+    render(<Preview />, { wrapper: TooltipProvider });
     expect(screen.queryByText(/Cleaned/)).not.toBeInTheDocument();
   });
 
   test('original_shown_resets_when_selection_moves', async () => {
     const other = { ...link(1), id: 2 };
     usePopupStore.setState({ items: [link(1), other], selected: 0, previewOpen: true });
-    render(<Preview />);
+    render(<Preview />, { wrapper: TooltipProvider });
     await userEvent.click(screen.getByRole('button', { name: 'Show original' }));
     act(() => usePopupStore.setState({ selected: 1 }));
     expect(screen.getByRole('button', { name: 'Show original' })).toBeInTheDocument();
@@ -250,7 +251,7 @@ test('preview_info_line_shows_copy_count', async () => {
   const item = makeItem(1, { preview: 'hello', copyCount: 3 });
   texts[1] = 'hello';
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
-  const view = render(<Preview />);
+  const view = render(<Preview />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(view.container.querySelector('pre')?.textContent).toBe('hello'));
   expect(screen.getByText('Copied 3 times')).toBeTruthy();
 });
@@ -264,7 +265,7 @@ test('preview_info_line_hidden_for_one_copy', async () => {
 test('secret_preview_shows_copy_count', () => {
   const item = makeItem(1, { secret: 'apiKey', copyCount: 2 });
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
-  render(<Preview />);
+  render(<Preview />, { wrapper: TooltipProvider });
   expect(screen.getByText('Copied 2 times')).toBeTruthy();
 });
 
@@ -276,7 +277,7 @@ test('file_preview_lists_paths_and_missing', async () => {
     { path: 'D:\\Two\\b.txt', name: 'b.txt', folder: 'D:\\Two', exists: false },
   ];
   usePopupStore.setState({ items: [item], selected: 0, previewOpen: true });
-  render(<Preview />);
+  render(<Preview />, { wrapper: TooltipProvider });
   expect(screen.getByText('a.txt + 1 more')).toBeInTheDocument();
   expect(await screen.findByText('b.txt')).toBeInTheDocument();
   expect(screen.getByText('a.txt')).toBeInTheDocument();
@@ -306,7 +307,7 @@ describe('QR code', () => {
 
   test('no_qr_button_for_image_file_or_masked_secret', async () => {
     usePopupStore.setState({ items: [makeItem(1, { kind: 'image' })], selected: 0, previewOpen: true });
-    const { rerender } = render(<Preview />);
+    const { rerender } = render(<Preview />, { wrapper: TooltipProvider });
     expect(screen.queryByRole('button', { name: 'QR' })).toBeNull();
     act(() => usePopupStore.setState({ items: [makeItem(1, { kind: 'file', preview: '', files: null })] }));
     rerender(<Preview />);
@@ -318,7 +319,7 @@ describe('QR code', () => {
 
   test('revealed_secret_has_qr_button', async () => {
     usePopupStore.setState({ items: [makeItem(1, { secret: 'apiKey' })], selected: 0, previewOpen: true });
-    render(<Preview />);
+    render(<Preview />, { wrapper: TooltipProvider });
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
     await userEvent.click(screen.getByRole('button', { name: 'QR' }));
     expect(await screen.findByRole('img', { name: 'QR code' })).toBeTruthy();
@@ -326,7 +327,7 @@ describe('QR code', () => {
 
   test('hiding_a_secret_ends_its_qr', async () => {
     usePopupStore.setState({ items: [makeItem(1, { secret: 'apiKey' })], selected: 0, previewOpen: true });
-    render(<Preview />);
+    render(<Preview />, { wrapper: TooltipProvider });
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
     await userEvent.click(screen.getByRole('button', { name: 'QR' }));
     await screen.findByRole('img', { name: 'QR code' });
@@ -348,7 +349,7 @@ describe('QR line', () => {
   const called = (cmd: string) => calls.filter((c) => c.cmd === cmd);
   const showImage = () => {
     usePopupStore.setState({ items: [makeItem(1, { kind: 'image', preview: '' })], selected: 0, previewOpen: true });
-    return render(<Preview />);
+    return render(<Preview />, { wrapper: TooltipProvider });
   };
 
   test('image_preview_shows_qr_line', async () => {

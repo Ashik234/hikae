@@ -1,9 +1,9 @@
 import type { Ref } from 'react';
 import { setCollect } from '../api';
+import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
 import FilterChips from './FilterChips';
 import { LIST_ID } from './ItemList';
-import Tooltip from './Tooltip';
 import { openSettingsFromPopup } from './useKeyboard';
 
 /** The 控 seal, the search field and the filter chips. */
@@ -37,7 +37,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         onChange={(e) => setQuery(e.target.value)}
       />
       <FilterChips />
-      <Tooltip label="Join the next text copies into one item">
+      <Hint label="Join the next text copies into one item">
         <button
           type="button"
           className="collect-btn"
@@ -49,9 +49,9 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
         >
           Combine copies
         </button>
-      </Tooltip>
+      </Hint>
       {/* Not a drag region and out of the Tab zones (reach it with Ctrl+, or the mouse). */}
-      <Tooltip label="Open settings" keys={['Ctrl', ',']}>
+      <Hint label="Open settings" keys={['Ctrl', ',']}>
         <button
           type="button"
           className="gear"
@@ -65,7 +65,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
             <circle cx="12" cy="12" r="6.5" />
           </svg>
         </button>
-      </Tooltip>
+      </Hint>
     </div>
   );
 }

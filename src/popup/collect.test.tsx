@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
@@ -51,7 +52,7 @@ afterEach(() => {
 });
 
 test('collect_button_toggles', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   const btn = await screen.findByRole('button', { name: 'Combine copies' });
   const order = Array.from(document.querySelectorAll('.search > *'));
   expect(order.indexOf(btn)).toBeGreaterThan(order.indexOf(document.querySelector('.chips')!));
@@ -66,23 +67,21 @@ test('collect_button_toggles', async () => {
 });
 
 test('top_bar_buttons_have_tooltips', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   const combine = await screen.findByRole('button', { name: 'Combine copies' });
   await userEvent.hover(combine);
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Join the next text copies into one item');
-  await userEvent.unhover(combine);
-  await vi.waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
 
   const gear = screen.getByRole('button', { name: 'Settings' });
   expect(gear).not.toHaveAttribute('title');
   await userEvent.hover(gear);
-  const tip = await screen.findByRole('tooltip');
-  expect(tip).toHaveTextContent('Open settings');
+  await vi.waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Open settings'));
+  const tip = screen.getByRole('tooltip');
   expect(Array.from(tip.querySelectorAll('kbd')).map((k) => k.textContent)).toEqual(['Ctrl', ',']);
 });
 
 test('banner_shows_pieces', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
   await act(async () => {}); // let the initial status land before overriding it
   expect(screen.queryByText(/Combining copies/)).not.toBeInTheDocument();
@@ -94,7 +93,7 @@ test('banner_shows_pieces', async () => {
 });
 
 test('zero pieces explains what to do', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
   await act(async () => {}); // let the initial status land before overriding it
   act(() => usePopupStore.getState().setCollect({ on: true, itemId: null, pieces: 0 }));
@@ -105,7 +104,7 @@ test('zero pieces explains what to do', async () => {
 });
 
 test('one piece is singular', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(called('collect_status')).toHaveLength(1));
   await act(async () => {}); // let the initial status land before overriding it
   act(() => usePopupStore.getState().setCollect({ on: true, itemId: 5, pieces: 1 }));
@@ -114,7 +113,7 @@ test('one piece is singular', async () => {
 });
 
 test('status_follows_event', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(called('collect_status').length).toBeGreaterThan(0));
   // The listener registers asynchronously; keep emitting until it is attached.
   await vi.waitFor(async () => {

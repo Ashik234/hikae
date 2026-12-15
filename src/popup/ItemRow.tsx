@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import Hint from '@/components/Hint';
 import { relativeTime } from '../lib/time';
 import type { ItemKind, ItemSummary } from '../types';
 import CodeCard from './cards/CodeCard';
@@ -70,26 +71,29 @@ function ItemRow({ item, index, hint, selected, order, top, onSelect }: ItemRowP
         <span className="row-when">
           <time dateTime={new Date(item.lastCopiedAt).toISOString()}>{relativeTime(item.lastCopiedAt)}</time>
           {item.copyCount > 1 && (
-            <span className="row-copies" title={`Copied ${item.copyCount} times`}>{`×${item.copyCount}`}</span>
+            <Hint label={`Copied ${item.copyCount} times`}>
+              <span className="row-copies">{`×${item.copyCount}`}</span>
+            </Hint>
           )}
         </span>
         {item.sourceApp && (
           // A plain span, not a button: the row is already an option, and nothing interactive nests in one.
-          <span
-            className="row-app"
-            title={`Show only from ${appName(item.sourceApp)}`}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              filterByApp(item.sourceApp!);
-            }}
-          >
-            {appName(item.sourceApp)}
-          </span>
+          <Hint label={`Show only from ${appName(item.sourceApp)}`}>
+            <span
+              className="row-app"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                filterByApp(item.sourceApp!);
+              }}
+            >
+              {appName(item.sourceApp)}
+            </span>
+          </Hint>
         )}
       </div>
     </div>

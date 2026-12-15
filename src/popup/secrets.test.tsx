@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
@@ -44,7 +45,7 @@ const secretItem = (id: number, over = {}) =>
 test('secret_card_is_masked', () => {
   for (const kind of ['text', 'code', 'link', 'color', 'json'] as const) {
     usePopupStore.setState({ items: [secretItem(1, { kind })], selected: 0 });
-    const { container, unmount } = render(<ItemList />);
+    const { container, unmount } = render(<ItemList />, { wrapper: TooltipProvider });
     expect(screen.getByText(MASK)).toBeInTheDocument();
     expect(screen.getByText('🔒 API key')).toBeInTheDocument();
     expect(container.ownerDocument.body.innerHTML).not.toContain(REAL);
@@ -56,7 +57,7 @@ test('secret_card_labels', () => {
   const labels = { apiKey: 'API key', token: 'Token', card: 'Card number', privateKey: 'Private key' } as const;
   for (const [secret, label] of Object.entries(labels)) {
     usePopupStore.setState({ items: [secretItem(1, { secret })], selected: 0 });
-    const { unmount } = render(<ItemList />);
+    const { unmount } = render(<ItemList />, { wrapper: TooltipProvider });
     expect(screen.getByText(`🔒 ${label}`)).toBeInTheDocument();
     unmount();
   }
@@ -64,19 +65,19 @@ test('secret_card_labels', () => {
 
 test('secret_card_shows_expiry', () => {
   usePopupStore.setState({ items: [secretItem(1, { expiresAt: Date.now() + 7.2 * 60_000 })], selected: 0 });
-  render(<ItemList />);
+  render(<ItemList />, { wrapper: TooltipProvider });
   expect(screen.getByText('deletes in 8 min')).toBeInTheDocument();
 });
 
 test('secret_card_without_expiry_has_no_deletes_text', () => {
   usePopupStore.setState({ items: [secretItem(1)], selected: 0 });
-  render(<ItemList />);
+  render(<ItemList />, { wrapper: TooltipProvider });
   expect(screen.queryByText(/deletes in/)).not.toBeInTheDocument();
 });
 
 test('shelf_never_shows_secret_text', () => {
   usePopupStore.setState({ frequent: [secretItem(1)] });
-  const { container } = render(<FrequentShelf />);
+  const { container } = render(<FrequentShelf />, { wrapper: TooltipProvider });
   expect(container.ownerDocument.body.innerHTML).not.toContain(REAL);
 });
 
@@ -91,7 +92,7 @@ test('minutesLeft_rounds_up_with_minimum_one', () => {
 describe('preview', () => {
   const open = () => {
     usePopupStore.setState({ items: [secretItem(1), secretItem(2)], selected: 0, previewOpen: true });
-    return render(<Preview />);
+    return render(<Preview />, { wrapper: TooltipProvider });
   };
 
   test('preview_masked_until_show', async () => {

@@ -134,6 +134,26 @@ test('esc order: preview then query then hide', async () => {
   await vi.waitFor(() => expect(called('hide_popup')).toHaveLength(1));
 });
 
+test('esc_with_tooltip_open_clears_query_once', async () => {
+  await renderPopup();
+  await userEvent.type(screen.getByLabelText('Search'), 'abc');
+  await userEvent.hover(screen.getByRole('button', { name: 'Settings' }));
+  await screen.findByRole('tooltip');
+  await userEvent.keyboard('{Escape}');
+  expect(usePopupStore.getState().query).toBe('');
+  expect(called('hide_popup')).toHaveLength(0);
+  await vi.waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+});
+
+test('esc_with_tooltip_open_and_empty_query_hides_once', async () => {
+  await renderPopup();
+  await userEvent.hover(screen.getByRole('button', { name: 'Settings' }));
+  await screen.findByRole('tooltip');
+  await userEvent.keyboard('{Escape}');
+  await vi.waitFor(() => expect(called('hide_popup')).toHaveLength(1));
+  await vi.waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+});
+
 test('esc closes picker and menu before clearing query', async () => {
   await renderPopup();
   usePopupStore.setState({ pickerOpen: true, menu: { id: 1, x: 0, y: 0 }, query: 'q' });

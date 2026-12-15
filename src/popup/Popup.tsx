@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { collectStatus, onCollectChanged, onPopupShown, onQueueChanged, queueStatus } from '../api';
+import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
 import BoardPicker from './BoardPicker';
 import BoardsRow from './BoardsRow';
@@ -19,6 +20,22 @@ import ImageViewer from './viewer/ImageViewer';
 import '../styles/popup.css';
 import '../styles/viewer.css';
 
+function SpaceHint({ searching }: { searching: boolean }) {
+  const hint = (
+    <span className="footer-hint">
+      {searching && <kbd>↓</kbd>}
+      <kbd>Space</kbd> preview
+    </span>
+  );
+  return searching ? (
+    <Hint label="Move with ↑/↓, then press Space" side="top">
+      {hint}
+    </Hint>
+  ) : (
+    hint
+  );
+}
+
 function Footer({ searching }: { searching: boolean }) {
   return (
     <footer className="footer" aria-label="Keyboard shortcuts">
@@ -30,10 +47,7 @@ function Footer({ searching }: { searching: boolean }) {
         <kbd>↵</kbd> plain
       </span>
       {/* While searching, Space types unless the selection was moved with the arrows first. */}
-      <span className="footer-hint" title={searching ? 'Move with ↑/↓, then press Space' : undefined}>
-        {searching && <kbd>↓</kbd>}
-        <kbd>Space</kbd> preview
-      </span>
+      <SpaceHint searching={searching} />
       <span className="footer-hint">
         <kbd>Ctrl</kbd>
         <kbd>B</kbd> board

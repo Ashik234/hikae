@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
@@ -43,7 +44,7 @@ afterEach(() => {
 });
 
 const renderPopup = async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await usePopupStore.getState().refresh();
 };
 
@@ -111,7 +112,7 @@ test('row_meta_shows_copy_count_above_one', async () => {
   const row2 = screen.getByRole('option', { name: /item 2/ });
   const meta1 = row1.querySelector('.row-meta') as HTMLElement;
   expect(within(meta1).getByText('×3')).toBeTruthy();
-  expect(within(meta1).getByText('×3').getAttribute('title')).toBe('Copied 3 times');
+  expect(within(meta1).getByText('×3')).not.toHaveAttribute('title');
   expect(row2.querySelector('.row-meta')?.textContent).not.toMatch(/×/);
   expect(row2.querySelector('.row-copies')).toBeNull();
 });

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Hint from '@/components/Hint';
 import { copyOcrText, imgUrl, itemDetail, qrSvg } from '../api';
 import { contrastRatio, parseColor, ratioText, swatchColor, toHex, toHsl, toRgb, wcagBadge, type Rgba } from '../lib/color';
 import { isSnippetItem } from '../lib/boards';
@@ -83,16 +84,17 @@ function QrView({ id }: { id: number }) {
 
 function QrToggle({ shown }: { shown: boolean }) {
   return (
-    <button
-      type="button"
-      className="preview-qr-toggle"
-      aria-pressed={shown}
-      title="Show as a QR code (Ctrl+Q)"
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => usePopupStore.getState().toggleQr()}
-    >
-      {shown ? 'Text' : 'QR'}
-    </button>
+    <Hint label="Show as a QR code" keys={['Ctrl', 'Q']} side="top">
+      <button
+        type="button"
+        className="preview-qr-toggle"
+        aria-pressed={shown}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => usePopupStore.getState().toggleQr()}
+      >
+        {shown ? 'Text' : 'QR'}
+      </button>
+    </Hint>
   );
 }
 

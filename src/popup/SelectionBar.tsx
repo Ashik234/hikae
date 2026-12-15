@@ -1,3 +1,4 @@
+import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
 import { pasteAllGuarded, startQueueGuarded } from './useKeyboard';
 
@@ -14,17 +15,26 @@ export default function SelectionBar() {
       <span className="selection-sep" aria-hidden="true">
         {' · '}
       </span>
-      <button
-        type="button"
-        className="selection-btn"
-        tabIndex={-1}
-        disabled={hasImage}
-        title={hasImage ? 'Paste all works with text only' : undefined}
-        onMouseDown={keepFocus}
-        onClick={() => void pasteAllGuarded()}
-      >
-        Paste all
-      </button>
+      {hasImage ? (
+        // A disabled button emits no pointer events, so a plain (unfocusable) span carries the hint.
+        <Hint label="Paste all works with text only" side="top">
+          <span>
+            <button type="button" className="selection-btn" tabIndex={-1} disabled onMouseDown={keepFocus}>
+              Paste all
+            </button>
+          </span>
+        </Hint>
+      ) : (
+        <button
+          type="button"
+          className="selection-btn"
+          tabIndex={-1}
+          onMouseDown={keepFocus}
+          onClick={() => void pasteAllGuarded()}
+        >
+          Paste all
+        </button>
+      )}
       <span className="selection-sep" aria-hidden="true">
         {' · '}
       </span>

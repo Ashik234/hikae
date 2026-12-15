@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { usePopupStore } from '../store';
@@ -67,7 +68,7 @@ afterEach(() => {
 });
 
 const renderPopup = async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await usePopupStore.getState().refresh();
   await screen.findAllByRole('option');
 };

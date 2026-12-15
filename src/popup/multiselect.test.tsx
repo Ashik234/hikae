@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
@@ -64,7 +65,7 @@ afterEach(() => {
 });
 
 async function open() {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await act(async () => {
     await usePopupStore.getState().refresh();
   });
@@ -168,7 +169,6 @@ test('image_disables_paste_all', async () => {
   ctrlClick(rows()[1]);
   const btn = screen.getByRole('button', { name: 'Paste all' });
   expect(btn).toBeDisabled();
-  expect(btn).toHaveAttribute('title', 'Paste all works with text only');
   await userEvent.keyboard('{Enter}');
   await act(async () => {});
   expect(called('paste_all')).toHaveLength(0);
@@ -198,14 +198,14 @@ test('reset_clears_multi', async () => {
 
 test('queue_banner_shows_and_stops', async () => {
   queue = { active: true, next: 2, total: 5 };
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   expect(await screen.findByText('Pasting one by one · 2 of 5')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(called('stop_paste_queue')).toHaveLength(1);
 });
 
 test('queue_banner_follows_event', async () => {
-  render(<Popup />);
+  render(<Popup />, { wrapper: TooltipProvider });
   await vi.waitFor(() => expect(called('queue_status').length).toBeGreaterThan(0));
   expect(screen.queryByText(/Pasting one by one/)).not.toBeInTheDocument();
   await vi.waitFor(async () => {

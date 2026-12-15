@@ -1,3 +1,4 @@
+import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
 import type { ItemKind, ItemSummary } from '../types';
 import { fileLabel } from './cards/FileCard';
@@ -43,19 +44,19 @@ export default function FrequentShelf() {
         {chips.map((item, i) => {
           const Icon = ICONS[item.kind] ?? TextIcon;
           return (
-            <button
-              type="button"
-              key={item.id}
-              className="strip-chip"
-              data-focused={zone === 'shelf' && i === Math.min(focus, chips.length - 1)}
-              title={item.secret ? SECRET_LABELS[item.secret] : (item.title ?? item.preview.trim())}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => void pasteGuarded(item.id, false)}
-              onContextMenu={(e) => openMenu(e, item.id)}
-            >
-              <Icon />
-              <span className="strip-chip-text">{chipLabel(item)}</span>
-            </button>
+            <Hint key={item.id} label={item.secret ? SECRET_LABELS[item.secret] : (item.title ?? item.preview.trim())}>
+              <button
+                type="button"
+                className="strip-chip"
+                data-focused={zone === 'shelf' && i === Math.min(focus, chips.length - 1)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void pasteGuarded(item.id, false)}
+                onContextMenu={(e) => openMenu(e, item.id)}
+              >
+                <Icon />
+                <span className="strip-chip-text">{chipLabel(item)}</span>
+              </button>
+            </Hint>
           );
         })}
       </div>

@@ -485,6 +485,7 @@
 .footer-hint {
   display: inline-flex;
   align-items: center;
+  column-gap: 4px;
   height: calc(var(--footer-h) - 1px);
   white-space: nowrap;
 }
