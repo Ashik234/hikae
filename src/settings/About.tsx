@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLicenses } from '../api';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import type { UiInfo, UpdateResult } from '../types';
 import type { SectionProps } from './Settings';
 
@@ -113,26 +115,21 @@ export default function About({
 
       <h3>Updates</h3>
       <p>
-        <button
+        <Button
           type="button"
-          className="settings-link"
+          variant="link"
+          className="h-auto p-0"
           disabled={!settings || status.kind === 'checking' || status.kind === 'installing'}
           onClick={() => void check()}
         >
           Check for updates
-        </button>
+        </Button>
       </p>
       <label className="settings-row">
         <span className="settings-row-text">
           <span className="settings-label">Install updates automatically</span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
-          checked={auto}
-          disabled={!settings}
-          onChange={(e) => void setAuto(e.target.checked)}
-        />
+        <Switch checked={auto} disabled={!settings} onCheckedChange={(checked) => void setAuto(checked)} />
       </label>
       {saveError && (
         <p className="settings-error" role="alert">
@@ -149,9 +146,9 @@ export default function About({
       )}
       {(status.kind === 'available' || status.kind === 'installFailed') && (
         <p>
-          <button type="button" className="settings-link" onClick={() => void install(status.version)}>
+          <Button type="button" variant="link" className="h-auto p-0" onClick={() => void install(status.version)}>
             Install and restart
-          </button>
+          </Button>
         </p>
       )}
 
@@ -165,9 +162,14 @@ export default function About({
       )}
 
       <h3>Licenses</h3>
-      <button type="button" className="settings-link" onClick={() => void openLicenses().catch(console.error)}>
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto p-0"
+        onClick={() => void openLicenses().catch(console.error)}
+      >
         Third-party licenses
-      </button>
+      </Button>
     </section>
   );
 }

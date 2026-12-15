@@ -1,5 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { listBoards } from '../api';
+import SettingsSelect from '../components/SettingsSelect';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { orderedBoards, pinnedBoard } from '../lib/boards';
 import type { Board, PopupPlacement, Settings, Theme } from '../types';
 import { formatHotkey, hotkeyFromEvent } from './hotkey';
@@ -13,11 +16,25 @@ export const RECOVERED_NOTICE =
 
 type QuickPasteKeys = Settings['quickPasteKeys'];
 
-const QUICK_PASTE_KEYS: [QuickPasteKeys, string][] = [
+const QUICK_PASTE_KEYS: Array<readonly [QuickPasteKeys, string]> = [
   ['ctrlAlt', 'Ctrl+Alt+1–9'],
   ['ctrlShift', 'Ctrl+Shift+1–9'],
   ['altShift', 'Alt+Shift+1–9'],
 ];
+
+const THEMES: Array<readonly [Theme, string]> = [
+  ['system', 'Same as Windows'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+];
+
+const PLACEMENTS: Array<readonly [PopupPlacement, string]> = [
+  ['cursor', 'Near the text cursor'],
+  ['remembered', 'Where I last moved it'],
+];
+
+/** Stands in for the Pinned board until the board list has loaded. */
+const PINNED = 'pinned';
 
 function Notices({ settings, ui }: Pick<SectionProps, 'settings' | 'ui'>) {
   if (!ui) return null;
@@ -117,6 +134,9 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
     settings.quickPasteBoard !== null && boards.some((b) => b.id === settings.quickPasteBoard)
       ? settings.quickPasteBoard
       : (pinned?.id ?? null);
+  // Until the boards load there is nothing to list: show Pinned, which is what the backend uses.
+  const boardOptions: Array<readonly [string, string]> =
+    quickBoards.length > 0 ? quickBoards.map((b) => [String(b.id), b.name] as const) : [[PINNED, 'Pinned']];
 
   return (
     <section className="settings-section" aria-labelledby="general-title">
@@ -142,15 +162,17 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
             )}
           </span>
         </div>
-        <button
+        <Button
           type="button"
-          className={recording ? 'settings-button recording' : 'settings-button'}
+          variant="outline"
+          size="sm"
+          className={recording ? 'ring-2 ring-primary' : undefined}
           onClick={() => setRecordingKey((r) => (r === 'hotkey' ? null : 'hotkey'))}
           onKeyDown={(e) => void onRecordKey('hotkey', e)}
           onBlur={() => setRecordingKey(null)}
         >
           {recording ? 'Press a shortcut with Ctrl, Alt or Win… (Esc cancels)' : 'Change shortcut'}
-        </button>
+        </Button>
       </div>
 
       <div className="settings-row">
@@ -173,19 +195,21 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           </span>
         </div>
         <div className="settings-actions">
-          <button
+          <Button
             type="button"
-            className={grabRecording ? 'settings-button recording' : 'settings-button'}
+            variant="outline"
+            size="sm"
+            className={grabRecording ? 'ring-2 ring-primary' : undefined}
             onClick={() => setRecordingKey((r) => (r === 'grabHotkey' ? null : 'grabHotkey'))}
             onKeyDown={(e) => void onRecordKey('grabHotkey', e)}
             onBlur={() => setRecordingKey(null)}
           >
             {grabRecording ? 'Press a shortcut with Ctrl, Alt or Win… (Esc cancels)' : 'Change grab shortcut'}
-          </button>
+          </Button>
           {settings.grabHotkey && (
-            <button type="button" className="settings-button" onClick={() => void turnOffGrab()}>
+            <Button type="button" variant="outline" size="sm" onClick={() => void turnOffGrab()}>
               Turn off
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -195,52 +219,39 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
         <span className="settings-row-text">
           <span className="settings-label">Paste board items with hotkeys</span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
+        <Switch
           aria-label="Paste board items with hotkeys"
           checked={settings.quickPaste}
-          onChange={(e) => void run({ quickPaste: e.target.checked }).then(refreshUi)}
+          onCheckedChange={(checked) => void run({ quickPaste: checked }).then(refreshUi)}
         />
       </label>
       <div className="settings-row">
         <label className="settings-label" htmlFor="quick-paste-board">
           Board
         </label>
-        <select
+        <SettingsSelect
           id="quick-paste-board"
-          className="settings-select"
           disabled={!settings.quickPaste}
-          value={quickBoardId ?? ''}
-          onChange={(e) => {
-            const id = Number(e.target.value);
+          value={quickBoardId === null ? PINNED : String(quickBoardId)}
+          options={boardOptions}
+          onChange={(v) => {
+            const id = Number(v);
+            if (Number.isNaN(id)) return;
             void run({ quickPasteBoard: pinned && id === pinned.id ? null : id });
           }}
-        >
-          {quickBoards.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        />
       </div>
       <div className="settings-row">
         <label className="settings-label" htmlFor="quick-paste-keys">
           Keys
         </label>
-        <select
+        <SettingsSelect
           id="quick-paste-keys"
-          className="settings-select"
           disabled={!settings.quickPaste}
           value={settings.quickPasteKeys}
-          onChange={(e) => void run({ quickPasteKeys: e.target.value as QuickPasteKeys }).then(refreshUi)}
-        >
-          {QUICK_PASTE_KEYS.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={QUICK_PASTE_KEYS}
+          onChange={(v) => void run({ quickPasteKeys: v }).then(refreshUi)}
+        />
       </div>
       {quickTaken.length > 0 && (
         <p className="settings-hint" role="status">
@@ -252,47 +263,29 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
         <span className="settings-row-text">
           <span className="settings-label">Start Hikae when I sign in</span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
-          checked={settings.autostart}
-          onChange={(e) => void run({ autostart: e.target.checked })}
-        />
+        <Switch checked={settings.autostart} onCheckedChange={(checked) => void run({ autostart: checked })} />
       </label>
 
       <div className="settings-row">
         <label className="settings-label" htmlFor="theme">
           Theme
         </label>
-        <select
-          id="theme"
-          className="settings-select"
-          value={settings.theme}
-          onChange={(e) => void run({ theme: e.target.value as Theme })}
-        >
-          <option value="system">Same as Windows</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
+        <SettingsSelect id="theme" value={settings.theme} options={THEMES} onChange={(theme) => void run({ theme })} />
       </div>
 
       <div className="settings-row">
         <label className="settings-label" htmlFor="popup-placement">
           Popup opens
         </label>
-        <select
+        <SettingsSelect
           id="popup-placement"
-          className="settings-select"
           value={settings.popupPlacement}
-          onChange={(e) => {
-            const popupPlacement = e.target.value as PopupPlacement;
+          options={PLACEMENTS}
+          onChange={(popupPlacement) => {
             // Choosing the text cursor forgets the saved spot.
             void run(popupPlacement === 'cursor' ? { popupPlacement, popupPos: null } : { popupPlacement });
           }}
-        >
-          <option value="cursor">Near the text cursor</option>
-          <option value="remembered">Where I last moved it</option>
-        </select>
+        />
       </div>
 
       <label className="settings-row">
@@ -300,11 +293,9 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           <span className="settings-label">Fetch link titles and icons</span>
           <span className="settings-hint">{LINK_FETCH_EXPLANATION}</span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
+        <Switch
           checked={settings.fetchLinkMeta}
-          onChange={(e) => void run({ fetchLinkMeta: e.target.checked })}
+          onCheckedChange={(checked) => void run({ fetchLinkMeta: checked })}
         />
       </label>
     </section>

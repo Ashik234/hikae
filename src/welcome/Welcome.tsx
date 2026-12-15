@@ -11,6 +11,8 @@ import {
 } from '../api';
 import { LINK_FETCH_EXPLANATION } from '../settings/General';
 import { formatHotkey } from '../settings/hotkey';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import type { Settings, UiInfo } from '../types';
 import '../styles/settings.css';
 
@@ -100,9 +102,14 @@ export default function Welcome() {
       <p className="welcome-lead">
         Hikae keeps what you copy and lives in the tray. Open your history with{' '}
         {ui?.hotkey ? <kbd>{formatHotkey(ui.hotkey)}</kbd> : 'a shortcut you choose in Settings'}.{' '}
-        <button type="button" className="settings-link" onClick={() => void openSettings().catch(console.error)}>
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0"
+          onClick={() => void openSettings().catch(console.error)}
+        >
           Change
-        </button>
+        </Button>
       </p>
       {ui?.hotkeyFellBack && settings && (
         <p className="settings-notice" role="status">
@@ -132,31 +139,21 @@ export default function Welcome() {
               <span className="settings-label">Fetch link titles and icons</span>
               <span className="settings-hint">{LINK_FETCH_EXPLANATION}</span>
             </span>
-            <input
-              type="checkbox"
-              className="settings-switch"
-              checked={settings.fetchLinkMeta}
-              onChange={(e) => toggle({ fetchLinkMeta: e.target.checked })}
-            />
+            <Switch checked={settings.fetchLinkMeta} onCheckedChange={(checked) => toggle({ fetchLinkMeta: checked })} />
           </label>
           <label className="settings-row">
             <span className="settings-row-text">
               <span className="settings-label">Start Hikae when I sign in</span>
             </span>
-            <input
-              type="checkbox"
-              className="settings-switch"
-              checked={settings.autostart}
-              onChange={(e) => toggle({ autostart: e.target.checked })}
-            />
+            <Switch checked={settings.autostart} onCheckedChange={(checked) => toggle({ autostart: checked })} />
           </label>
         </>
       )}
 
       <div className="welcome-actions">
-        <button type="button" className="settings-button primary" disabled={!settings} onClick={acknowledge}>
+        <Button type="button" className="min-w-24" disabled={!settings} onClick={acknowledge}>
           Got it
-        </button>
+        </Button>
       </div>
     </main>
   );

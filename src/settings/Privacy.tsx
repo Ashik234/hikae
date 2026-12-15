@@ -1,7 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { clearHistory, onPauseChanged, pauseStatus, setPause } from '../api';
 import type { PauseInfo, Settings } from '../types';
-import ConfirmDialog from './ConfirmDialog';
+import Confirm from '../components/Confirm';
+import SettingsSelect from '../components/SettingsSelect';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import type { SectionProps } from './Settings';
 
 const FOREVER = 'forever';
@@ -132,28 +136,29 @@ export default function Privacy({ settings, save }: SectionProps) {
         {settings.ignoreApps.map((app) => (
           <li key={app} className="settings-list-row">
             <span>{app}</span>
-            <button
+            <Button
               type="button"
-              className="settings-button small"
+              variant="outline"
+              size="sm"
               aria-label={`Remove ${app}`}
               onClick={() => remove(app)}
             >
               Remove
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       <form className="settings-inline-form" onSubmit={add}>
-        <input
-          className="settings-input"
+        <Input
+          className="h-8 flex-1 text-sm md:text-sm"
           aria-label="App to ignore"
           placeholder="app.exe"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="submit" className="settings-button" disabled={!draft.trim()}>
+        <Button type="submit" variant="outline" disabled={!draft.trim()}>
           Add
-        </button>
+        </Button>
       </form>
 
       <h3>Pause recording</h3>
@@ -161,23 +166,18 @@ export default function Privacy({ settings, save }: SectionProps) {
         {pauseText(pause)}
       </p>
       <div className="settings-button-row">
-        <button type="button" className="settings-button" onClick={() => void changePause(5)}>
+        <Button type="button" variant="outline" onClick={() => void changePause(5)}>
           Pause 5 min
-        </button>
-        <button type="button" className="settings-button" onClick={() => void changePause(60)}>
+        </Button>
+        <Button type="button" variant="outline" onClick={() => void changePause(60)}>
           Pause 1 hour
-        </button>
-        <button type="button" className="settings-button" onClick={() => void changePause(null)}>
+        </Button>
+        <Button type="button" variant="outline" onClick={() => void changePause(null)}>
           Pause until resumed
-        </button>
-        <button
-          type="button"
-          className="settings-button"
-          disabled={!pause?.paused}
-          onClick={() => void changePause(0)}
-        >
+        </Button>
+        <Button type="button" variant="outline" disabled={!pause?.paused} onClick={() => void changePause(0)}>
           Resume
-        </button>
+        </Button>
       </div>
 
       <h3>Secrets</h3>
@@ -188,32 +188,23 @@ export default function Privacy({ settings, save }: SectionProps) {
             API keys, tokens and card numbers are masked and removed after a while. Pasting works until then.
           </span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
+        <Switch
           aria-label="Hide and delete secrets"
           checked={settings.hideSecrets}
-          onChange={(e) => void run({ hideSecrets: e.target.checked })}
+          onCheckedChange={(checked) => void run({ hideSecrets: checked })}
         />
       </label>
       <div className="settings-row">
         <label className="settings-label" htmlFor="secret-ttl">
           Delete after
         </label>
-        <select
+        <SettingsSelect
           id="secret-ttl"
-          className="settings-select"
           disabled={!settings.hideSecrets}
           value={settings.secretTtlMinutes === null ? FOREVER : String(settings.secretTtlMinutes)}
-          onChange={(e) => void run({ secretTtlMinutes: toLimit(e.target.value) })}
-        >
-          {secretTtls.map(([m, label]) => (
-            <option key={m} value={String(m)}>
-              {label}
-            </option>
-          ))}
-          <option value={FOREVER}>Never</option>
-        </select>
+          options={[...secretTtls.map(([m, label]) => [String(m), label] as const), [FOREVER, 'Never'] as const]}
+          onChange={(v) => void run({ secretTtlMinutes: toLimit(v) })}
+        />
       </div>
 
       <h3>Links</h3>
@@ -224,12 +215,10 @@ export default function Privacy({ settings, save }: SectionProps) {
             Removes tracking parameters from copied links. The original stays available to paste.
           </span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
+        <Switch
           aria-label="Clean tracking from links"
           checked={settings.cleanLinks}
-          onChange={(e) => void run({ cleanLinks: e.target.checked })}
+          onCheckedChange={(checked) => void run({ cleanLinks: checked })}
         />
       </label>
       <label className="settings-row">
@@ -237,13 +226,11 @@ export default function Privacy({ settings, save }: SectionProps) {
           <span className="settings-label">Also clean the clipboard right away</span>
           <span className="settings-hint">Replaces the link on the clipboard as soon as it is copied.</span>
         </span>
-        <input
-          type="checkbox"
-          className="settings-switch"
+        <Switch
           aria-label="Also clean the clipboard right away"
           disabled={!settings.cleanLinks}
           checked={settings.cleanClipboardLinks}
-          onChange={(e) => void run({ cleanClipboardLinks: e.target.checked })}
+          onCheckedChange={(checked) => void run({ cleanClipboardLinks: checked })}
         />
       </label>
 
@@ -252,37 +239,23 @@ export default function Privacy({ settings, save }: SectionProps) {
         <label className="settings-label" htmlFor="max-items">
           Keep at most
         </label>
-        <select
+        <SettingsSelect
           id="max-items"
-          className="settings-select"
           value={settings.maxItems === null ? FOREVER : String(settings.maxItems)}
-          onChange={(e) => void run({ maxItems: toLimit(e.target.value) })}
-        >
-          {itemLimits.map((n) => (
-            <option key={n} value={String(n)}>
-              {n.toLocaleString()} items
-            </option>
-          ))}
-          <option value={FOREVER}>No limit</option>
-        </select>
+          options={[...itemLimits.map((n) => [String(n), `${n.toLocaleString()} items`] as const), [FOREVER, 'No limit'] as const]}
+          onChange={(v) => void run({ maxItems: toLimit(v) })}
+        />
       </div>
       <div className="settings-row">
         <label className="settings-label" htmlFor="max-age">
           Keep items for
         </label>
-        <select
+        <SettingsSelect
           id="max-age"
-          className="settings-select"
           value={settings.maxAgeDays === null ? FOREVER : String(settings.maxAgeDays)}
-          onChange={(e) => void run({ maxAgeDays: toLimit(e.target.value) })}
-        >
-          {ageLimits.map(([d, label]) => (
-            <option key={d} value={String(d)}>
-              {label}
-            </option>
-          ))}
-          <option value={FOREVER}>Forever</option>
-        </select>
+          options={[...ageLimits.map(([d, label]) => [String(d), label] as const), [FOREVER, 'Forever'] as const]}
+          onChange={(v) => void run({ maxAgeDays: toLimit(v) })}
+        />
       </div>
       <p className="settings-hint">Items on boards are always kept.</p>
 
@@ -291,19 +264,18 @@ export default function Privacy({ settings, save }: SectionProps) {
           <span className="settings-label">Clear history</span>
           <span className="settings-hint">{cleared ?? 'Removes every item that is not on a board.'}</span>
         </span>
-        <button type="button" className="settings-button danger" onClick={() => setConfirming(true)}>
+        <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
           Clear history…
-        </button>
+        </Button>
       </div>
-      {confirming && (
-        <ConfirmDialog
-          title="Clear history?"
-          message="Every item that is not on a board will be removed. This can't be undone."
-          confirmLabel="Clear history"
-          onConfirm={() => void clear()}
-          onCancel={() => setConfirming(false)}
-        />
-      )}
+      <Confirm
+        open={confirming}
+        title="Clear history?"
+        message="Every item that is not on a board will be removed. This can't be undone."
+        confirmLabel="Clear history"
+        onConfirm={() => void clear()}
+        onCancel={() => setConfirming(false)}
+      />
     </section>
   );
 }

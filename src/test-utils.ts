@@ -1,3 +1,5 @@
+import { screen } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import type { ItemSummary } from './types';
 
 /** Builds an ItemSummary for tests; `over` replaces any field. */
@@ -45,4 +47,10 @@ export function fakeLayout(height = 1000, width = 640): () => void {
     restore('clientWidth', prevWidth);
     proto.scrollTo = prevScrollTo;
   };
+}
+
+/** Picks `option` in the Radix select named `name`: clicks the combobox, then the option. */
+export async function pickOption(user: UserEvent, name: string | RegExp, option: string): Promise<void> {
+  await user.click(await screen.findByRole('combobox', { name }));
+  await user.click(await screen.findByRole('option', { name: option }));
 }

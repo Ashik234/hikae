@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { deleteBoard, listBoards, renameBoard, reorderBoards } from '../api';
 import type { Board } from '../types';
-import ConfirmDialog from './ConfirmDialog';
+import Confirm from '../components/Confirm';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export default function Boards() {
   const [boards, setBoards] = useState<Board[]>([]);
@@ -57,8 +59,8 @@ export default function Boards() {
         {boards.map((b, i) => (
           <li key={b.id} className="settings-list-row">
             {renaming?.id === b.id ? (
-              <input
-                className="settings-input"
+              <Input
+                className="h-8 text-sm md:text-sm"
                 aria-label={`New name for ${b.name}`}
                 value={renaming.name}
                 autoFocus
@@ -77,59 +79,63 @@ export default function Boards() {
             )}
             <span className="settings-button-row">
               {/* Pinned and Snippets can be renamed too: they are found by id, never by name. */}
-              <button
+              <Button
                 type="button"
-                className="settings-button small"
+                variant="outline"
+                size="sm"
                 aria-label={`Rename ${b.name}`}
                 onClick={() => setRenaming({ id: b.id, name: b.name })}
               >
                 Rename
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="settings-button small"
+                variant="outline"
+                size="sm"
                 aria-label={`Move ${b.name} up`}
                 disabled={i === 0}
                 onClick={() => move(i, -1)}
               >
                 ↑
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="settings-button small"
+                variant="outline"
+                size="sm"
                 aria-label={`Move ${b.name} down`}
                 disabled={i === boards.length - 1}
                 onClick={() => move(i, 1)}
               >
                 ↓
-              </button>
+              </Button>
               {!b.isSystem && (
-                <button
+                <Button
                   type="button"
-                  className="settings-button small danger"
+                  variant="destructive"
+                  size="sm"
                   aria-label={`Delete ${b.name}`}
                   onClick={() => setDeleting(b)}
                 >
                   Delete
-                </button>
+                </Button>
               )}
             </span>
           </li>
         ))}
       </ul>
-      {deleting && (
-        <ConfirmDialog
-          title={`Delete “${deleting.name}”?`}
-          message="The board is removed; its items stay in your history."
-          confirmLabel="Delete board"
-          onConfirm={() => {
-            const id = deleting.id;
-            setDeleting(null);
-            void run(() => deleteBoard(id));
-          }}
-          onCancel={() => setDeleting(null)}
-        />
-      )}
+      <Confirm
+        open={deleting !== null}
+        title={`Delete “${deleting?.name ?? ''}”?`}
+        message="The board is removed; its items stay in your history."
+        confirmLabel="Delete board"
+        onConfirm={() => {
+          if (!deleting) return;
+          const id = deleting.id;
+          setDeleting(null);
+          void run(() => deleteBoard(id));
+        }}
+        onCancel={() => setDeleting(null)}
+      />
     </section>
   );
 }

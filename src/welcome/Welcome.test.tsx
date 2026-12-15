@@ -74,7 +74,7 @@ afterEach(() => {
 
 test('welcome toggles merge over settings changed elsewhere', async () => {
   render(<Welcome />);
-  const autostart = await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ });
+  const autostart = await screen.findByRole('switch', { name: /Start Hikae when I sign in/ });
   // Settings window records a new shortcut meanwhile.
   await act(() => emit('settings-changed', { ...settings, hotkey: 'Control+Alt+K' }));
   await userEvent.click(autostart);
@@ -90,7 +90,7 @@ test('welcome toggles merge over settings changed elsewhere', async () => {
 test('welcome shows a save error', async () => {
   updateError = 'disk full';
   render(<Welcome />);
-  await userEvent.click(await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ }));
+  await userEvent.click(await screen.findByRole('switch', { name: /Start Hikae when I sign in/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
 });
 
@@ -100,8 +100,8 @@ test('welcome got it acknowledges with toggles', async () => {
   expect(await screen.findByText('Ctrl+Alt+V')).toBeInTheDocument();
   expect(screen.getByText(/Win\+Alt\+V is in use/)).toBeInTheDocument();
 
-  const links = await screen.findByRole('checkbox', { name: /Fetch link titles and icons/ });
-  const autostart = screen.getByRole('checkbox', { name: /Start Hikae when I sign in/ });
+  const links = await screen.findByRole('switch', { name: /Fetch link titles and icons/ });
+  const autostart = screen.getByRole('switch', { name: /Start Hikae when I sign in/ });
   expect(links).toBeChecked();
   expect(autostart).toBeChecked();
   await userEvent.click(links);
@@ -118,7 +118,7 @@ test('welcome got it acknowledges with toggles', async () => {
 test('welcome_keeps_value_and_shows_notice_when_not_saved', async () => {
   updateError = 'not-saved';
   render(<Welcome />);
-  const autostart = await screen.findByRole('checkbox', { name: /Start Hikae when I sign in/ });
+  const autostart = await screen.findByRole('switch', { name: /Start Hikae when I sign in/ });
   expect(autostart).toBeChecked();
   await userEvent.click(autostart);
   expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();

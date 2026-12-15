@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import type { Board, Settings as SettingsModel, UiInfo } from '../types';
+import { pickOption } from '../test-utils';
 import Settings from './Settings';
 
 type Call = { cmd: string; args: Record<string, unknown> };
@@ -119,13 +120,22 @@ afterEach(() => {
   clearMocks();
 });
 
+/** Opens a select, reads its option labels, closes it again. */
+const optionLabels = async (user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement) => {
+  await user.click(trigger);
+  const labels = (await screen.findAllByRole('option')).map((o) => o.textContent);
+  await user.keyboard('{Escape}');
+  await vi.waitFor(() => expect(screen.queryByRole('option')).not.toBeInTheDocument());
+  return labels;
+};
+
 const openSection = async (name: string) => {
   await userEvent.click(await screen.findByRole('button', { name }));
 };
 
 test('settings toggling link fetch calls updateSettings', async () => {
   render(<Settings />);
-  const toggle = await screen.findByRole('checkbox', { name: /Fetch link titles and icons/ });
+  const toggle = await screen.findByRole('switch', { name: /Fetch link titles and icons/ });
   expect(toggle).toBeChecked();
   await userEvent.click(toggle);
   await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, fetchLinkMeta: false }));
@@ -135,9 +145,8 @@ test('settings toggling link fetch calls updateSettings', async () => {
 test('choosing_near_cursor_clears_saved_spot', async () => {
   render(<Settings />);
   const select = await screen.findByRole('combobox', { name: 'Popup opens' });
-  expect(select).toHaveValue('remembered');
-  expect(within(select).getByRole('option', { name: 'Where I last moved it' })).toBeInTheDocument();
-  await userEvent.selectOptions(select, 'Near the text cursor');
+  expect(select).toHaveTextContent('Where I last moved it');
+  await pickOption(userEvent.setup(), 'Popup opens', 'Near the text cursor');
   await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, popupPlacement: 'cursor', popupPos: null }));
 });
 
@@ -230,24 +239,27 @@ test('shift-only and Tab presses are never recorded as the shortcut', async () =
 test('retention forever sends null', async () => {
   render(<Settings />);
   await openSection('Privacy');
-  await userEvent.selectOptions(await screen.findByLabelText('Keep at most'), 'forever');
+  await screen.findByRole('combobox', { name: 'Keep at most' });
+  await pickOption(userEvent.setup(), 'Keep at most', 'No limit');
   await vi.waitFor(() => expect(lastUpdate()?.maxItems).toBeNull());
   expect(lastUpdate()?.maxAgeDays).toBe(30);
 
-  await userEvent.selectOptions(screen.getByLabelText('Keep items for'), 'forever');
+  await pickOption(userEvent.setup(), 'Keep items for', 'Forever');
   await vi.waitFor(() => expect(lastUpdate()?.maxAgeDays).toBeNull());
   expect(lastUpdate()?.maxItems).toBeNull();
 });
 
 test('privacy_secrets_section', async () => {
+  const user = userEvent.setup();
   render(<Settings />);
   await openSection('Privacy');
   expect(await screen.findByRole('heading', { name: 'Secrets' })).toBeInTheDocument();
-  const toggle = screen.getByRole('checkbox', { name: 'Hide and delete secrets' });
+  const toggle = screen.getByRole('switch', { name: 'Hide and delete secrets' });
   expect(toggle).toBeChecked();
   const select = screen.getByRole('combobox', { name: 'Delete after' });
   expect(select).toBeEnabled();
-  expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+  expect(select).toHaveTextContent('10 minutes');
+  expect(await optionLabels(user, select)).toEqual([
     '1 minute',
     '5 minutes',
     '10 minutes',
@@ -255,11 +267,10 @@ test('privacy_secrets_section', async () => {
     '1 hour',
     'Never',
   ]);
-  expect(select).toHaveDisplayValue('10 minutes');
 
-  await userEvent.selectOptions(select, 'Never');
+  await pickOption(user, 'Delete after', 'Never');
   await vi.waitFor(() => expect(lastUpdate()?.secretTtlMinutes).toBeNull());
-  await userEvent.selectOptions(select, '1 hour');
+  await pickOption(user, 'Delete after', '1 hour');
   await vi.waitFor(() => expect(lastUpdate()?.secretTtlMinutes).toBe(60));
 
   await userEvent.click(toggle);
@@ -268,27 +279,21 @@ test('privacy_secrets_section', async () => {
 });
 
 test('quick_paste_section', async () => {
+  const user = userEvent.setup();
   uiInfoResult = { ...ui, quickPasteTaken: ['Control+Alt+3'] };
   render(<Settings />);
   const heading = await screen.findByRole('heading', { name: 'Quick paste' });
   expect(screen.getByText('Grab text shortcut').compareDocumentPosition(heading)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
-  const toggle = screen.getByRole('checkbox', { name: 'Paste board items with hotkeys' });
+  const toggle = screen.getByRole('switch', { name: 'Paste board items with hotkeys' });
   const board = screen.getByRole('combobox', { name: 'Board' });
   const keys = screen.getByRole('combobox', { name: 'Keys' });
   expect(toggle).not.toBeChecked();
   expect(board).toBeDisabled();
   expect(keys).toBeDisabled();
   // The board list loads after the section renders.
-  await vi.waitFor(() =>
-    expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Work']),
-  );
-  expect(within(keys).getAllByRole('option').map((o) => o.textContent)).toEqual([
-    'Ctrl+Alt+1–9',
-    'Ctrl+Shift+1–9',
-    'Alt+Shift+1–9',
-  ]);
+  await vi.waitFor(() => expect(board).toHaveTextContent('Pinned'));
   expect(await screen.findByText('Some keys are used by another app: Ctrl+Alt+3')).toBeInTheDocument();
 
   await userEvent.click(toggle);
@@ -296,12 +301,18 @@ test('quick_paste_section', async () => {
   await vi.waitFor(() => expect(keys).toBeEnabled());
   expect(board).toBeEnabled();
   expect(called('ui_info').length).toBeGreaterThan(1);
+  expect(await optionLabels(user, board)).toEqual(['Pinned', 'Work']);
+  expect(await optionLabels(user, keys)).toEqual([
+    'Ctrl+Alt+1–9',
+    'Ctrl+Shift+1–9',
+    'Alt+Shift+1–9',
+  ]);
 
-  await userEvent.selectOptions(board, 'Work');
+  await pickOption(user, 'Board', 'Work');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBe(2));
-  await userEvent.selectOptions(board, 'Pinned');
+  await pickOption(user, 'Board', 'Pinned');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBeNull());
-  await userEvent.selectOptions(keys, 'Alt+Shift+1–9');
+  await pickOption(user, 'Keys', 'Alt+Shift+1–9');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteKeys).toBe('altShift'));
 });
 
@@ -327,14 +338,13 @@ test('quick_paste_board_defaults_to_pinned_not_snippets', async () => {
   boardList = withSnippets;
   settings = { ...settings, quickPaste: true, quickPasteBoard: null };
   render(<Settings />);
+  const user = userEvent.setup();
   const board = await screen.findByRole('combobox', { name: 'Board' });
-  await vi.waitFor(() =>
-    expect(within(board).getAllByRole('option').map((o) => o.textContent)).toEqual(['Pinned', 'Snippets', 'Work']),
-  );
-  expect(board).toHaveValue('1');
-  await userEvent.selectOptions(board, 'Snippets');
+  await vi.waitFor(() => expect(board).toHaveTextContent('Pinned'));
+  expect(await optionLabels(user, board)).toEqual(['Pinned', 'Snippets', 'Work']);
+  await pickOption(user, 'Board', 'Snippets');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBe(2));
-  await userEvent.selectOptions(board, 'Pinned');
+  await pickOption(user, 'Board', 'Pinned');
   await vi.waitFor(() => expect(lastUpdate()?.quickPasteBoard).toBeNull());
 });
 
@@ -342,7 +352,7 @@ test('privacy_secrets_not_saved_keeps_value', async () => {
   updateError = 'not-saved';
   render(<Settings />);
   await openSection('Privacy');
-  const toggle = await screen.findByRole('checkbox', { name: 'Hide and delete secrets' });
+  const toggle = await screen.findByRole('switch', { name: 'Hide and delete secrets' });
   await userEvent.click(toggle);
   expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
   expect(toggle).not.toBeChecked();
@@ -411,7 +421,7 @@ test('About keeps Install available after an install failure', async () => {
 test('auto_install_toggle_saves_setting', async () => {
   render(<Settings />);
   await openSection('About');
-  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  const toggle = await screen.findByRole('switch', { name: 'Install updates automatically' });
   await vi.waitFor(() => expect(toggle).toBeChecked());
   await userEvent.click(toggle);
   await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, autoInstallUpdates: false }));
@@ -422,7 +432,7 @@ test('auto_install_toggle_keeps_value_and_shows_notice_when_not_saved', async ()
   updateError = 'not-saved';
   render(<Settings />);
   await openSection('About');
-  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  const toggle = await screen.findByRole('switch', { name: 'Install updates automatically' });
   await vi.waitFor(() => expect(toggle).toBeChecked());
   await userEvent.click(toggle);
   expect(await screen.findByText(NOTICE)).toBeInTheDocument();
@@ -435,7 +445,7 @@ test('About: with automatic installs off a check only reports the update', async
   render(<Settings />);
   await openSection('About');
   await vi.waitFor(() =>
-    expect(screen.getByRole('checkbox', { name: 'Install updates automatically' })).not.toBeChecked(),
+    expect(screen.getByRole('switch', { name: 'Install updates automatically' })).not.toBeChecked(),
   );
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   expect(await screen.findByText('Hikae 0.2.0 is available.')).toBeInTheDocument();
@@ -449,7 +459,7 @@ test('About: unticking automatic installs while a check runs keeps the update fr
   checkGate = new Promise<void>((r) => (release = r));
   render(<Settings />);
   await openSection('About');
-  const toggle = await screen.findByRole('checkbox', { name: 'Install updates automatically' });
+  const toggle = await screen.findByRole('switch', { name: 'Install updates automatically' });
   await vi.waitFor(() => expect(toggle).toBeChecked());
   await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   await userEvent.click(toggle);
@@ -480,7 +490,7 @@ test('shows_not_saved_notice_on_open_when_cannot_save', async () => {
 test('shows_notice_when_save_returns_not_saved_and_keeps_value', async () => {
   updateError = 'not-saved';
   render(<Settings />);
-  const toggle = await screen.findByRole('checkbox', { name: /Fetch link titles and icons/ });
+  const toggle = await screen.findByRole('switch', { name: /Fetch link titles and icons/ });
   expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   await userEvent.click(toggle);
   expect(await screen.findByText(NOTICE)).toBeInTheDocument();
@@ -527,8 +537,8 @@ test('privacy_links_section', async () => {
   render(<Settings />);
   await openSection('Privacy');
   expect(await screen.findByRole('heading', { name: 'Links' })).toBeInTheDocument();
-  const clean = screen.getByRole('checkbox', { name: 'Clean tracking from links' });
-  const now = screen.getByRole('checkbox', { name: 'Also clean the clipboard right away' });
+  const clean = screen.getByRole('switch', { name: 'Clean tracking from links' });
+  const now = screen.getByRole('switch', { name: 'Also clean the clipboard right away' });
   expect(clean).toBeChecked();
   expect(now).not.toBeChecked();
   expect(now).toBeEnabled();
@@ -537,15 +547,85 @@ test('privacy_links_section', async () => {
   await vi.waitFor(() => expect(lastUpdate()?.cleanClipboardLinks).toBe(true));
   await userEvent.click(clean);
   await vi.waitFor(() => expect(lastUpdate()?.cleanLinks).toBe(false));
-  await vi.waitFor(() => expect(screen.getByRole('checkbox', { name: 'Also clean the clipboard right away' })).toBeDisabled());
+  await vi.waitFor(() => expect(screen.getByRole('switch', { name: 'Also clean the clipboard right away' })).toBeDisabled());
 });
 
 test('privacy_links_not_saved_keeps_value', async () => {
   updateError = 'not-saved';
   render(<Settings />);
   await openSection('Privacy');
-  const clean = await screen.findByRole('checkbox', { name: 'Clean tracking from links' });
+  const clean = await screen.findByRole('switch', { name: 'Clean tracking from links' });
   await userEvent.click(clean);
   expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
   expect(clean).not.toBeChecked();
+});
+
+test('every_dropdown_renders_its_current_choice', async () => {
+  settings = { ...base, secretTtlMinutes: null, maxItems: null, maxAgeDays: null, quickPaste: true, quickPasteBoard: null };
+  render(<Settings />);
+  const board = await screen.findByRole('combobox', { name: 'Board' });
+  await vi.waitFor(() => expect(board).toHaveTextContent('Pinned'));
+  expect(screen.getByRole('combobox', { name: 'Keys' })).toHaveTextContent('Ctrl+Alt+1–9');
+  expect(screen.getByRole('combobox', { name: 'Theme' })).toHaveTextContent('Same as Windows');
+  await openSection('Privacy');
+  expect(await screen.findByRole('combobox', { name: 'Delete after' })).toHaveTextContent('Never');
+  expect(screen.getByRole('combobox', { name: 'Keep at most' })).toHaveTextContent('No limit');
+  expect(screen.getByRole('combobox', { name: 'Keep items for' })).toHaveTextContent('Forever');
+});
+
+test('none_choices_save_null', async () => {
+  const user = userEvent.setup();
+  render(<Settings />);
+  await openSection('Privacy');
+  await screen.findByRole('combobox', { name: 'Delete after' });
+  await pickOption(user, 'Delete after', 'Never');
+  await vi.waitFor(() => expect(lastUpdate()?.secretTtlMinutes).toBeNull());
+  await pickOption(user, 'Keep at most', 'No limit');
+  await vi.waitFor(() => expect(lastUpdate()?.maxItems).toBeNull());
+  await pickOption(user, 'Keep items for', 'Forever');
+  await vi.waitFor(() => expect(lastUpdate()?.maxAgeDays).toBeNull());
+});
+
+test('quick_board_before_boards_load', async () => {
+  boardList = [];
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  settings = { ...base, quickPaste: true };
+  render(<Settings />);
+  const board = await screen.findByRole('combobox', { name: 'Board' });
+  expect(board).toBeInTheDocument();
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
+});
+
+test('clear_history_dialog_focus_and_esc', async () => {
+  const user = userEvent.setup();
+  render(<Settings />);
+  await openSection('Privacy');
+  await user.click(await screen.findByRole('button', { name: 'Clear history…' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(screen.getByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
+  expect(called('clear_history')).toHaveLength(0);
+});
+
+test('every_switch_saves', async () => {
+  const user = userEvent.setup();
+  render(<Settings />);
+  const flip = async (name: string | RegExp, field: keyof SettingsModel) => {
+    const sw = await screen.findByRole('switch', { name });
+    const before = settings[field];
+    await user.click(sw);
+    await vi.waitFor(() => expect(lastUpdate()?.[field]).toBe(!before));
+  };
+  await flip('Paste board items with hotkeys', 'quickPaste');
+  await flip(/Start Hikae when I sign in/, 'autostart');
+  await flip(/Fetch link titles and icons/, 'fetchLinkMeta');
+  await openSection('Privacy');
+  await flip('Hide and delete secrets', 'hideSecrets');
+  await flip('Also clean the clipboard right away', 'cleanClipboardLinks');
+  await flip('Clean tracking from links', 'cleanLinks');
+  await openSection('About');
+  await flip('Install updates automatically', 'autoInstallUpdates');
 });
