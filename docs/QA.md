@@ -634,3 +634,17 @@ The first-run tour in the popup. Tick them after installing the build.
 - [ ] **Link and plain buttons**: Settings › About's "Check for updates" and "Third-party licenses", the tour's Skip, and the search bar and image viewer buttons have no grey box behind them in light and dark themes.
 - [ ] **Settings scroll**: scroll down in General, then open Privacy, Boards and About. Each one starts at its top.
 - [ ] **Pause recording**: Settings › Privacy says "On: every copy is saved to your history." with no Resume button. After Pause 5 min it shows the end time, says new copies are not saved, and offers Resume.
+
+## What's new batch owner checks
+
+The What's new card after an update. Tick them after installing the build. A dev build reports the last published version, so a new profile in a dev build does see the next release's card; check the new-profile line on the installed build.
+
+- [ ] **Existing install after the update**: the first popup open runs the tour; right after Done (or Esc) the What's new card shows in the same popup open.
+- [ ] **New profile**: the tour runs after the first copy and the card never shows.
+- [ ] **Closing**: Got it, Enter on Got it and Esc each close it for good; it does not come back on the next open.
+- [ ] **Click away**: click outside the popup while the card shows, then reopen. The card shows again.
+- [ ] **Show me**: appears only for changes in the popup; it outlines the control, and Back to list returns. Changes elsewhere show where they live.
+- [ ] **Held keys**: hold Enter on the tour's Done: the card opens and stays. Hold Enter on Got it: nothing is pasted. Hold Esc: the popup stays open.
+- [ ] **Keyboard**: while the card shows, letters and arrows do nothing to the popup; Tab moves between the card's buttons only.
+- [ ] **Settings › About**: lists "What's new in this version" with the same notes.
+- [ ] **Themes**: light, dark and system, on this PC's backdrop. The card and its dim are readable.

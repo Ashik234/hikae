@@ -18,6 +18,7 @@ let settingsGate: Promise<void> | null;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
 let boardList: Board[];
 let pauseInfo: { paused: boolean; until: number | null };
+let appVersion: string;
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
@@ -77,6 +78,7 @@ beforeEach(() => {
   settingsGate = null;
   updateCheck = { info: null, error: null };
   pauseInfo = { paused: false, until: null };
+  appVersion = '0.1.0';
   boardList = [
     { id: 1, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 2 },
     { id: 2, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 },
@@ -112,7 +114,7 @@ beforeEach(() => {
         case 'set_tour_seen':
           return tourError ? Promise.reject(tourError) : null;
         case 'plugin:app|version':
-          return '0.1.0';
+          return appVersion;
         default:
           return null;
       }
@@ -405,6 +407,22 @@ test('privacy_secrets_not_saved_keeps_value', async () => {
   expect(await screen.findByText("Settings couldn't be saved. Your changes apply until Hikae restarts.")).toBeInTheDocument();
   expect(toggle).not.toBeChecked();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test("About: lists What's new for the running version", async () => {
+  appVersion = '0.1.5';
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByRole('heading', { name: "What's new in this version" })).toBeInTheDocument();
+  expect(screen.getByText('Tour of Hikae.')).toBeInTheDocument();
+  expect(screen.getByText(/^Also fixed:/)).toBeInTheDocument();
+});
+
+test("About: no What's new without notes for the version", async () => {
+  render(<Settings />);
+  await openSection('About');
+  await screen.findByText('version 0.1.0');
+  expect(screen.queryByRole('heading', { name: "What's new in this version" })).toBeNull();
 });
 
 test('About: check for updates reports up to date and not configured', async () => {

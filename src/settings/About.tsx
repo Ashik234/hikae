@@ -4,7 +4,27 @@ import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLice
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import type { UiInfo, UpdateResult } from '../types';
+import { notesFor } from '../whatsNew/notes';
 import type { SectionProps } from './Settings';
+
+/** The What's new notes of the running version, when it has any. */
+function WhatsNew({ version }: { version: string | null }) {
+  const notes = version ? notesFor(version) : null;
+  if (!notes) return null;
+  return (
+    <>
+      <h3>What&apos;s new in this version</h3>
+      <ul className="settings-notes">
+        {notes.changes.map((c) => (
+          <li key={c.title}>
+            <strong>{c.title}.</strong> {c.text}
+          </li>
+        ))}
+      </ul>
+      {notes.fixes && <p className="settings-hint">Also fixed: {notes.fixes}</p>}
+    </>
+  );
+}
 
 export const OCR_HINT = 'Add a language with OCR support in Settings → Time & language → Language';
 
@@ -112,6 +132,7 @@ export default function About({
         <strong>Hikae</strong> {version && <span className="settings-hint">version {version}</span>}
       </p>
       <p className="settings-hint">A copy kept for later.</p>
+      <WhatsNew version={version} />
 
       <h3>Updates</h3>
       <p>

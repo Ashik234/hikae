@@ -41,6 +41,11 @@ Nobody else (including tooling or assistants) should generate, see or handle thi
 
 ## Making a release
 
+Before you start, write the What's new notes for the new version in
+`src/whatsNew/notes.ts` (newest first; a `target` only for controls in the popup). Users
+see them once, on the first popup open after the update, and in Settings › About. Skip
+it for a release with nothing to tell users.
+
 1. Bump the version in all three places, to the same value:
    `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`
    (and run a build or `cargo check` once so `Cargo.lock` follows).

@@ -192,6 +192,16 @@ kbd {
   gap: 6px;
 }
 
+.settings-notes {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+
+.settings-notes li + li {
+  margin-top: 4px;
+}
+
 .welcome {
   display: flex;
   flex-direction: column;
