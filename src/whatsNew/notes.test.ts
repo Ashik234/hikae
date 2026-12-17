@@ -44,6 +44,11 @@ describe('flatChanges', () => {
 });
 
 describe('WHATS_NEW', () => {
+  it('0.1.5 lists Send feedback in About', () => {
+    const c = notesFor('0.1.5')?.changes.find((x) => x.title === 'Send feedback');
+    expect(c?.where).toBe('Settings › About');
+  });
+
   it('is newest first, starts at 0.1.5 and every change says where it is', () => {
     expect(WHATS_NEW[0].version).toBe('0.1.5');
     expect(versions([...WHATS_NEW])).toEqual(versions(unseenReleases('0', WHATS_NEW)));

@@ -1225,6 +1225,18 @@ mod tests {
         assert!(url.ends_with("&hikae=0.1.5-beta%2B1&windows=a%26b%3Dc+d"), "{url}");
     }
 
+    /// GitHub prefills only fields whose id matches a query parameter of `feedback_url`.
+    #[test]
+    fn feedback_templates_exist_with_version_fields() {
+        for yml in [
+            include_str!("../../.github/ISSUE_TEMPLATE/bug_report.yml"),
+            include_str!("../../.github/ISSUE_TEMPLATE/idea.yml"),
+        ] {
+            assert!(yml.contains("id: hikae"));
+            assert!(yml.contains("id: windows"));
+        }
+    }
+
     #[test]
     fn windows_label_names_the_version() {
         use crate::popup::windows_label;

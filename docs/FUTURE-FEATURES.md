@@ -25,14 +25,17 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 In order, chosen 2026-12-17 with publishing Hikae for other people in mind. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next. Mockups of L3, L4, L5 and I10 were shown on the preview page on 2026-12-17.
 
-1. **L5 — Feedback path.** "Report a bug" and "Suggest an idea" in Settings › About open GitHub issue forms with the Hikae and Windows versions filled in; nothing from the history is sent. Issue templates for bugs and ideas. Small; can join the next release.
-2. **L4 — Privacy page.** One page: what Hikae keeps, where it lives, what is never stored, and the only two things that go online (link titles, update check) with how to turn each off. Linked from the README, the landing page and Settings › About.
-3. **L3 — Landing page.** GitHub Pages: hero with Download and the winget line, the existing demo, three feature cards, a privacy strip. Reuses `docs/media`.
-4. **I10 — Export and import.** A Backup section in Settings: export history, boards, snippets and settings to one password-encrypted file; import adds to or replaces the history. Masked secrets are left out. Solves moving to a new PC (the database key only works on the PC that made it).
+1. **L4 — Privacy page.** One page: what Hikae keeps, where it lives, what is never stored, and the only two things that go online (link titles, update check) with how to turn each off. Linked from the README, the landing page and Settings › About.
+2. **L3 — Landing page.** GitHub Pages: hero with Download and the winget line, the existing demo, three feature cards, a privacy strip. Reuses `docs/media`.
+3. **I10 — Export and import.** A Backup section in Settings: export history, boards, snippets and settings to one password-encrypted file; import adds to or replaces the history. Masked secrets are left out. Solves moving to a new PC (the database key only works on the PC that made it).
 
 ## Done in the tour batch (built 2026-12-17, version set at release)
 
 The owner checks are in `docs/QA.md`.
+
+### L5 — Feedback link: done
+- Settings › About › Feedback has Report a bug and Suggest an idea; each opens a GitHub issue form in the default browser with the Hikae and Windows versions filled in. Nothing from the history is sent.
+- The URL is built in Rust from a fixed base; the forms are `.github/ISSUE_TEMPLATE/bug_report.yml` and `idea.yml`.
 
 ### I20 — What's new card: done
 - After an update, the first popup open shows one card with that version's changes (after the tour when it runs); popup changes have Show me, others say where they live, and small fixes share one line. Esc or Got it closes it for good; new installs never see it.
@@ -216,7 +219,7 @@ Things that decide whether strangers install it and keep it, more than any singl
 | L2 | **winget** | `winget install Hikae` is how many Windows power users (Reddit's audience) install tools. |
 | L3 | **Demo GIF and landing page** | A 20-second GIF in the README (search a screenshot by its text, paste) and a one-page site on GitHub Pages. The post links there. |
 | L4 | **Privacy page** | One short page: everything stays on your PC, encrypted, no telemetry, no account. Reddit will ask. |
-| L5 | **Feedback path** | Issue templates (bug, idea) and a "Send feedback" link in Settings → About. |
+| L5 | **Feedback path** (done in the tour batch) | Issue templates (bug, idea) and a "Send feedback" link in Settings → About. |
 | L6 | **First-run polish** | A 3-step welcome showing the shortcut, search-in-images and boards; checked on a clean Windows 10 and 11 install, high-DPI and two monitors. |
 
 ## Other backlogs

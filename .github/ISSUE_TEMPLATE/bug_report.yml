@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in Hikae doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please don't paste anything private (passwords, personal text or screenshots of your history).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect
+  - type: input
+    id: hikae
+    attributes:
+      label: Hikae version
+      description: Settings › About shows it.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: For example "Windows 11 (build 22631)".
+    validations:
+      required: true

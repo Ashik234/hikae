@@ -1,0 +1,23 @@
+name: Idea
+description: Suggest something that would make Hikae better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What are you trying to do, and what gets in the way today?
+  - type: input
+    id: hikae
+    attributes:
+      label: Hikae version
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version

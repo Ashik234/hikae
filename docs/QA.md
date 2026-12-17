@@ -648,3 +648,12 @@ The What's new card after an update. Tick them after installing the build. A dev
 - [ ] **Keyboard**: while the card shows, letters and arrows do nothing to the popup; Tab moves between the card's buttons only.
 - [ ] **Settings › About**: lists "What's new in this version" with the same notes.
 - [ ] **Themes**: light, dark and system, on this PC's backdrop. The card and its dim are readable.
+
+## Feedback batch owner checks
+
+Settings › About › Feedback. The issue forms only appear once `.github/ISSUE_TEMPLATE` is on GitHub's `main`; before that GitHub shows a blank issue.
+
+- [ ] **Report a bug**: opens the bug form in the default browser with Hikae version and Windows version filled in (e.g. "Windows 10 (build 19045)").
+- [ ] **Suggest an idea**: opens the idea form with both versions filled in.
+- [ ] **Nothing private**: the address holds only template, hikae and windows.
+- [ ] **No browser**: if the browser can't start, About says "Couldn't open the browser." and Hikae keeps running.
