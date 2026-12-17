@@ -631,3 +631,5 @@ The first-run tour in the popup. Tick them after installing the build.
 - [ ] **Top bar**: while the tour runs, the popup cannot be dragged by its top bar. This is intended: the whole popup is behind the tour.
 - [ ] **Display scaling**: at 125% and 150%, the cut-out and card line up with their controls.
 - [ ] **Popup show time**: the popup opens as fast as before once the tour is seen.
+- [ ] **Link and plain buttons**: Settings › About's "Check for updates" and "Third-party licenses", the tour's Skip, and the search bar and image viewer buttons have no grey box behind them in light and dark themes.
+- [ ] **Pause recording**: Settings › Privacy says "On: every copy is saved to your history." with no Resume button. After Pause 5 min it shows the end time, says new copies are not saved, and offers Resume.

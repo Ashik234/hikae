@@ -28,6 +28,13 @@
     border: 0 solid;
     font-family: inherit;
   }
+
+  /* Browsers paint buttons a grey face, which preflight would clear. Variants
+     without a bg-* class (link, ghost) must show the surface behind them. */
+  [data-slot="button"] {
+    background-color: transparent;
+    color: inherit;
+  }
 }
 
 /* shadcn's variable names mapped onto Hikae's tokens. Only --color-* here: the

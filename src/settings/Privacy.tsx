@@ -36,10 +36,10 @@ export function normalizeApp(input: string): string {
 const toLimit = (value: string): number | null => (value === FOREVER ? null : Number(value));
 
 function pauseText(info: PauseInfo | null): string {
-  if (!info?.paused) return 'Recording';
-  if (info.until === null) return 'Paused until you resume';
+  if (!info?.paused) return 'On: every copy is saved to your history.';
+  if (info.until === null) return 'Paused until you resume. New copies are not saved.';
   const time = new Date(info.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return `Paused until ${time}`;
+  return `Paused until ${time}. New copies are not saved.`;
 }
 
 function usePause() {
@@ -175,9 +175,11 @@ export default function Privacy({ settings, save }: SectionProps) {
         <Button type="button" variant="outline" onClick={() => void changePause(null)}>
           Pause until resumed
         </Button>
-        <Button type="button" variant="outline" disabled={!pause?.paused} onClick={() => void changePause(0)}>
-          Resume
-        </Button>
+        {pause?.paused && (
+          <Button type="button" variant="outline" onClick={() => void changePause(0)}>
+            Resume
+          </Button>
+        )}
       </div>
 
       <h3>Secrets</h3>

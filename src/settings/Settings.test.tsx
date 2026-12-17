@@ -17,6 +17,7 @@ let checkGate: Promise<void> | null;
 let settingsGate: Promise<void> | null;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
 let boardList: Board[];
+let pauseInfo: { paused: boolean; until: number | null };
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
@@ -74,6 +75,7 @@ beforeEach(() => {
   checkGate = null;
   settingsGate = null;
   updateCheck = { info: null, error: null };
+  pauseInfo = { paused: false, until: null };
   boardList = [
     { id: 1, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 2 },
     { id: 2, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 },
@@ -101,7 +103,7 @@ beforeEach(() => {
         case 'last_update_result':
           return lastResult;
         case 'pause_status':
-          return { paused: false, until: null };
+          return pauseInfo;
         case 'list_boards':
           return boardList;
         case 'clear_history':
@@ -185,6 +187,21 @@ test('ignore list add/remove', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Remove keepass.exe' }));
   await vi.waitFor(() => expect(lastUpdate()?.ignoreApps).toEqual(['1password.exe', 'slack.exe']));
   await vi.waitFor(() => expect(screen.queryByText('keepass.exe')).not.toBeInTheDocument());
+});
+
+test('pause recording says what recording means', async () => {
+  render(<Settings />);
+  await openSection('Privacy');
+  expect(await screen.findByText('On: every copy is saved to your history.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+});
+
+test('pause recording while paused offers Resume', async () => {
+  pauseInfo = { paused: true, until: null };
+  render(<Settings />);
+  await openSection('Privacy');
+  expect(await screen.findByText('Paused until you resume. New copies are not saved.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
 });
 
 test('clear history requires confirmation', async () => {
