@@ -18,6 +18,7 @@ import { useTour, useTourStore } from './tour/tourState';
 import { useDragSave } from './useDragSave';
 import { useKeyboard } from './useKeyboard';
 import ImageViewer from './viewer/ImageViewer';
+import { useWhatsNew, useWhatsNewStore } from './whatsNew/whatsNewState';
 import '../styles/popup.css';
 import '../styles/viewer.css';
 
@@ -81,6 +82,7 @@ export default function Popup() {
   useDragSave();
   useMinuteClock();
   useTour();
+  useWhatsNew();
   const searching = usePopupStore((s) => s.query !== '');
   const viewerOpen = usePopupStore((s) => s.viewerOpen);
   const touring = useTourStore((s) => s.step !== null);
@@ -106,7 +108,7 @@ export default function Popup() {
     keep(
       onPopupShown(() => {
         playOpening(rootRef.current);
-        if (useTourStore.getState().step === null) inputRef.current?.focus();
+        if (useTourStore.getState().step === null && !useWhatsNewStore.getState().open) inputRef.current?.focus();
         loadCollect();
         loadQueue();
       }),
