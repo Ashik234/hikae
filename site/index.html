@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com">
+    <meta name="referrer" content="no-referrer">
+    <title>Hikae — a clipboard manager for Windows</title>
+    <meta name="description" content="A free clipboard manager for Windows 10 and 11. Find anything you copied, even the text inside screenshots. Everything stays on your PC, encrypted.">
+    <link rel="icon" href="hikae-seal.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="download.js"></script>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="#top" aria-label="Hikae, top of page">
+        <img src="hikae-seal.svg" width="36" height="36" alt="">
+        <b>Hikae</b>
+      </a>
+      <nav aria-label="Site">
+        <a href="#features">Features</a>
+        <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/Ashik234/hikae">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <h1>A copy kept for later.</h1>
+        <p class="lead">A free clipboard manager for Windows 10 and 11. Find anything you copied, even the text inside screenshots. Everything stays on your PC, encrypted.</p>
+        <p>
+          <a id="download" class="download" href="https://github.com/Ashik234/hikae/releases/latest">Download for Windows</a>
+        </p>
+        <p id="download-info" class="small" aria-live="polite"></p>
+        <p class="small">Free and open source · Windows 10 and 11</p>
+        <p class="note">
+          The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
+          <b>More info</b>, then <b>Run anyway</b>. It installs for your user only; no admin rights needed.
+        </p>
+      </section>
+
+      <section class="demo">
+        <video src="media/hikae-demo.mp4" poster="media/01-popup-overview.png" muted loop autoplay playsinline
+          aria-label="Hikae demo: the popup opens, arrows through the history, a search for INV-2041 finds an invoice screenshot by its text and opens it with the matches boxed, three items are Ctrl+clicked for the paste queue, and a link preview shows its trackers removed"></video>
+      </section>
+
+      <section id="features" class="features" aria-label="Features">
+        <article class="card">
+          <h2>Find anything</h2>
+          <p>Search text, link titles and the words inside screenshots. The text is read offline, by the OCR built into Windows.</p>
+        </article>
+        <article class="card">
+          <h2>Keep what you reuse</h2>
+          <p>Boards, snippets with <code>{date}</code> and <code>{clipboard}</code>, and a shelf of what you paste most.</p>
+        </article>
+        <article class="card">
+          <h2>Paste faster</h2>
+          <p>Paste plain, paste several in order, or paste a board item with Ctrl+Alt+1–9 (turn it on in Settings).</p>
+        </article>
+      </section>
+
+      <section class="privacy" aria-label="Privacy">
+        <p>No account, no telemetry. Your history is encrypted on your PC and never uploaded.</p>
+        <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Read the privacy page</a>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <a href="https://github.com/Ashik234/hikae/releases">Releases</a>
+      <a href="https://github.com/Ashik234/hikae/issues/new?template=bug_report.yml">Report a bug</a>
+      <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/Ashik234/hikae/blob/main/LICENSE">License (MIT)</a>
+      <a href="https://github.com/Ashik234/hikae">Source on GitHub</a>
+    </footer>
+  </body>
+</html>
