@@ -24,7 +24,7 @@ Only on your PC, in your Windows user profile:
 
 | Folder | What is in it |
 |---|---|
-| `%LOCALAPPDATA%\Hikae` | The history (`hikae.db`, including images and the search index) and its key (`db.key`) |
+| `%LOCALAPPDATA%\Hikae` | The history (`hikae.db`, including images and the search index) and its key (`db.key`). Hikae itself is installed here too. |
 | `%APPDATA%\Hikae` | `settings.json` |
 | `%LOCALAPPDATA%\dev.hikae.app` | Logs and the window's browser cache |
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openFeedback, openLicenses } from '../api';
+import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openFeedback, openLicenses, openPrivacy } from '../api';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import type { UiInfo, UpdateResult } from '../types';
@@ -224,6 +224,16 @@ export default function About({
             : `Not available on this PC. ${OCR_HINT}.`}
         </p>
       )}
+
+      <h3>Privacy</h3>
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto p-0"
+        onClick={() => void openPrivacy().catch(console.error)}
+      >
+        How Hikae handles your data
+      </Button>
 
       <h3>Licenses</h3>
       <Button

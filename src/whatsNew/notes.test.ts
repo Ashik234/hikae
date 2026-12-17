@@ -44,6 +44,12 @@ describe('flatChanges', () => {
 });
 
 describe('WHATS_NEW', () => {
+  it('0.1.5 lists the privacy page and the update-check switch in About', () => {
+    const where = (t: string) => notesFor('0.1.5')?.changes.find((x) => x.title === t)?.where;
+    expect(where('Privacy page')).toBe('Settings › About');
+    expect(where('Update checks can be turned off')).toBe('Settings › About');
+  });
+
   it('0.1.5 lists Send feedback in About', () => {
     const c = notesFor('0.1.5')?.changes.find((x) => x.title === 'Send feedback');
     expect(c?.where).toBe('Settings › About');

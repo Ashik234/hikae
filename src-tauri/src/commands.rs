@@ -621,15 +621,27 @@ pub async fn open_settings(app: AppHandle) {
 }
 
 pub const LICENSES_URL: &str = "https://github.com/Ashik234/hikae/blob/main/THIRD_PARTY_NOTICES.md";
+pub const PRIVACY_URL: &str = "https://github.com/Ashik234/hikae/blob/main/PRIVACY.md";
+
+/// Opens one of the fixed pages above in the default browser. Only constants reach it.
+fn open_fixed_url(url: &'static str) -> Result<(), String> {
+    std::process::Command::new(explorer_exe())
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
 
 /// Opens the third-party licenses page in the default browser (a fixed URL only).
 #[tauri::command]
 pub fn open_licenses() -> Result<(), String> {
-    std::process::Command::new(explorer_exe())
-        .arg(LICENSES_URL)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    open_fixed_url(LICENSES_URL)
+}
+
+/// Opens the privacy page (`PRIVACY.md` on GitHub) in the default browser.
+#[tauri::command]
+pub fn open_privacy() -> Result<(), String> {
+    open_fixed_url(PRIVACY_URL)
 }
 
 pub const FEEDBACK_URL: &str = "https://github.com/Ashik234/hikae/issues/new";
@@ -1235,6 +1247,11 @@ mod tests {
             assert!(yml.contains("id: hikae"));
             assert!(yml.contains("id: windows"));
         }
+    }
+
+    #[test]
+    fn privacy_url_is_the_repo_page() {
+        assert_eq!(super::PRIVACY_URL, "https://github.com/Ashik234/hikae/blob/main/PRIVACY.md");
     }
 
     /// Every switch the privacy page sends people to must exist under that name.

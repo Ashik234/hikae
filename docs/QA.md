@@ -657,3 +657,14 @@ Settings › About › Feedback. The issue forms only appear once `.github/ISSUE
 - [ ] **Suggest an idea**: opens the idea form with both versions filled in.
 - [ ] **Nothing private**: the address holds only template, hikae and windows.
 - [ ] **No browser**: if the browser can't start, About says "Couldn't open the browser." and Hikae keeps running.
+
+## Privacy batch owner checks
+
+PRIVACY.md and the update-check switch. The page only opens once `PRIVACY.md` is on GitHub's `main`.
+
+- [ ] **Privacy link**: Settings › About › How Hikae handles your data opens the page in the browser.
+- [ ] **Page is true**: every `Settings › …` path it names exists with that label; the three folders it lists exist on the installed build (`%LOCALAPPDATA%\Hikae`, `%APPDATA%\Hikae`, `%LOCALAPPDATA%\dev.hikae.app` with `logs`).
+- [ ] **Uninstall**: uninstalling leaves the folders, as the page says.
+- [ ] **Switch off**: turn off Check for updates automatically and leave Hikae running past 6 hours. The log shows no "no update available" or "update check failed" lines from that time. Check for updates in About still reports a result.
+- [ ] **Switch on again**: turn it back on (no restart). Within an hour the log shows a check.
+- [ ] **Existing install**: after updating, the switch is on.

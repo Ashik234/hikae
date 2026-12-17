@@ -430,6 +430,14 @@ test("About: no What's new without notes for the version", async () => {
   expect(screen.queryByRole('heading', { name: "What's new in this version" })).toBeNull();
 });
 
+test('About: How Hikae handles your data opens the privacy page', async () => {
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'How Hikae handles your data' }));
+  expect(called('open_privacy')).toHaveLength(1);
+});
+
 test('About: Feedback buttons open the bug and idea forms', async () => {
   render(<Settings />);
   await openSection('About');

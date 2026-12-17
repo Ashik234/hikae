@@ -109,6 +109,7 @@ export const acknowledgeWelcome = (fetchLinkMeta: boolean, autostart: boolean) =
 export const uiInfo = () => invoke<UiInfo>('ui_info');
 export const openSettings = () => invoke<void>('open_settings');
 export const openLicenses = () => invoke<void>('open_licenses');
+export const openPrivacy = () => invoke<void>('open_privacy');
 export const openFeedback = (kind: 'bug' | 'idea') => invoke<void>('open_feedback', { kind });
 
 export const checkUpdate = () => invoke<UpdateInfo | null>('check_update');

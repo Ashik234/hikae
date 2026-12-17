@@ -27,6 +27,12 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
       { title: "What's new", text: 'This card, after each update. The notes for your version are also in About.', where: 'Settings › About' },
       { title: 'Pause recording, explained', text: 'Shows whether new copies are being saved, and until when.', where: 'Settings › Privacy' },
       { title: 'Send feedback', text: 'Report a bug or suggest an idea; your Hikae and Windows versions are filled in.', where: 'Settings › About' },
+      { title: 'Privacy page', text: 'What Hikae keeps, where, and the only things that go online.', where: 'Settings › About' },
+      {
+        title: 'Update checks can be turned off',
+        text: 'Check for updates automatically, with Check for updates still there when you want it.',
+        where: 'Settings › About',
+      },
     ],
     fixes: 'link buttons in Settings › About are readable; each Settings section opens at its top.',
   },
