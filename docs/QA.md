@@ -616,3 +616,17 @@ The popup, image viewer, Settings and Welcome on shadcn/ui, plus the resizable t
 - [ ] **Look:** the popup still looks like Hikae (Segoe UI, blue accent, seal, pill on the selected row), not like a generic web app.
 - [ ] **Popup show time**: measure as in the existing show-time check, compare to the last recorded value; no regression beyond noise.
 - [ ] **Row tooltips while scrolling**: scroll a 1000-item history with a DevTools performance trace running: no long frames from row tooltips.
+
+## Tour batch owner checks
+
+The first-run tour in the popup. Tick them after installing the build.
+
+- [ ] **New profile**: the first popup with an empty history shows no tour; after one copy the next popup starts it at 1 / 8.
+- [ ] **Existing install after the update**: the first popup open starts the tour.
+- [ ] **Every step**: each step outlines the right control; the card never covers its control; the text shows your own hotkeys.
+- [ ] **Keyboard only**: use →, Enter, ←, Tab and Esc. Esc ends the tour and does not hide the popup; no other key does anything.
+- [ ] **Click elsewhere**: click outside the popup mid-tour, then reopen it. The tour resumes at the same step.
+- [ ] **Show the tour again**: Settings › General › Show the tour again. The next popup open starts at 1 / 8.
+- [ ] **Themes**: light, dark, acrylic and system. The popup is clearly dimmed, and the ring and card are readable.
+- [ ] **Display scaling**: at 125% and 150%, the cut-out and card line up with their controls.
+- [ ] **Popup show time**: the popup opens as fast as before once the tour is seen.

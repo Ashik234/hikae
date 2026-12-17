@@ -23,20 +23,15 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
-Chosen by the owner on 2026-12-11. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
+Nothing is queued. The owner picks the next item from the ideas below. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
 
-### U2 — First-run tour
-- **Why:** features such as Combine copies, Snippets, QR, Paste as and the paste queue are hard to discover; the owner did not recognise Combine copies when testing.
-- **What:**
-  - The first time the popup opens after install (or after an update that adds features), show a short, skippable step-by-step tour that points at the real controls: the hotkey, search and filters, Space to preview, Enter and Shift+Enter, boards, Combine copies, Snippets with placeholders, Ctrl+Q for QR, and Settings.
-  - Settings gets "Show the tour again".
-- **Open questions:**
-  - **Steps.** How many, and which. A separate short "What's new" tour after an update?
-  - **Where "seen" is stored** (settings.json).
-  - **Pointing at controls.** How a step points at a control inside the small popup window.
-  - **Keyboard.** The tour must work with the keyboard only.
-  - **Build order.** Build it on shadcn (U1) components, so U1 comes first or together.
-- **Size:** M.
+## Done in the tour batch (built 2026-12-17, version set at release)
+
+The owner checks are in `docs/QA.md`.
+
+### U2 — First-run tour: done
+- The first popup open after a copy (or after updating an existing install) starts an 8-step, keyboard-friendly tour that outlines the real controls and shows your own hotkeys; Esc ends it, and it resumes where it stopped if you click away.
+- Settings › General has "Show the tour again", which restarts it at step 1 on the next popup open.
 
 ## Done in v0.1.4: shadcn/ui batch (built 2026-12-15)
 
@@ -200,6 +195,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I17 | **Copied files** (done in v0.1.4) | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** (done in v0.1.4) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
+| I20 | **What's new tour** | After an update that adds features, a short tour of only the new controls. | S |
 
 ## Launch checklist (reference only)
 
@@ -216,4 +212,4 @@ Things that decide whether strangers install it and keep it, more than any singl
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks", the three "v0.1.3 owner checks" sections, and the "Tools batch", "Share batch" and "shadcn batch owner checks" sections (all three shipped in v0.1.4).
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks", the three "v0.1.3 owner checks" sections, and the "Tools batch", "Share batch" and "shadcn batch owner checks" sections (all three shipped in v0.1.4), and the "Tour batch owner checks" section (not released yet).

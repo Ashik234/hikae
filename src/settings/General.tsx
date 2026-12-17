@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { listBoards } from '../api';
+import { listBoards, setTourSeen } from '../api';
 import SettingsSelect from '../components/SettingsSelect';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -75,6 +75,7 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
   const [recordingKey, setRecordingKey] = useState<'hotkey' | 'grabHotkey' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
+  const [tourReset, setTourReset] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -91,6 +92,17 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
       await save(patch);
       setError(null);
     } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const showTour = async () => {
+    try {
+      await setTourSeen(false);
+      setTourReset(true);
+      setError(null);
+    } catch (e) {
+      setTourReset(false);
       setError(String(e));
     }
   };
@@ -298,6 +310,21 @@ export default function General({ settings, ui, save, refreshUi }: SectionProps)
           onCheckedChange={(checked) => void run({ fetchLinkMeta: checked })}
         />
       </label>
+
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="settings-label">Tour of Hikae</span>
+          <span className="settings-hint">A short walk through the popup&apos;s controls.</span>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => void showTour()}>
+          Show the tour again
+        </Button>
+      </div>
+      {tourReset && (
+        <p className="settings-notice" role="status">
+          The tour starts the next time you open Hikae.
+        </p>
+      )}
     </section>
   );
 }

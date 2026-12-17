@@ -12,6 +12,7 @@ let updateError: string | null;
 let uiInfoResult: UiInfo;
 let lastResult: unknown;
 let installFails = false;
+let tourError: string | null = null;
 let checkGate: Promise<void> | null;
 let settingsGate: Promise<void> | null;
 let updateCheck: { info: { version: string; notes: string } | null; error: string | null };
@@ -69,6 +70,7 @@ beforeEach(() => {
   uiInfoResult = ui;
   lastResult = { kind: 'idle' };
   installFails = false;
+  tourError = null;
   checkGate = null;
   settingsGate = null;
   updateCheck = { info: null, error: null };
@@ -104,6 +106,8 @@ beforeEach(() => {
           return boardList;
         case 'clear_history':
           return 3;
+        case 'set_tour_seen':
+          return tourError ? Promise.reject(tourError) : null;
         case 'plugin:app|version':
           return '0.1.0';
         default:
@@ -149,6 +153,22 @@ test('choosing_near_cursor_clears_saved_spot', async () => {
   expect(select).toHaveTextContent('Where I last moved it');
   await pickOption(userEvent.setup(), 'Popup opens', 'Near the text cursor');
   await vi.waitFor(() => expect(lastUpdate()).toEqual({ ...base, popupPlacement: 'cursor', popupPos: null }));
+});
+
+test('Show the tour again resets the tour', async () => {
+  render(<Settings />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Show the tour again' }));
+  await vi.waitFor(() => expect(called('set_tour_seen')).toHaveLength(1));
+  expect(called('set_tour_seen')[0].args).toEqual({ seen: false });
+  expect(await screen.findByText('The tour starts the next time you open Hikae.')).toBeInTheDocument();
+});
+
+test('Show the tour again reports a failure', async () => {
+  tourError = 'boom';
+  render(<Settings />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Show the tour again' }));
+  expect(await screen.findByText('boom')).toBeInTheDocument();
+  expect(screen.queryByText('The tour starts the next time you open Hikae.')).not.toBeInTheDocument();
 });
 
 test('ignore list add/remove', async () => {
