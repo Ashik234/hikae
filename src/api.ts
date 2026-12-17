@@ -90,6 +90,8 @@ export const updateSettings = (settings: Settings) => invoke<Settings>('update_s
 export const setViewerPanelWidth = (px: number) => invoke<void>('set_viewer_panel_width', { px });
 /** Stores whether the first-run tour has been seen; never touches other settings. */
 export const setTourSeen = (seen: boolean) => invoke<void>('set_tour_seen', { seen });
+/** The running app version. Same call as `getVersion()` without pulling `@tauri-apps/api/app` into the popup. */
+export const appVersion = () => invoke<string>('plugin:app|version');
 /** Stores the newest What's new notes the user closed; never touches other settings. */
 export const setWhatsNewSeen = (version: string) => invoke<void>('set_whats_new_seen', { version });
 /** `update_settings` rejects with this after applying a change it could not write to disk. */

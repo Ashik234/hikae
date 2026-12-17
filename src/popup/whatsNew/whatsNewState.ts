@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { getVersion } from '@tauri-apps/api/app';
 import { create } from 'zustand';
-import { getSettings, onPopupHidden, onSettingsChanged, setWhatsNewSeen } from '../../api';
+import { appVersion, getSettings, onPopupHidden, onSettingsChanged, setWhatsNewSeen } from '../../api';
 import { usePopupStore } from '../../store';
 import type { Settings } from '../../types';
 import { compareVersions, unseenReleases, WHATS_NEW, type WhatsNewRelease } from '../../whatsNew/notes';
@@ -92,7 +91,7 @@ export function useWhatsNew(): void {
     void getSettings()
       .then((s) => !cancelled && wn().syncSettings(s))
       .catch(console.error);
-    void getVersion()
+    void appVersion()
       .then((v) => !cancelled && wn().setVersion(v))
       .catch(console.error);
     keep(onSettingsChanged((s) => wn().syncSettings(s)));

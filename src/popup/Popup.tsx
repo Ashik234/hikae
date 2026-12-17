@@ -23,6 +23,7 @@ import '../styles/popup.css';
 import '../styles/viewer.css';
 
 const TourOverlay = lazy(() => import('./tour/TourOverlay'));
+const WhatsNewCard = lazy(() => import('./whatsNew/WhatsNewCard'));
 
 function SpaceHint({ searching }: { searching: boolean }) {
   const hint = (
@@ -93,6 +94,13 @@ export default function Popup() {
     wasTouring.current = touring;
   }, [touring]);
 
+  const whatsNewOpen = useWhatsNewStore((s) => s.open);
+  const wasWhatsNewOpen = useRef(false);
+  useEffect(() => {
+    if (wasWhatsNewOpen.current && !whatsNewOpen) inputRef.current?.focus();
+    wasWhatsNewOpen.current = whatsNewOpen;
+  }, [whatsNewOpen]);
+
   useEffect(() => {
     let cancelled = false;
     const loadCollect = () =>
@@ -155,6 +163,11 @@ export default function Popup() {
       {touring && (
         <Suspense fallback={null}>
           <TourOverlay />
+        </Suspense>
+      )}
+      {whatsNewOpen && (
+        <Suspense fallback={null}>
+          <WhatsNewCard />
         </Suspense>
       )}
     </div>
