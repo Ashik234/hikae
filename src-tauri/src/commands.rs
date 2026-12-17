@@ -632,6 +632,43 @@ pub fn open_licenses() -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+pub const FEEDBACK_URL: &str = "https://github.com/Ashik234/hikae/issues/new";
+
+/// The new-issue link for `kind` ("bug" or "idea"), with the Hikae and Windows versions as
+/// query parameters GitHub fills into the issue form's matching fields.
+pub fn feedback_url(kind: &str, hikae: &str, windows: &str) -> Result<String, String> {
+    let template = match kind {
+        "bug" => "bug_report.yml",
+        "idea" => "idea.yml",
+        _ => return Err("Unknown feedback kind.".to_string()),
+    };
+    url::Url::parse_with_params(FEEDBACK_URL, [("template", template), ("hikae", hikae), ("windows", windows)])
+        .map(|u| u.to_string())
+        .map_err(|e| e.to_string())
+}
+
+/// Opens a GitHub issue form in the default browser. The URL is built here from a fixed base;
+/// the webview passes only the kind. Nothing from the history is read or sent. Opened with
+/// `ShellExecuteW` "open" like `open_qr_link`, so no command line is built.
+#[tauri::command(async)]
+pub fn open_feedback(app: AppHandle, kind: String) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let windows = crate::popup::windows_label(crate::popup::windows_build());
+    let url = feedback_url(&kind, &app.package_info().version.to_string(), &windows)?;
+    // SAFETY: valid null-terminated strings that outlive the call; null parameters and directory.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    // Values above 32 mean success (documented ShellExecute contract).
+    let code = result.0 as usize;
+    if code > 32 {
+        Ok(())
+    } else {
+        log::warn!("open feedback kind={kind}: launch failed (code {code})");
+        Err("Couldn't open the browser.".to_string())
+    }
+}
+
 #[tauri::command(async)]
 pub fn clear_history(app: AppHandle, store: State<'_, Arc<Store>>) -> Result<usize, String> {
     let removed = store.clear_history().map_err(|e| e.to_string())?;
@@ -1158,6 +1195,44 @@ mod tests {
         for not_a_link in ["javascript:alert(1)", "ftp://x", "WIFI:T:nopass;S:cafe;;", "foo\nhttps://a.example/x", ""] {
             assert_eq!(qr_link(not_a_link), None, "{not_a_link:?}");
         }
+    }
+
+    #[test]
+    fn feedback_url_builds_the_issue_form_link() {
+        use super::feedback_url;
+        assert_eq!(
+            feedback_url("bug", "0.1.5", "Windows 11 (build 22631)").unwrap(),
+            "https://github.com/Ashik234/hikae/issues/new?template=bug_report.yml&hikae=0.1.5&windows=Windows+11+%28build+22631%29"
+        );
+        assert_eq!(
+            feedback_url("idea", "0.1.5", "Windows").unwrap(),
+            "https://github.com/Ashik234/hikae/issues/new?template=idea.yml&hikae=0.1.5&windows=Windows"
+        );
+    }
+
+    #[test]
+    fn feedback_url_rejects_other_kinds() {
+        use super::feedback_url;
+        for kind in ["", "Bug", "IDEA", "bug_report.yml", "bug ", "question"] {
+            assert!(feedback_url(kind, "0.1.5", "Windows").is_err(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn feedback_url_encodes_values() {
+        use super::feedback_url;
+        let url = feedback_url("bug", "0.1.5-beta+1", "a&b=c d").unwrap();
+        assert!(url.ends_with("&hikae=0.1.5-beta%2B1&windows=a%26b%3Dc+d"), "{url}");
+    }
+
+    #[test]
+    fn windows_label_names_the_version() {
+        use crate::popup::windows_label;
+        assert_eq!(windows_label(Some(22631)), "Windows 11 (build 22631)");
+        assert_eq!(windows_label(Some(22000)), "Windows 11 (build 22000)");
+        assert_eq!(windows_label(Some(21999)), "Windows 10 (build 21999)");
+        assert_eq!(windows_label(Some(19045)), "Windows 10 (build 19045)");
+        assert_eq!(windows_label(None), "Windows");
     }
 
     /// The link reaches ShellExecuteW: anything a command line could split on or smuggle a path

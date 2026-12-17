@@ -824,8 +824,17 @@ fn system_is_dark() -> bool {
     ui_color(UIColorType::Background).is_some_and(|c| u16::from(c.R) + u16::from(c.G) + u16::from(c.B) < 384)
 }
 
+/// "Windows 11 (build N)", "Windows 10 (build N)", or "Windows" when the build is unknown.
+pub(crate) fn windows_label(build: Option<u32>) -> String {
+    match build {
+        Some(b) if b >= WIN11_FIRST_BUILD => format!("Windows 11 (build {b})"),
+        Some(b) => format!("Windows 10 (build {b})"),
+        None => "Windows".to_string(),
+    }
+}
+
 /// `CurrentBuildNumber` from the registry (`GetVersionEx` lies to unmanifested apps).
-fn windows_build() -> Option<u32> {
+pub(crate) fn windows_build() -> Option<u32> {
     let mut buf = [0u16; 32];
     let mut bytes = size_of_val(&buf) as u32;
     let status = unsafe {

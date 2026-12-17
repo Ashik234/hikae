@@ -505,6 +505,7 @@ pub fn run() {
             commands::acknowledge_welcome,
             commands::open_settings,
             commands::open_licenses,
+            commands::open_feedback,
             commands::paste_item,
             commands::paste_item_as,
             commands::paste_original_link,
