@@ -4,28 +4,26 @@ Ideas the owner wants to build later. Each needs a design pass (brainstorm, then
 
 When new features are being discussed, start from this list.
 
-**Shipped:** v0.1.0 (first release), v0.1.1 (image viewer A1, movable popup, pause/settings/autostart fixes), v0.1.2 (B1 update toggle, B2 Settings gear and Ctrl+,), v0.1.3 (A3 select and copy text in screenshots; I15 grab text from the screen; I1 Paste as; I18 save image as file; OCR, viewer and paste fixes), v0.1.4 (I3 auto-hide secrets; I2 clean links; grab cancel, grab copy-failure note, store-open test and viewer fixes), v0.1.5 (I4 paste queue; I16 collect mode; I6 quick-paste hotkeys; five fixes Y1–Y5), then the tools batch (I7 filter by app, I8 colour tools, I12 JSON tools, I19 duplicate cleanup, plus fixes; version set at release), then the shadcn/ui batch (U1 popup, viewer, Settings and Welcome on shadcn/ui, resizable 340 px text panel; version set at release).
+**Shipped (published releases):**
+- **v0.1.0** (first release).
+- **v0.1.1:** image viewer A1, movable popup, pause/settings/autostart fixes.
+- **v0.1.2:** B1 update toggle, B2 Settings gear and Ctrl+,.
+- **v0.1.3** (2026-12-08): three planned batches in one release:
+  - A3 select and copy text in screenshots, I15 grab text from the screen, I1 Paste as, I18 save image as file, with OCR, viewer and paste fixes.
+  - The batch planned as "v0.1.4": I3 auto-hide secrets, I2 clean links, fixes X1–X4.
+  - The batch planned as "v0.1.5": I4 paste queue, I16 collect mode, I6 quick-paste hotkeys, fixes Y1–Y5.
+- **v0.1.4** (2026-12-15): three batches in one release:
+  - Tools batch: I7 filter by app, I8 colour tools, I12 JSON tools, I19 duplicate cleanup, plus fixes.
+  - Share batch: S1 copied files, S2 QR codes, S3 snippets, plus fixes W1–W4.
+  - shadcn/ui batch: U1 popup, viewer, Settings and Welcome on shadcn/ui, resizable 340 px text panel; Collect renamed to Combine copies, with styled tooltips.
 
-## Next versions (features only, 2026-12-05)
-
-1. **v0.1.3:** select and copy text in screenshots (A3), grab text from the screen (I15), Paste as (I1), and save image as file (I18). Done; one combined release, merged to `main` but not yet published.
-2. **v0.1.4:** auto-hide secrets (I3), clean links (I2) and 4 fixes. Done; one combined release.
-3. **v0.1.5:** paste queue (I4), collect mode (I16), quick-paste hotkeys (I6) and 5 fixes. Done; one combined release.
-4. Then the rest of the ideas, in the owner's order.
+The "v0.1.4" and "v0.1.5" headings further down are the names those batches had while planned; both shipped in the published v0.1.3. Batches are named while they are built, and the version is set at release (the last published version + 1).
 
 Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
-Chosen by the owner on 2026-12-11 for the next batch. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
-
-### Combine copies rename and tooltips: on `main`, version set at release
-- **Collect renamed to "Combine copies".** The bar explains itself ("copy text anywhere and it's added to one item", then "N copies joined into one item"), and the tray item and README follow.
-- **Styled tooltips** on the Combine copies and Settings buttons. These now use the shadcn Tooltip (U1 below); the old in-house `Tooltip` component is deleted.
-
-### U1 — Move the whole UI to shadcn/ui: done in this batch (version set at release)
-- The popup, image viewer, Settings and Welcome now use shadcn/ui (Radix) components in the Hikae look (the A + C look: Windows feel, `--accent`, compact 52 px rows), with real tooltips in place of `title` hints.
-- The viewer's OCR text panel is rebuilt: 340 px wide, resizable from 260 px to 50% of the window, and the width is remembered.
+Chosen by the owner on 2026-12-11. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
 
 ### U2 — First-run tour
 - **Why:** features such as Combine copies, Snippets, QR, Paste as and the paste queue are hard to discover; the owner did not recognise Combine copies when testing.
@@ -40,78 +38,90 @@ Chosen by the owner on 2026-12-11 for the next batch. Each still goes through br
   - **Build order.** Build it on shadcn (U1) components, so U1 comes first or together.
 - **Size:** M.
 
-## Done in the tools batch (built 2026-12-10, version set at release)
+## Done in v0.1.4: shadcn/ui batch (built 2026-12-15)
+
+The owner checks are in `docs/QA.md`.
+
+### U1 — Move the whole UI to shadcn/ui: done in v0.1.4
+- The popup, image viewer, Settings and Welcome now use shadcn/ui (Radix) components in the Hikae look (the A + C look: Windows feel, `--accent`, compact 52 px rows), with real tooltips in place of `title` hints.
+- The viewer's OCR text panel is rebuilt: 340 px wide, resizable from 260 px to 50% of the window, and the width is remembered.
+
+### Combine copies rename and tooltips: done in v0.1.4
+- **Collect renamed to "Combine copies".** The bar explains itself ("copy text anywhere and it's added to one item", then "N copies joined into one item"), and the tray item and README follow.
+- **Styled tooltips** on the Combine copies and Settings buttons, using the shadcn Tooltip; the old in-house `Tooltip` component is deleted.
+
+## Done in v0.1.4: tools batch (built 2026-12-10)
 
 Four features and four fixes. The owner checks are in `docs/QA.md`.
 
-### I7 — Filter by app: done in the tools batch (version set at release)
+### I7 — Filter by app: done in v0.1.4
 `app:chrome` in the search box limits results to that source app (prefix match, case-insensitive) and combines with other words. Clicking the app name in a row fills the search with `app:<name>` (only its first word when the name has a space); the right-click menu has "Show only from <app>".
 
-### I8 — Colour tools: done in the tools batch (version set at release)
+### I8 — Colour tools: done in v0.1.4
 Paste as HEX, RGB or HSL on colour items. The preview shows the three values and the WCAG contrast against white and black, with an AAA, AA, AA large or Fail badge.
 
-### I12 — JSON tools: done in the tools batch (version set at release)
+### I12 — JSON tools: done in v0.1.4
 Paste as Formatted JSON or Minified JSON on JSON items; key order is kept. The preview shows formatted JSON and code previews show a language label.
 
-### I19 — Duplicate cleanup: done in the tools batch (version set at release)
+### I19 — Duplicate cleanup: done in v0.1.4
 Copies that differ only in surrounding whitespace are one item; the newest copy's text wins. A row shows "×N", the preview says "Copied N times". A one-time background pass on the first start merges existing duplicates (board memberships kept). Truncated very large texts are left as they are.
 
-### Fixes: done in the tools batch
+### Fixes: done in v0.1.4 (tools batch)
 - The queue start retries when another app holds the clipboard.
 - Home/End work in the image viewer's text list.
 - Deleted history is overwritten on disk (SQLite `secure_delete`).
 - A flaky test was fixed.
 
-## Done in the share batch (built 2026-12-11, version set at release)
+## Done in v0.1.4: share batch (built 2026-12-11)
 
 Three features and four fixes. The owner checks are in `docs/QA.md`.
 
-### S1 — Copied files: done in the share batch (version set at release)
+### S1 — Copied files: done in v0.1.4
 Files copied in Explorer are kept as one item (a list of paths): Enter pastes them as files, Shift+Enter as paths, and Paste as offers Paths, Names and Paths in quotes. Right-click › Show in Explorer selects the file. Missing files fall back to pasting their paths.
 
-### S2 — QR codes: done in the share batch (version set at release)
+### S2 — QR codes: done in v0.1.4
 Show: the QR button or Ctrl+Q shows a text or link as a QR code to scan with a phone. Read: a QR code in a copied screenshot is read, its text is searchable, and the viewer shows it with Copy and Open (nothing opens by itself). Secrets in QR codes are masked.
 
-### S3 — Snippets: done in the share batch (version set at release)
+### S3 — Snippets: done in v0.1.4
 A built-in Snippets board. `{date}`, `{time}`, `{clipboard}` and `{cursor}` are filled when its items are pasted; `{{date}}` writes a literal `{date}`; Paste as › Without placeholders pastes the text as typed. The preview marks placeholders.
 
-### Fixes: done in the share batch
+### Fixes: done in v0.1.4 (share batch)
 - W1: the duplicate cleanup pass reads at most 8 MB of text per batch, so the store lock is never held long while hashing.
 - W2: the image viewer's per-line copy buttons are reachable by keyboard, with a visible focus ring.
 - W3: a relative or unusable `HIKAE_PROFILE_DIR` is rejected with a warning and the normal profile is used.
 - W4: file items in Paste all paste their paths; the queue pastes them as files.
 
-## Done in v0.1.5 (planned 2026-12-08, built 2026-12-08)
+## Done in v0.1.3: batch planned as "v0.1.5" (built 2026-12-08)
 
 Three features and five fixes. The owner checks are in `docs/QA.md`.
 
-### F1 — Paste queue (I4): done in v0.1.5
+### F1 — Paste queue (I4): done in v0.1.3
 Ctrl+click several items in the popup. Enter pastes them all joined by newlines (text only); Ctrl+Enter pastes them one by one, each Ctrl+V pasting the next item, using Windows delayed rendering. The tray shows "Paste queue 2 of 5". A copy from another app ends the queue. Queue writes never reach Hikae history or Win+V.
 
-### F2 — Collect mode (I16): done in v0.1.5
+### F2 — Collect mode (I16): done in v0.1.3
 Tray › Collect copies, or the popup's Collect button: each copy is added to one growing item, with a banner showing the count. Secrets are never added; Grab text never collects.
 
-### F3 — Quick-paste hotkeys (I6): done in v0.1.5
+### F3 — Quick-paste hotkeys (I6): done in v0.1.3
 Settings › General › Quick paste: global Ctrl+Alt+1–9 (or Ctrl+Shift, Alt+Shift) paste the first nine items of a board without opening the popup. Off by default.
 
-### Fixes: done in v0.1.5
+### Fixes: done in v0.1.3
 - **Y1** a link copied with a trailing newline is one item.
 - **Y2** a stray `&` left after cleaning a link is dropped.
 - **Y3** PGP private keys are masked.
 - **Y4** the viewer text panel works by keyboard.
 - **Y5** secret links are not findable by their page title.
 
-## Done in v0.1.4 (planned 2026-12-05, built 2026-12-08)
+## Done in v0.1.3: batch planned as "v0.1.4" (built 2026-12-08)
 
 Two features and four fixes. The owner checks are in `docs/QA.md`.
 
-### F1 — Auto-hide secrets (I3): done in v0.1.4
+### F1 — Auto-hide secrets (I3): done in v0.1.3
 Likely API keys, tokens, card numbers and private keys are masked in the list (🔒 label, "deletes in N min"), left out of search, the frequent shelf and the link-title fetcher, and deleted after 10 minutes by default. Settings › Privacy › Secrets has "Hide and delete secrets" and "Delete after". "Show" reveals one in the preview. Boards keep them. Older items are masked but never deleted.
 
-### F2 — Clean links on copy (I2): done in v0.1.4
+### F2 — Clean links on copy (I2): done in v0.1.3
 Tracking parameters are removed when a link is captured, and the original is kept. Right-click › "Paste original link"; the preview shows "Cleaned N trackers · Show original". Settings › Privacy › Links has "Clean tracking from links" and "Also clean the clipboard right away" (off by default).
 
-### Fixes: done in v0.1.4
+### Fixes: done in v0.1.3
 - **X1** grab cancel race.
 - **X2** "Couldn’t copy the text" after a failed grab copy.
 - **X3** sturdier store-open test.
@@ -172,24 +182,24 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | # | Idea | What it gives you | Size |
 |---|---|---|---|
 | I1 | **Paste as…** menu (done in v0.1.3) | Paste plain, UPPERCASE, lowercase, trimmed, joined on one line, or as a Markdown link. Shift+Enter today is only plain. | S |
-| I2 | **Clean links on copy** (done in v0.1.4) | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
-| I3 | **Auto-expire secrets** (done in v0.1.4) | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
-| I4 | **Paste queue** (done in v0.1.5) | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
-| I5 | **Snippets with placeholders** (done in the share batch, version set at release) | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
-| I6 | **Quick-paste hotkeys** (done in v0.1.5) | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
-| I7 | **Filter by app** (done in the tools batch, version set at release) | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
-| I8 | **Color tools** (done in the tools batch, version set at release) | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
-| I9 | **QR code** (done in the share batch, version set at release) | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
+| I2 | **Clean links on copy** (done in v0.1.3) | Strip tracking parameters (`utm_*`, `fbclid`, `si`…) from copied links, with a per-item "keep original". Links are the owner's #1 clipboard use. | S |
+| I3 | **Auto-expire secrets** (done in v0.1.3) | Detect passwords, API keys, tokens and card numbers. Mask them in the list and delete them after N minutes. Win+V can't do this. | M |
+| I4 | **Paste queue** (done in v0.1.3) | Select several items (Ctrl+click), then paste them one after another with repeated Ctrl+V, or all at once joined by newlines. | M |
+| I5 | **Snippets with placeholders** (done in v0.1.4) | Saved text like an email signature, address or reply template. Placeholders such as `{date}`, `{clipboard}` and `{cursor}` are filled in at paste. | M |
+| I6 | **Quick-paste hotkeys** (done in v0.1.3) | Global Ctrl+Alt+1–9 paste the first 9 items of a chosen board without opening the popup. | S |
+| I7 | **Filter by app** (done in v0.1.4) | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
+| I8 | **Color tools** (done in v0.1.4) | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
+| I9 | **QR code** (done in v0.1.4) | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
 | I10 | **Export / import** | Back up the history and boards to one encrypted file, and restore it on a new PC. Encryption is DPAPI-free, with a password. | M |
 | I11 | **Drag out of the popup** | Drag an item or image straight into another app or onto the desktop as a file. | M |
-| I12 | **JSON and code tools** (done in the tools batch, version set at release) | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
+| I12 | **JSON and code tools** (done in v0.1.4) | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
 | I14 | **Smart boards** | Auto-boards by rule, for example "all links from github.com" or "screenshots from Snipping Tool", that fill themselves. | M |
 | I15 | **Grab text from the screen** (done in v0.1.3) | A global shortcut, then drag a box anywhere on screen: the text in it goes straight to the clipboard (and history). Win+V can't; today it needs PowerToys. Reuses the OCR and the v0.1.3 text model. | M |
-| I16 | **Append mode** (done in v0.1.5, as "Collect") | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
-| I17 | **Copied files** (done in the share batch, version set at release) | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
+| I16 | **Append mode** (done in v0.1.3, as "Collect", now "Combine copies") | Toggle "collect": each copy is added to one growing item (with a newline), so you can gather bits from several places and paste once. | S |
+| I17 | **Copied files** (done in v0.1.4) | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
-| I19 | **Duplicate cleanup** (done in the tools batch, version set at release) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
+| I19 | **Duplicate cleanup** (done in v0.1.4) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
 
 ## Launch checklist (reference only)
 
@@ -206,4 +216,4 @@ Things that decide whether strangers install it and keep it, more than any singl
 
 ## Other backlogs
 - Small deferred fixes from the reviews: `docs/BUGFIX-BACKLOG.md` ("Nice to have").
-- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks" and "v0.1.3 owner checks", "v0.1.4 owner checks", "v0.1.5 owner checks" and "Tools batch owner checks" sections.
+- Manual checks still to run: `docs/QA.md`, the "v0.1.1 owner checks", "v0.1.2 owner checks", the three "v0.1.3 owner checks" sections, and the "Tools batch", "Share batch" and "shadcn batch owner checks" sections (all three shipped in v0.1.4).

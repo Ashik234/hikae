@@ -428,9 +428,9 @@ Select and copy text in screenshots, grab text from the screen, Paste as, saving
 - [ ] **Desktop paste**: with the desktop focused, pasting from the popup does not type
       anything, and Ctrl+V pastes the item.
 
-## v0.1.4 owner checks
+## v0.1.3 owner checks, part 2 (planned as v0.1.4)
 
-Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4.
+Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.3.
 
 ### Secrets
 
@@ -475,9 +475,9 @@ Auto-hide secrets, clean links and four fixes. Tick them after installing v0.1.4
 - [ ] **Shift cursor**: in the viewer, press Shift without moving the mouse. The cursor
       changes at once.
 
-## v0.1.5 owner checks
+## v0.1.3 owner checks, part 3 (planned as v0.1.5)
 
-Paste queue, collect mode, quick paste and five fixes. Tick them after installing v0.1.5.
+Paste queue, collect mode, quick paste and five fixes. Tick them after installing v0.1.3.
 
 ### Paste queue
 
@@ -563,7 +563,7 @@ desktop. Check it by hand in more than one app.
 
 ## Tools batch owner checks
 
-Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick them after installing the build that contains the tools batch (version set at release).
+Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick them after installing v0.1.4.
 
 - [ ] **Filter by app**: copy something in Chrome (or another app), then type `app:chrome` in the popup search. Only items from that app show. Add another word and the list narrows further.
 - [ ] **Clickable app name**: click the app name in a row. The search box fills with `app:<name>` and the list is filtered. Right-click › "Show only from <app>" does the same.
@@ -579,7 +579,7 @@ Filter by app, colour and JSON tools, merged duplicates and four fixes. Tick the
 
 ## Share batch owner checks
 
-Copied files, QR codes (show and read), snippets with placeholders, and four fixes. Tick them after installing the build that contains the share batch (version set at release).
+Copied files, QR codes (show and read), snippets with placeholders, and four fixes. Tick them after installing v0.1.4.
 
 - [ ] **Files**: copy 3 files in Explorer. The popup shows one row "x + 2 more" with their folder. Enter into an Explorer folder copies them. Shift+Enter in Notepad pastes their paths. Right-click › Paste as › Paths, Names and Paths in quotes each paste the right text. Right-click › Show in Explorer selects the file. Delete the files, then press Enter: the paths are pasted, and the next time the popup opens it says "Files not found — pasted their paths". The Files chip filters to file items.
 - [ ] **Copy Image in a browser** (Firefox and Chrome): right-click an image › Copy Image. It is still an image item. Report it if Firefox makes a file item.
@@ -601,7 +601,7 @@ Copied files, QR codes (show and read), snippets with placeholders, and four fix
 
 ## shadcn batch owner checks
 
-The popup, image viewer, Settings and Welcome on shadcn/ui, plus the resizable text panel. Tick them after installing the build that contains the shadcn batch (version set at release).
+The popup, image viewer, Settings and Welcome on shadcn/ui, plus the resizable text panel. Tick them after installing v0.1.4.
 
 - [ ] **Wide strip:** open a wide, short screenshot (like 1755 × 145) in the viewer and press T. The text panel is about 340 px wide, the lines read as whole words, and Copy all copies everything.
 - [ ] **Small window:** same with a normal screenshot in a small window. The panel never goes under 260 px and the words don't break.
