@@ -23,7 +23,13 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
-Nothing is queued. The owner picks the next item from the ideas below. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next.
+In order, chosen 2026-12-17 with publishing Hikae for other people in mind. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next. Mockups of L3, L4, L5 and I10 were shown on the preview page on 2026-12-17.
+
+1. **I20 — What's new card** (in progress, branch `feat/whats-new`; spec `docs/superpowers/specs/2026-12-17-whats-new-design.md`).
+2. **L5 — Feedback path.** "Report a bug" and "Suggest an idea" in Settings › About open GitHub issue forms with the Hikae and Windows versions filled in; nothing from the history is sent. Issue templates for bugs and ideas. Small; can join the next release.
+3. **L4 — Privacy page.** One page: what Hikae keeps, where it lives, what is never stored, and the only two things that go online (link titles, update check) with how to turn each off. Linked from the README, the landing page and Settings › About.
+4. **L3 — Landing page.** GitHub Pages: hero with Download and the winget line, the existing demo, three feature cards, a privacy strip. Reuses `docs/media`.
+5. **I10 — Export and import.** A Backup section in Settings: export history, boards, snippets and settings to one password-encrypted file; import adds to or replaces the history. Masked secrets are left out. Solves moving to a new PC (the database key only works on the PC that made it).
 
 ## Done in the tour batch (built 2026-12-17, version set at release)
 
@@ -195,7 +201,7 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I17 | **Copied files** (done in v0.1.4) | Keep files copied in Explorer as items: paste them again as files, or paste their full path as text. | M |
 | I18 | **Save image as file** (done in v0.1.3) | From the viewer or the context menu: save a screenshot to Desktop/Downloads, or copy it as a PNG file for upload boxes that won't take a pasted image. | S |
 | I19 | **Duplicate cleanup** (done in v0.1.4) | Collapse near-identical copies (same text with different whitespace, re-copied screenshots) into one item with a count. | S |
-| I20 | **What's new tour** | After an update that adds features, a short tour of only the new controls. | S |
+| I20 | **What's new tour** (in progress as the What's new card) | After an update that adds features, a short tour of only the new controls. | S |
 
 ## Launch checklist (reference only)
 
