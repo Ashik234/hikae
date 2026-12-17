@@ -29,6 +29,20 @@
       0 0 0 2px var(--accent),
       0 0 0 9999px var(--tour-dim);
     pointer-events: none;
+  }
+
+  /* While the keys load, or before the first cut-out is measured: a plain full dim. */
+  .tour-layer[data-dim] {
+    background: var(--tour-dim);
+  }
+
+  .tour-card {
+    position: absolute;
+  }
+
+  /* Only after the first placement has been painted (data-placed), so the card and the
+     cut-out don't glide in from the popup's corner on every start. */
+  .tour-layer[data-placed] .tour-cut {
     transition:
       left 200ms,
       top 200ms,
@@ -36,16 +50,15 @@
       height 200ms;
   }
 
-  .tour-card {
-    position: absolute;
+  .tour-layer[data-placed] .tour-card {
     transition:
       left 200ms,
       top 200ms;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .tour-cut,
-    .tour-card {
+    .tour-layer[data-placed] .tour-cut,
+    .tour-layer[data-placed] .tour-card {
       transition: none;
     }
   }

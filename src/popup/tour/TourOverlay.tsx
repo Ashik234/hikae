@@ -16,16 +16,63 @@ interface Layout {
   card: { left: number; top: number };
 }
 
+/** Keys from the user's settings; `board` is the quick paste board id (resolved to a name later). */
+type Keys = Omit<StepKeys, 'quickPasteBoard'> & { board: number | null };
+
+let stopGuard: (() => void) | null = null;
+
+/** Removes the after-tour key guard now (tests call it between cases). */
+export function stopKeyGuard(): void {
+  stopGuard?.();
+}
+
+/**
+ * Runs when the tour ends. A held Enter or Esc that ended it keeps auto-repeating into the
+ * popup's own key map (Enter would paste the top item, Esc hide the popup), so repeats are
+ * swallowed until that key is released, and a fresh Enter/Esc within 300 ms of the end too.
+ * Gone after the release (and the 300 ms), or after 1 s whatever happens.
+ */
+function swallowKeysAfterTour(): void {
+  stopKeyGuard();
+  const until = performance.now() + 300;
+  let held = true;
+  const stop = () => {
+    window.removeEventListener('keydown', onDown, true);
+    window.removeEventListener('keyup', onUp, true);
+    clearTimeout(safety);
+    if (stopGuard === stop) stopGuard = null;
+  };
+  stopGuard = stop;
+  const onDown = (e: globalThis.KeyboardEvent) => {
+    const early = (e.key === 'Enter' || e.key === 'Escape') && performance.now() < until;
+    if ((e.repeat && held) || early) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  const onUp = () => {
+    held = false;
+    setTimeout(stop, Math.max(0, until - performance.now()));
+  };
+  window.addEventListener('keydown', onDown, true);
+  window.addEventListener('keyup', onUp, true);
+  const safety = setTimeout(stop, 1000);
+}
+
 export default function TourOverlay() {
   const step = useTourStore((s) => s.step);
   const items = usePopupStore((s) => s.items);
-  const [keys, setKeys] = useState<StepKeys | null>(null);
+  const boards = usePopupStore((s) => s.boards);
+  const [keys, setKeys] = useState<Keys | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
+  const [placed, setPlaced] = useState(false);
   const layerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    // A running tour owns the keys again (also undoes StrictMode's dev-only unmount).
+    stopKeyGuard();
     let cancelled = false;
     Promise.all([uiInfo().catch(() => null), getSettings().catch(() => null)]).then(([info, s]) => {
       if (cancelled) return;
@@ -33,26 +80,47 @@ export default function TourOverlay() {
         hotkey: info?.hotkey ?? null,
         grabHotkey: info?.grabHotkey ?? null,
         quickPaste: s?.quickPaste ? s.quickPasteKeys : null,
+        board: s?.quickPasteBoard ?? null,
       });
     });
     return () => {
       cancelled = true;
+      swallowKeysAfterTour();
     };
   }, []);
 
-  const steps = useMemo(() => (keys ? buildSteps(keys) : null), [keys]);
+  const steps = useMemo(() => {
+    if (!keys) return null;
+    const { board, ...rest } = keys;
+    // null or a deleted board means Pinned.
+    return buildSteps({ ...rest, quickPasteBoard: boards.find((b) => b.id === board)?.name ?? null });
+  }, [keys, boards]);
   const ready = steps !== null;
   const laidOut = layout !== null;
 
-  // Everything else in the popup stays out of reach while the card is up.
-  useEffect(() => {
-    if (!ready) return;
+  // From mount, not from `ready`: an open menu, picker or preview must not act on a key
+  // while the card's text loads. Their own window key handlers go with them.
+  useLayoutEffect(() => {
+    usePopupStore.setState({ menu: null, menuSubOpen: false, pickerOpen: false, pickerItemId: null, previewOpen: false });
+  }, []);
+
+  // Everything else in the popup stays out of reach while the tour runs (re-collected at
+  // `ready` in case the popup's children changed meanwhile).
+  useLayoutEffect(() => {
     const root = layerRef.current?.parentElement;
     if (!root) return;
     const behind = Array.from(root.children).filter((c) => c !== layerRef.current);
     behind.forEach((c) => c.setAttribute('inert', ''));
     return () => behind.forEach((c) => c.removeAttribute('inert'));
   }, [ready]);
+
+  // Moves animate only once the first placement has been painted; else the card would
+  // glide in from the corner on every start.
+  useEffect(() => {
+    if (!laidOut || placed) return;
+    const id = requestAnimationFrame(() => setPlaced(true));
+    return () => cancelAnimationFrame(id);
+  }, [laidOut, placed]);
 
   useLayoutEffect(() => {
     if (!ready || step === null) return;
@@ -80,7 +148,9 @@ export default function TourOverlay() {
     if (ready && laidOut) nextRef.current?.focus();
   }, [ready, step, laidOut]);
 
-  if (step === null || !steps) return <div ref={layerRef} className="tour-layer" hidden />;
+  if (step === null) return <div ref={layerRef} className="tour-layer" hidden />;
+  // Still loading the keys: a plain full dim that blocks clicks; the card waits.
+  if (!steps) return <div ref={layerRef} className="tour-layer" data-dim="" />;
 
   const present = presentSteps();
   const pos = present.indexOf(step);
@@ -98,7 +168,7 @@ export default function TourOverlay() {
   };
 
   return (
-    <div ref={layerRef} className="tour-layer">
+    <div ref={layerRef} className="tour-layer" data-dim={layout ? undefined : ''} data-placed={placed ? '' : undefined}>
       {layout && (
         <div
           className="tour-cut"

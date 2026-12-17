@@ -13,6 +13,8 @@ export interface StepKeys {
   grabHotkey: string | null;
   /** null when quick paste is off. */
   quickPaste: Settings['quickPasteKeys'] | null;
+  /** Name of the quick paste board; null or missing = Pinned (also for a deleted board). */
+  quickPasteBoard?: string | null;
 }
 
 const MODS: Record<Settings['quickPasteKeys'], string> = {
@@ -24,7 +26,7 @@ const MODS: Record<Settings['quickPasteKeys'], string> = {
 const k = (key: string): StepPart => ({ key });
 
 /** The 8 steps, same order as TOUR_TARGETS. */
-export function buildSteps({ hotkey, grabHotkey, quickPaste }: StepKeys): TourStep[] {
+export function buildSteps({ hotkey, grabHotkey, quickPaste, quickPasteBoard }: StepKeys): TourStep[] {
   return [
     {
       title: 'Search everything you copied',
@@ -63,7 +65,7 @@ export function buildSteps({ hotkey, grabHotkey, quickPaste }: StepKeys): TourSt
       body: [
         k('Ctrl+B'),
         ' saves an item to a board.',
-        ...(quickPaste ? [' Quick paste (', k(`${MODS[quickPaste]}+1–9`), ') uses Pinned.'] : []),
+        ...(quickPaste ? [' Quick paste (', k(`${MODS[quickPaste]}+1–9`), `) uses ${quickPasteBoard ?? 'Pinned'}.`] : []),
       ],
     },
     {

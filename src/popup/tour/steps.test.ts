@@ -25,6 +25,14 @@ describe('buildSteps', () => {
     expect(s[7].body).toContainEqual({ key: formatHotkey('Super+Shift+X') });
   });
 
+  it('names the quick paste board', () => {
+    const keys = { hotkey: null, grabHotkey: null, quickPaste: 'ctrlAlt' as const };
+    expect(text(buildSteps({ ...keys, quickPasteBoard: 'Work' })[4].body).endsWith(') uses Work.')).toBe(true);
+    expect(text(buildSteps({ ...keys, quickPasteBoard: null })[4].body).endsWith(') uses Pinned.')).toBe(true);
+    expect(text(buildSteps(keys)[4].body).endsWith(') uses Pinned.')).toBe(true);
+    expect(text(buildSteps({ ...none, quickPasteBoard: 'Work' })[4].body)).not.toContain('Work');
+  });
+
   it('leaves out sentences for keys that are off', () => {
     const s = buildSteps(none);
     expect(text(s[0].body).endsWith('shows only items from one app.')).toBe(true);

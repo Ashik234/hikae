@@ -7,6 +7,7 @@ import { fakeLayout, makeItem } from '../../test-utils';
 import type { Board } from '../../types';
 import Popup from '../Popup';
 import { useTourStore } from './tourState';
+import { stopKeyGuard } from './TourOverlay';
 
 const SNIPPETS: Board = { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 1 };
 const WORK: Board = { id: 5, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 };
@@ -17,6 +18,10 @@ let restoreLayout: () => void;
 let restoreRect: () => void;
 let rects: Map<string, { left: number; top: number; width: number; height: number }>;
 
+let uiGate: Promise<void> | null;
+let extraSettings: Record<string, unknown>;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const tour = () => useTourStore.getState();
 const popup = () => usePopupStore.getState();
 
@@ -38,6 +43,8 @@ beforeEach(() => {
   rects = new Map();
   restoreRect = stubRect();
   calls = [];
+  uiGate = null;
+  extraSettings = {};
   boards = [SNIPPETS, WORK];
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [] });
@@ -45,8 +52,12 @@ beforeEach(() => {
   mockIPC(
     async (cmd, args) => {
       calls.push({ cmd, args });
-      if (cmd === 'get_settings') return { tourSeen: false, welcomeDone: true, quickPaste: true, quickPasteKeys: 'ctrlAlt' };
-      if (cmd === 'ui_info') return { hotkey: 'Super+Alt+V', grabHotkey: null };
+      if (cmd === 'get_settings') return { tourSeen: false, welcomeDone: true, quickPaste: true, quickPasteKeys: 'ctrlAlt', ...extraSettings };
+      if (cmd === 'ui_info') {
+        await uiGate;
+        return { hotkey: 'Super+Alt+V', grabHotkey: null };
+      }
+      if (cmd === 'paste_item') return 'pasted';
       if (cmd === 'search_items') return [makeItem(1)];
       if (cmd === 'frequent_items') return [];
       if (cmd === 'list_boards') return boards;
@@ -60,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopKeyGuard(); // the unmounted overlay's after-tour key guard
   clearMocks();
   restoreLayout();
   restoreRect();
@@ -158,5 +170,82 @@ describe('TourOverlay', () => {
     boards = [WORK];
     await startAt();
     expect(screen.getByText('1 / 7')).toBeTruthy();
+  });
+
+  it('names the quick paste board when it exists', async () => {
+    extraSettings = { quickPasteBoard: 5 };
+    await startAt(4);
+    expect(screen.getByRole('dialog').textContent).toContain(') uses Work.');
+  });
+
+  it('a deleted quick paste board reads as Pinned', async () => {
+    extraSettings = { quickPasteBoard: 99 };
+    await startAt(4);
+    expect(screen.getByRole('dialog').textContent).toContain(') uses Pinned.');
+  });
+
+  it('holding Enter through Done pastes nothing', async () => {
+    await startAt(7);
+    await vi.waitFor(() => expect(document.activeElement).toBe(primary()));
+    await userEvent.setup().keyboard('{Enter>5}');
+    expect(tour().step).toBeNull();
+    await sleep(50);
+    expect(calls.filter((c) => c.cmd.startsWith('paste'))).toEqual([]);
+  });
+
+  it('holding Esc ends the tour and keeps the popup', async () => {
+    await startAt();
+    await userEvent.setup().keyboard('{Escape>5}');
+    expect(tour().step).toBeNull();
+    await sleep(50);
+    expect(calls.some((c) => c.cmd === 'hide_popup')).toBe(false);
+  });
+
+  it('Enter pastes again once the held key is released', async () => {
+    await startAt(7);
+    const user = userEvent.setup();
+    await vi.waitFor(() => expect(document.activeElement).toBe(primary()));
+    await user.keyboard('{Enter>3/}');
+    await sleep(350);
+    expect(document.activeElement).toBe(document.querySelector('.search-input'));
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(calls.some((c) => c.cmd === 'paste_item')).toBe(true));
+  });
+
+  it('closes open overlays and blocks the popup before its keys load', async () => {
+    let release!: () => void;
+    uiGate = new Promise<void>((r) => (release = r));
+    render(<Popup />, { wrapper: TooltipProvider });
+    await popup().refresh();
+    await vi.waitFor(() => expect(tour().settingsLoaded).toBe(true));
+    await act(async () => usePopupStore.setState({ menu: { id: 1, x: 0, y: 0 }, pickerOpen: true, pickerItemId: 1, previewOpen: true }));
+    await act(async () => useTourStore.setState({ visible: true, step: 0 }));
+    await vi.waitFor(() => expect(document.querySelector('.tour-layer')).not.toBeNull());
+    expect(popup().menu).toBeNull();
+    expect(popup().pickerOpen).toBe(false);
+    expect(popup().previewOpen).toBe(false);
+    expect(document.querySelector('.search')!.hasAttribute('inert')).toBe(true);
+    expect(document.querySelector('.tour-layer')!.hasAttribute('hidden')).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    release();
+    await screen.findByRole('dialog');
+  });
+
+  it('turns transitions on only after the first placement', async () => {
+    let placedWhenShown: boolean | null = null;
+    const mo = new MutationObserver(() => {
+      const card = document.querySelector<HTMLElement>('.tour-card');
+      if (placedWhenShown === null && card?.style.visibility === 'visible') {
+        placedWhenShown = document.querySelector('.tour-layer')!.hasAttribute('data-placed');
+      }
+    });
+    mo.observe(document.body, { subtree: true, childList: true, attributes: true });
+    try {
+      await startAt();
+      await vi.waitFor(() => expect(document.querySelector('.tour-layer')!.hasAttribute('data-placed')).toBe(true));
+      expect(placedWhenShown).toBe(false);
+    } finally {
+      mo.disconnect();
+    }
   });
 });

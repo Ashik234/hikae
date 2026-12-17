@@ -1,4 +1,4 @@
-﻿import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { emit } from '@tauri-apps/api/event';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import userEvent from '@testing-library/user-event';
@@ -8,6 +8,7 @@ import { fakeLayout, makeItem } from '../../test-utils';
 import type { Board, ItemSummary } from '../../types';
 import Popup from '../Popup';
 import { presentSteps, useTourStore } from './tourState';
+import { stopKeyGuard } from './TourOverlay';
 
 const SNIPPETS: Board = { id: 2, name: 'Snippets', position: 0, isSystem: true, isSnippets: true, itemCount: 1 };
 const WORK: Board = { id: 5, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 };
@@ -70,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopKeyGuard(); // the unmounted overlay's after-tour key guard
   clearMocks();
   restoreLayout();
   restoreRect();
