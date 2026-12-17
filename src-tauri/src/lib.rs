@@ -494,6 +494,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::set_viewer_panel_width,
+            commands::set_tour_seen,
             commands::popup_drag_begin,
             commands::clear_history,
             commands::set_pause,

@@ -38,6 +38,7 @@ const base: SettingsModel = {
   quickPasteBoard: null,
   quickPasteKeys: 'ctrlAlt',
   viewerPanelWidth: null,
+  tourSeen: false,
   lastVacuum: null,
   popupPlacement: 'remembered',
   popupPos: { x: 10, y: 20, monitor: '\\.\DISPLAY1' },

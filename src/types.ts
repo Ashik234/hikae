@@ -136,6 +136,8 @@ export interface Settings {
   quickPasteKeys: 'ctrlAlt' | 'ctrlShift' | 'altShift';
   /** Width in px of the viewer's text panel, as last dragged. null = the default. Backend-owned. */
   viewerPanelWidth: number | null;
+  /** The first-run tour was finished or skipped. Backend-owned. */
+  tourSeen: boolean;
 }
 
 export interface UiInfo {

@@ -90,6 +90,8 @@ pub struct Settings {
     /// Width in px of the viewer's text panel as last dragged. `None` = the default.
     /// Backend-owned: only `set_viewer_panel_width` changes it.
     pub viewer_panel_width: Option<u32>,
+    /// The first-run tour was finished or skipped. Backend-owned: only `set_tour_seen` changes it.
+    pub tour_seen: bool,
 }
 
 /// Smallest and largest stored viewer panel width, in px.
@@ -140,6 +142,7 @@ impl Default for Settings {
             quick_paste_board: None,
             quick_paste_keys: QuickPasteKeys::CtrlAlt,
             viewer_panel_width: None,
+            tour_seen: false,
         }
     }
 }
@@ -353,6 +356,13 @@ mod tests {
         assert_eq!(s.last_update_check, None);
         assert_eq!(s.last_vacuum, None);
         assert_eq!(FALLBACK_HOTKEY, "Control+Alt+V");
+        assert!(!s.tour_seen);
+    }
+
+    #[test]
+    fn settings_without_tour_seen_load_as_not_seen() {
+        let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V","welcomeDone":true}"#).unwrap();
+        assert!(!s.tour_seen);
     }
 
     #[test]

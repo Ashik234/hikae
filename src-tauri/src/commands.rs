@@ -403,14 +403,16 @@ fn set_hotkey_status(app: &AppHandle, status: HotkeyStatus) {
 pub const NOT_SAVED: &str = "not-saved";
 
 /// Copies the fields the backend owns from `current` into `new`, which comes from a
-/// (possibly stale) window copy: `welcome_done`, `last_update_check`, `last_vacuum` and the
-/// saved popup spot. The spot is set by dragging; choosing "near the text cursor" clears it.
+/// (possibly stale) window copy: `welcome_done`, `last_update_check`, `last_vacuum`,
+/// `secrets_marked`, the viewer panel width, `tour_seen` and the saved popup spot. The spot
+/// is set by dragging; choosing "near the text cursor" clears it.
 fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
     new.welcome_done = current.welcome_done;
     new.last_update_check = current.last_update_check;
     new.last_vacuum = current.last_vacuum;
     new.secrets_marked = current.secrets_marked;
     new.viewer_panel_width = current.viewer_panel_width;
+    new.tour_seen = current.tour_seen;
     new.popup_pos = match new.popup_placement {
         settings::PopupPlacement::Cursor => None,
         settings::PopupPlacement::Remembered => current.popup_pos.clone(),
@@ -525,6 +527,29 @@ fn set_viewer_panel_width_blocking(app: &AppHandle, px: u32) -> Result<(), Strin
 #[tauri::command]
 pub async fn set_viewer_panel_width(app: AppHandle, px: u32) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || set_viewer_panel_width_blocking(&app, px))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn set_tour_seen_blocking(app: &AppHandle, seen: bool) -> Result<(), String> {
+    let state = app.state::<SettingsState>();
+    let current = {
+        let mut g = state.settings.write().map_err(|e| e.to_string())?;
+        g.tour_seen = seen;
+        if let Err(e) = state.persist(&g) {
+            log::warn!("saving the tour state failed: {e}");
+        }
+        g.clone()
+    };
+    let _ = app.emit("settings-changed", &current);
+    Ok(())
+}
+
+/// Records that the first-run tour was finished or skipped. A dedicated command so it never
+/// races the Settings window's whole-struct `update_settings`.
+#[tauri::command]
+pub async fn set_tour_seen(app: AppHandle, seen: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_tour_seen_blocking(&app, seen))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -825,6 +850,14 @@ mod tests {
         let mut new = Settings { viewer_panel_width: Some(300), ..Settings::default() };
         adopt_backend_fields(&old, &mut new);
         assert_eq!(new.viewer_panel_width, Some(500));
+    }
+
+    #[test]
+    fn update_settings_keeps_stored_tour_seen() {
+        let old = Settings { tour_seen: true, ..Settings::default() };
+        let mut new = Settings { tour_seen: false, ..Settings::default() };
+        adopt_backend_fields(&old, &mut new);
+        assert!(new.tour_seen);
     }
 
     #[test]
