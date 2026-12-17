@@ -210,6 +210,15 @@ fn app_busy(app: &AppHandle) -> bool {
         || is_busy(app.webview_windows().values().map(|w| w.is_visible().unwrap_or(false)))
 }
 
+/// A background check is due: automatic checks are on and [`should_check`] says so.
+pub fn background_check_due(auto_check: bool, last: Option<i64>, now_ms: i64) -> bool {
+    auto_check && should_check(last, now_ms)
+}
+
+fn auto_check(app: &AppHandle) -> bool {
+    app.state::<SettingsState>().settings.read().unwrap().auto_check_updates
+}
+
 /// True when never checked, the last check was at least 6 hours ago, or its stamp lies in
 /// the future (the clock was set back).
 pub fn should_check(last: Option<i64>, now_ms: i64) -> bool {
@@ -401,7 +410,8 @@ fn install_when_idle(app: &AppHandle) {
 }
 
 /// Background updates: checks at startup when due (the persisted `last_update_check` gate
-/// spans restarts), then every 6 hours, and installs what it finds. Sleeps between looks
+/// spans restarts), then every 6 hours, and installs what it finds. No checks while Check for
+/// updates automatically is off; the setting is read on every look, so no restart is needed. Sleeps between looks
 /// (at most an hour, at least a minute). Does nothing in a build without a signing key.
 pub fn spawn_scheduler(app: AppHandle) {
     if !is_configured(&app) {
@@ -409,7 +419,7 @@ pub fn spawn_scheduler(app: AppHandle) {
     }
     let spawned = std::thread::Builder::new().name("updater".into()).spawn(move || {
         loop {
-            if should_check(last_check(&app), crate::now_ms()) {
+            if background_check_due(auto_check(&app), last_check(&app), crate::now_ms()) {
                 stamp_check(&app);
                 match tauri::async_runtime::block_on(check(&app)) {
                     Ok(Some(info)) => {
@@ -505,6 +515,17 @@ mod tests {
 
     const MINUTE: i64 = 60 * 1000;
     const HOUR: i64 = 3600 * 1000;
+
+    #[test]
+    fn background_check_due_follows_the_switch() {
+        use super::background_check_due;
+        assert!(background_check_due(true, None, 1_000));
+        assert!(!background_check_due(false, None, 1_000));
+        assert!(!background_check_due(false, Some(1_000), 1_000 + 7 * HOUR));
+        // Turned back on: a check that came due while it was off runs at once.
+        assert!(background_check_due(true, Some(1_000), 1_000 + 7 * HOUR));
+        assert!(!background_check_due(true, Some(1_000), 1_000 + HOUR));
+    }
 
     #[test]
     fn retry_after_failed_install_waits_for_next_check() {

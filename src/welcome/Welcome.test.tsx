@@ -21,6 +21,7 @@ const settings: Settings = {
   welcomeDone: false,
   lastUpdateCheck: null,
   autoInstallUpdates: true,
+  autoCheckUpdates: true,
   hideSecrets: true,
   secretTtlMinutes: 10,
   cleanLinks: true,

@@ -122,6 +122,7 @@ export interface Settings {
   popupPlacement: PopupPlacement;
   popupPos: SavedPos | null;
   autoInstallUpdates: boolean;
+  autoCheckUpdates: boolean;
   hideSecrets: boolean;
   /** Minutes until a secret is deleted; null = never. */
   secretTtlMinutes: number | null;

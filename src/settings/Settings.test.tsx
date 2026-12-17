@@ -33,6 +33,7 @@ const base: SettingsModel = {
   welcomeDone: true,
   lastUpdateCheck: null,
   autoInstallUpdates: true,
+  autoCheckUpdates: true,
   hideSecrets: true,
   secretTtlMinutes: 10,
   cleanLinks: true,

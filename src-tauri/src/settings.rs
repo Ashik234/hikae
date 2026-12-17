@@ -69,6 +69,9 @@ pub struct Settings {
     pub popup_pos: Option<SavedPos>,
     /// Install a found update by itself when no Hikae window is open.
     pub auto_install_updates: bool,
+    /// Ask GitHub for the latest version in the background, every 6 hours. Off: only the
+    /// Check for updates button and tray item check.
+    pub auto_check_updates: bool,
     /// Shortcut that grabs text from the screen. Empty = off.
     #[serde(default = "default_grab_hotkey")]
     pub grab_hotkey: String,
@@ -148,6 +151,7 @@ impl Default for Settings {
             popup_placement: PopupPlacement::Cursor,
             popup_pos: None,
             auto_install_updates: true,
+            auto_check_updates: true,
             grab_hotkey: default_grab_hotkey(),
             hide_secrets: true,
             secret_ttl_minutes: Some(10),
@@ -401,6 +405,15 @@ mod tests {
         for bad in ["", "1..2", "v0.1.5", "0.1.5-beta", "1.2.3.4.5", "123456.1", " 0.1"] {
             assert!(!is_version(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn auto_check_updates_defaults_on() {
+        assert!(Settings::default().auto_check_updates);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.auto_check_updates);
+        let off: Settings = serde_json::from_str(r#"{"autoCheckUpdates":false}"#).unwrap();
+        assert!(!off.auto_check_updates);
     }
 
     #[test]
