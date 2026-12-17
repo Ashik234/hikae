@@ -7,6 +7,7 @@ import { orderedBoards, toggleBoard } from './BoardsRow';
 import { SHELF_MAX } from './FrequentShelf';
 import { renderedIndexForHint } from './ItemList';
 import { qrEligible } from './Preview';
+import { handleTourKey, useTourStore } from './tour/tourState';
 import { copyWithFeedback } from './viewer/copy';
 
 const ZONES: Zone[] = ['list', 'shelf', 'boards'];
@@ -259,6 +260,8 @@ function editsQuery(e: KeyboardEvent): boolean {
 }
 
 export function handleKeyDown(e: KeyboardEvent) {
+  // The first-run tour owns every key while it runs.
+  if (useTourStore.getState().step !== null) return handleTourKey(e);
   // IME composition owns Enter/Space/arrows/Esc; leave them alone.
   if (e.isComposing || e.keyCode === 229) return;
   if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key === ',') {

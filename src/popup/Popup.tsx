@@ -14,6 +14,7 @@ import QueueBanner from './QueueBanner';
 import SearchBar from './SearchBar';
 import SelectionBar from './SelectionBar';
 import { useMinuteClock } from './secret';
+import { useTour, useTourStore } from './tour/tourState';
 import { useDragSave } from './useDragSave';
 import { useKeyboard } from './useKeyboard';
 import ImageViewer from './viewer/ImageViewer';
@@ -77,6 +78,7 @@ export default function Popup() {
   useKeyboard();
   useDragSave();
   useMinuteClock();
+  useTour();
   const searching = usePopupStore((s) => s.query !== '');
   const viewerOpen = usePopupStore((s) => s.viewerOpen);
 
@@ -95,7 +97,7 @@ export default function Popup() {
     keep(
       onPopupShown(() => {
         playOpening(rootRef.current);
-        inputRef.current?.focus();
+        if (useTourStore.getState().step === null) inputRef.current?.focus();
         loadCollect();
         loadQueue();
       }),

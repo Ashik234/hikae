@@ -23,6 +23,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
       </span>
       <input
         ref={inputRef}
+        data-tour="search"
         className="search-input"
         type="text"
         role="combobox"
@@ -45,6 +46,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
           variant="outline"
           size="sm"
           className="h-7 flex-none px-2.5 text-xs"
+          data-tour="combine"
           aria-pressed={collecting}
           tabIndex={-1}
           // Must not pull focus out of the search box.
@@ -62,6 +64,7 @@ export default function SearchBar({ inputRef }: { inputRef: Ref<HTMLInputElement
           size="icon"
           className="size-7 flex-none text-muted-foreground"
           aria-label="Settings"
+          data-tour="gear"
           tabIndex={-1}
           onClick={() => void openSettingsFromPopup()}
         >

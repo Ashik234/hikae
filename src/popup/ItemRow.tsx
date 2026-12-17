@@ -43,6 +43,7 @@ function ItemRow({ item, index, hint, selected, order, top, onSelect }: ItemRowP
     <div
       id={`item-${item.id}`}
       role="option"
+      data-tour={index === 0 ? 'row' : undefined}
       aria-selected={selected}
       className={`row kind-${item.kind}${order !== null ? ' picked' : ''}`}
       style={{ transform: `translateY(${top}px)` }}

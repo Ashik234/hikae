@@ -14,7 +14,7 @@ export default function FilterChips() {
   const filter = usePopupStore((s) => s.filter);
   const setFilter = usePopupStore((s) => s.setFilter);
   return (
-    <div className="chips" role="group" aria-label="Filter">
+    <div className="chips" data-tour="chips" role="group" aria-label="Filter">
       {FILTERS.map(([value, label]) => (
         <button
           key={value}
