@@ -11,6 +11,8 @@ paste again and again, and puts it one keystroke away. Links show their page tit
 screenshots are searchable by the text inside them, and everything stays on your PC,
 encrypted.
 
+**Website:** <https://ashik234.github.io/hikae/>
+
 <p align="center">
   <img src="docs/media/hikae-demo.gif" width="720" alt="Hikae demo: the popup opens, arrows through the history, a search for INV-2041 finds an invoice screenshot by its text and opens it with the matches boxed, three items are Ctrl+clicked for the paste queue, and a link preview shows its trackers removed">
 </p>

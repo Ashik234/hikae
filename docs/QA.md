@@ -668,3 +668,15 @@ PRIVACY.md and the update-check switch. The page only opens once `PRIVACY.md` is
 - [ ] **Switch off**: turn off Check for updates automatically and leave Hikae running past 6 hours. The log shows no "no update available" or "update check failed" lines from that time. Check for updates in About still reports a result.
 - [ ] **Switch on again**: turn it back on (no restart). Within an hour the log shows a check.
 - [ ] **Existing install**: after updating, the switch is on.
+
+## Landing page owner checks
+
+The site in `site/`, published by the Site workflow (`.github/workflows/pages.yml`).
+
+- [ ] **Turn on Pages once**: repo Settings › Pages › Source: **GitHub Actions**. Then push main; the Site workflow runs green and shows the address.
+- [ ] **Page**: <https://ashik234.github.io/hikae/> loads with the demo playing, in light and dark.
+- [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes.
+- [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page.
+- [ ] **Links**: Features, Privacy, GitHub, Releases, Report a bug, License and Source all open the right page.
+- [ ] **Narrow window**: at phone width the three cards stack and nothing overflows.
+- [ ] **Nothing else published**: `https://ashik234.github.io/hikae/QA.md` and `/download.test.js` are 404.

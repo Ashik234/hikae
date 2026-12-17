@@ -25,12 +25,15 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 In order, chosen 2026-12-17 with publishing Hikae for other people in mind. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next. Mockups of L3, L4, L5 and I10 were shown on the preview page on 2026-12-17.
 
-1. **L3 — Landing page.** GitHub Pages: hero with Download and the winget line, the existing demo, three feature cards, a privacy strip. Reuses `docs/media`.
-2. **I10 — Export and import.** A Backup section in Settings: export history, boards, snippets and settings to one password-encrypted file; import adds to or replaces the history. Masked secrets are left out. Solves moving to a new PC (the database key only works on the PC that made it).
+1. **I10 — Export and import.** A Backup section in Settings: export history, boards, snippets and settings to one password-encrypted file; import adds to or replaces the history. Masked secrets are left out. Solves moving to a new PC (the database key only works on the PC that made it).
 
 ## Done in the tour batch (built 2026-12-17, version set at release)
 
 The owner checks are in `docs/QA.md`.
+
+### L3 — Landing page: done
+- `site/` (plain HTML, CSS and one small script) is published to <https://ashik234.github.io/hikae/> by the Site workflow, with `docs/media` and the seal copied in; nothing else from `docs/` goes public. The owner turns Pages on once.
+- Hero with Download (the script links the latest installer and its version; without it, the Releases page), a SmartScreen note, the real demo video, three feature cards, a privacy strip linking PRIVACY.md. No winget line until Hikae is on winget; no analytics, fonts or third-party scripts.
 
 ### L4 — Privacy page: done
 - `PRIVACY.md` says what Hikae keeps, where (the exact folders), what it never stores, everything that goes online with the switch that stops it, and what it can't protect against. The README keeps a short summary and links to it; Settings › About has How Hikae handles your data. The landing page (L3) should link it or move it to the site.
@@ -220,7 +223,7 @@ Things that decide whether strangers install it and keep it, more than any singl
 |---|---|---|
 | L1 | **Trusted installer** | The installer is unsigned, so Windows shows "Windows protected your PC" and many people stop there. Options: publish on the Microsoft Store (free for individuals; the Store signs it), free open-source signing (SignPath Foundation), or Azure Trusted Signing (~US$10/month). |
 | L2 | **winget** | `winget install Hikae` is how many Windows power users (Reddit's audience) install tools. |
-| L3 | **Demo GIF and landing page** | A 20-second GIF in the README (search a screenshot by its text, paste) and a one-page site on GitHub Pages. The post links there. |
+| L3 | **Demo GIF and landing page** (done in the tour batch) | A 20-second GIF in the README (search a screenshot by its text, paste) and a one-page site on GitHub Pages. The post links there. |
 | L4 | **Privacy page** (done in the tour batch) | One short page: everything stays on your PC, encrypted, no telemetry, no account. Reddit will ask. |
 | L5 | **Feedback path** (done in the tour batch) | Issue templates (bug, idea) and a "Send feedback" link in Settings → About. |
 | L6 | **First-run polish** | A 3-step welcome showing the shortcut, search-in-images and boards; checked on a clean Windows 10 and 11 install, high-DPI and two monitors. |

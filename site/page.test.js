@@ -49,3 +49,13 @@ test('the demo is the real video, muted and looping', () => {
   for (const a of ['muted', 'loop', 'autoplay', 'playsinline']) expect(video?.hasAttribute(a), a).toBe(true);
   expect(video?.getAttribute('aria-label')).toMatch(/INV-2041/);
 });
+
+test('the workflow publishes exactly the site, the media and the seal', () => {
+  const wf = readFileSync('.github/workflows/pages.yml', 'utf8');
+  expect(wf).toMatch(/cp -r site\/\. _site\//);
+  expect(wf).toMatch(/cp -r docs\/media _site\/media/);
+  expect(wf).toMatch(/cp assets\/logo\/hikae-seal\.svg _site\//);
+  expect(wf).toMatch(/rm -f _site\/\*\.test\.js/);
+  expect(wf).not.toMatch(/cp -r docs\/(?!media)/);
+  expect(wf).toMatch(/uses: actions\/deploy-pages@[0-9a-f]{40}/);
+});
