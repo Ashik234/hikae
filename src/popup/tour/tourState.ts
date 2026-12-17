@@ -59,8 +59,9 @@ export const useTourStore = create<TourState>()((set, get) => ({
   ...initial,
   syncSettings(s) {
     if (!s) return;
-    set({ settingsLoaded: true, tourSeen: s.tourSeen, welcomeDone: s.welcomeDone });
-    if (!s.tourSeen) set({ seenThisRun: false, resumeStep: 0 });
+    // Only "Show the tour again" (seen -> not seen) clears this run's state.
+    const again = get().tourSeen && !s.tourSeen;
+    set({ settingsLoaded: true, tourSeen: s.tourSeen, welcomeDone: s.welcomeDone, ...(again && { seenThisRun: false, resumeStep: 0 }) });
   },
   setVisible(visible) {
     const { step } = get();
@@ -73,11 +74,12 @@ export const useTourStore = create<TourState>()((set, get) => ({
     if (!(t.settingsLoaded && !t.tourSeen && !t.seenThisRun && t.welcomeDone && t.visible)) return;
     const p = usePopupStore.getState();
     if (p.items.length === 0 || p.viewerOpen || p.previewOpen || p.menu || p.pickerOpen || p.multi.length > 0) return;
-    if (p.query !== '') p.setQuery('');
-    usePopupStore.setState({ selected: 0 });
     const present = presentSteps();
     const first = present.find((i) => i >= t.resumeStep) ?? present[0];
-    if (first !== undefined) set({ step: first });
+    if (first === undefined) return; // nothing to show: leave the popup untouched
+    if (p.query !== '') p.setQuery('');
+    usePopupStore.setState({ selected: 0 });
+    set({ step: first });
   },
   next() {
     const { step } = get();

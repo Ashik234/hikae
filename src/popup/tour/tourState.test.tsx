@@ -114,6 +114,19 @@ describe('start rules', () => {
     expect(tour().step).toBeNull();
   });
 
+  it('leaves the popup untouched when no target is present', async () => {
+    restoreRect(); // every target is zero-sized
+    await mount();
+    await show();
+    await settle();
+    expect(tour().step).toBeNull();
+    await act(async () => popup().setQuery('a'));
+    await settle();
+    await settle();
+    expect(popup().query).toBe('a');
+    expect(tour().step).toBeNull();
+  });
+
   it('does not start when seen', async () => {
     settings = { tourSeen: true, welcomeDone: true };
     await mount();
@@ -274,11 +287,38 @@ describe('hide, resume and save', () => {
     await startAt(0);
     await userEvent.setup().keyboard('{Escape}');
     expect(tour().seenThisRun).toBe(true);
+    await emit('settings-changed', { tourSeen: true, welcomeDone: true });
+    await vi.waitFor(() => expect(tour().tourSeen).toBe(true));
     await emit('settings-changed', { tourSeen: false, welcomeDone: true });
     await vi.waitFor(() => expect(tour().seenThisRun).toBe(false));
     expect(tour().resumeStep).toBe(0);
     await hide();
     await show();
     await vi.waitFor(() => expect(tour().step).toBe(0));
+  });
+
+  it('an unrelated settings change keeps a paused tour where it was', async () => {
+    await startAt(4);
+    await hide();
+    await emit('settings-changed', { tourSeen: false, welcomeDone: true, theme: 'dark' });
+    await settle();
+    expect(tour().resumeStep).toBe(4);
+    await show();
+    await vi.waitFor(() => expect(tour().step).toBe(4));
+  });
+
+  it('a settings change after a failed save does not bring the tour back', async () => {
+    saveFails = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await startAt(0);
+    await userEvent.setup().keyboard('{Escape}');
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    await emit('settings-changed', { tourSeen: false, welcomeDone: true });
+    await settle();
+    await hide();
+    await show();
+    await settle();
+    expect(tour().step).toBeNull();
+    warn.mockRestore();
   });
 });
