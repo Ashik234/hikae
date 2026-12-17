@@ -31,6 +31,7 @@ const settings: Settings = {
   quickPasteKeys: 'ctrlAlt',
   viewerPanelWidth: null,
   tourSeen: false,
+  whatsNewSeen: '0.1.4',
   lastVacuum: null,
   popupPlacement: 'cursor',
   popupPos: null,

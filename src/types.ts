@@ -138,6 +138,8 @@ export interface Settings {
   viewerPanelWidth: number | null;
   /** The first-run tour was finished or skipped. Backend-owned. */
   tourSeen: boolean;
+  /** Newest What's new notes the user closed (a version). Backend-owned. */
+  whatsNewSeen: string;
 }
 
 export interface UiInfo {

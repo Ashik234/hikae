@@ -404,7 +404,8 @@ pub const NOT_SAVED: &str = "not-saved";
 
 /// Copies the fields the backend owns from `current` into `new`, which comes from a
 /// (possibly stale) window copy: `welcome_done`, `last_update_check`, `last_vacuum`,
-/// `secrets_marked`, the viewer panel width, `tour_seen` and the saved popup spot. The spot
+/// `secrets_marked`, the viewer panel width, `tour_seen`, `whats_new_seen` and the saved
+/// popup spot. The spot
 /// is set by dragging; choosing "near the text cursor" clears it.
 fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
     new.welcome_done = current.welcome_done;
@@ -413,6 +414,7 @@ fn adopt_backend_fields(current: &Settings, new: &mut Settings) {
     new.secrets_marked = current.secrets_marked;
     new.viewer_panel_width = current.viewer_panel_width;
     new.tour_seen = current.tour_seen;
+    new.whats_new_seen = current.whats_new_seen.clone();
     new.popup_pos = match new.popup_placement {
         settings::PopupPlacement::Cursor => None,
         settings::PopupPlacement::Remembered => current.popup_pos.clone(),
@@ -550,6 +552,32 @@ fn set_tour_seen_blocking(app: &AppHandle, seen: bool) -> Result<(), String> {
 #[tauri::command]
 pub async fn set_tour_seen(app: AppHandle, seen: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || set_tour_seen_blocking(&app, seen))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn set_whats_new_seen_blocking(app: &AppHandle, version: String) -> Result<(), String> {
+    if !settings::is_version(&version) {
+        return Err("Not a version.".into());
+    }
+    let state = app.state::<SettingsState>();
+    let current = {
+        let mut g = state.settings.write().map_err(|e| e.to_string())?;
+        g.whats_new_seen = version;
+        if let Err(e) = state.persist(&g) {
+            log::warn!("saving the What's new state failed: {e}");
+        }
+        g.clone()
+    };
+    let _ = app.emit("settings-changed", &current);
+    Ok(())
+}
+
+/// Records the newest What's new notes the user closed. A dedicated command so it never
+/// races the Settings window's whole-struct `update_settings`.
+#[tauri::command]
+pub async fn set_whats_new_seen(app: AppHandle, version: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_whats_new_seen_blocking(&app, version))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -858,6 +886,14 @@ mod tests {
         let mut new = Settings { tour_seen: false, ..Settings::default() };
         adopt_backend_fields(&old, &mut new);
         assert!(new.tour_seen);
+    }
+
+    #[test]
+    fn update_settings_keeps_stored_whats_new_seen() {
+        let old = Settings { whats_new_seen: "0.1.5".into(), ..Settings::default() };
+        let mut new = Settings { whats_new_seen: "0.0.1".into(), ..Settings::default() };
+        adopt_backend_fields(&old, &mut new);
+        assert_eq!(new.whats_new_seen, "0.1.5");
     }
 
     #[test]

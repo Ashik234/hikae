@@ -92,6 +92,11 @@ pub struct Settings {
     pub viewer_panel_width: Option<u32>,
     /// The first-run tour was finished or skipped. Backend-owned: only `set_tour_seen` changes it.
     pub tour_seen: bool,
+    /// Newest What's new notes the user closed. Backend-owned: only `set_whats_new_seen`
+    /// changes it. A file from before this setting loads it as 0.1.4; a new install starts
+    /// at the running version, so it never shows old notes.
+    #[serde(default = "legacy_whats_new_seen")]
+    pub whats_new_seen: String,
 }
 
 /// Smallest and largest stored viewer panel width, in px.
@@ -107,6 +112,17 @@ impl Settings {
     pub fn quick_keys(&self) -> Option<QuickPasteKeys> {
         self.quick_paste.then_some(self.quick_paste_keys)
     }
+}
+
+fn legacy_whats_new_seen() -> String {
+    "0.1.4".to_string()
+}
+
+/// A plain dotted version: 1 to 4 parts of 1 to 5 digits each.
+pub fn is_version(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    (1..=4).contains(&parts.len())
+        && parts.iter().all(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn default_grab_hotkey() -> String {
@@ -143,6 +159,7 @@ impl Default for Settings {
             quick_paste_keys: QuickPasteKeys::CtrlAlt,
             viewer_panel_width: None,
             tour_seen: false,
+            whats_new_seen: env!("CARGO_PKG_VERSION").to_string(),
         }
     }
 }
@@ -363,6 +380,27 @@ mod tests {
     fn settings_without_tour_seen_load_as_not_seen() {
         let s: Settings = serde_json::from_str(r#"{"hotkey":"Alt+V","welcomeDone":true}"#).unwrap();
         assert!(!s.tour_seen);
+    }
+
+    #[test]
+    fn settings_without_whats_new_seen_load_as_0_1_4() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.whats_new_seen, "0.1.4");
+    }
+
+    #[test]
+    fn new_settings_have_seen_the_running_version() {
+        assert_eq!(Settings::default().whats_new_seen, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn is_version_accepts_only_dotted_numbers() {
+        for ok in ["0.1.5", "0.1.10", "1", "10.20.30.40"] {
+            assert!(is_version(ok), "{ok}");
+        }
+        for bad in ["", "1..2", "v0.1.5", "0.1.5-beta", "1.2.3.4.5", "123456.1", " 0.1"] {
+            assert!(!is_version(bad), "{bad}");
+        }
     }
 
     #[test]
