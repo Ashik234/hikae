@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   getSettings,
   NOT_SAVED,
@@ -47,6 +47,12 @@ export default function Settings() {
   const [ui, setUi] = useState<UiInfo | null>(null);
   const [notSaved, setNotSaved] = useState(false);
   const current = useRef<SettingsModel | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+
+  // One scroll area is shared by every section: start each one at its top.
+  useLayoutEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [section]);
 
   const accept = useCallback((s: SettingsModel) => {
     current.current = s;
@@ -113,7 +119,7 @@ export default function Settings() {
           </button>
         ))}
       </nav>
-      <main className="settings-main">
+      <main ref={mainRef} className="settings-main">
         {(notSaved || ui?.canSave === false) && (
           <p className="settings-notice" role="status">
             {NOT_SAVED_NOTICE}

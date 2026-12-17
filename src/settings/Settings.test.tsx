@@ -189,6 +189,15 @@ test('ignore list add/remove', async () => {
   await vi.waitFor(() => expect(screen.queryByText('keepass.exe')).not.toBeInTheDocument());
 });
 
+test('switching sections starts the new section at the top', async () => {
+  render(<Settings />);
+  await screen.findByRole('heading', { name: 'General' });
+  const main = screen.getByRole('main');
+  Object.defineProperty(main, 'scrollTop', { value: 400, writable: true });
+  await openSection('Privacy');
+  expect(main.scrollTop).toBe(0);
+});
+
 test('pause recording says what recording means', async () => {
   render(<Settings />);
   await openSection('Privacy');
