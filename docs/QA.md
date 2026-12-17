@@ -673,7 +673,8 @@ PRIVACY.md and the update-check switch. The page only opens once `PRIVACY.md` is
 
 The site in `site/`, published by the Site workflow (`.github/workflows/pages.yml`).
 
-- [ ] **Turn on Pages once**: repo Settings › Pages › Source: **GitHub Actions**. Then push main; the Site workflow runs green and shows the address.
+- [ ] **Turn on Pages once**: repo Settings › Pages › Source: **GitHub Actions**, before pushing main (a push before that fails the Site workflow). Then push main; the Site workflow runs green and shows the address. If it ran before Pages was on, or the push didn't touch `site/`, start it by hand: Actions › Site › Run workflow.
+- [ ] **Reduced motion**: with Windows Settings › Accessibility › Visual effects › Animation effects off, the demo doesn't play until you press play; with it on, it plays. Its controls pause it either way.
 - [ ] **Page**: <https://ashik234.github.io/hikae/> loads with the demo playing, in light and dark.
 - [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes.
 - [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page.

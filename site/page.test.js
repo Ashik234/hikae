@@ -6,6 +6,7 @@ const doc = new DOMParser().parseFromString(html, 'text/html');
 const published = new Set([
   'style.css',
   'download.js',
+  'motion.js',
   'hikae-seal.svg',
   ...readdirSync('docs/media').map((f) => `media/${f}`),
 ]);
@@ -46,7 +47,8 @@ test('links to privacy, bug reports and the license', () => {
 test('the demo is the real video, muted and looping', () => {
   const video = doc.querySelector('video');
   expect(video?.getAttribute('src') ?? video?.querySelector('source')?.getAttribute('src')).toBe('media/hikae-demo.mp4');
-  for (const a of ['muted', 'loop', 'autoplay', 'playsinline']) expect(video?.hasAttribute(a), a).toBe(true);
+  for (const a of ['muted', 'loop', 'autoplay', 'playsinline', 'controls']) expect(video?.hasAttribute(a), a).toBe(true);
+  expect(doc.querySelector('script[src="motion.js"]')).not.toBeNull();
   expect(video?.getAttribute('aria-label')).toMatch(/INV-2041/);
 });
 
@@ -58,4 +60,5 @@ test('the workflow publishes exactly the site, the media and the seal', () => {
   expect(wf).toMatch(/rm -f _site\/\*\.test\.js/);
   expect(wf).not.toMatch(/cp -r docs\/(?!media)/);
   expect(wf).toMatch(/uses: actions\/deploy-pages@[0-9a-f]{40}/);
+  expect(readFileSync('docs/QA.md', 'utf8')).toContain('Actions › Site › Run workflow');
 });
