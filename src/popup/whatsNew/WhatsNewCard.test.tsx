@@ -24,6 +24,7 @@ let items: ItemSummary[];
 let settings: Record<string, unknown>;
 let restoreLayout: () => void;
 let restoreRect: () => void;
+let searchGate: Promise<void>;
 let rects: Map<string, { left: number; top: number; width: number; height: number }>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +56,7 @@ beforeEach(() => {
   restoreRect = stubRect();
   calls = [];
   items = [makeItem(1)];
+  searchGate = Promise.resolve();
   settings = { tourSeen: true, welcomeDone: true, whatsNewSeen: '0.1.4', quickPaste: false, quickPasteKeys: 'ctrlAlt' };
   usePopupStore.getState().reset();
   usePopupStore.setState({ items: [], frequent: [], boards: [] });
@@ -67,7 +69,10 @@ beforeEach(() => {
       if (cmd === 'plugin:app|version') return '0.1.4';
       if (cmd === 'ui_info') return { hotkey: 'Super+Alt+V', grabHotkey: null };
       if (cmd === 'set_whats_new_seen' || cmd === 'set_tour_seen') return;
-      if (cmd === 'search_items') return items;
+      if (cmd === 'search_items') {
+        await searchGate;
+        return items;
+      }
       if (cmd === 'frequent_items') return [];
       if (cmd === 'list_boards') return [];
       if (cmd === 'paste_item') return 'pasted';
@@ -141,6 +146,34 @@ describe('WhatsNewCard', () => {
     await act(async () => usePopupStore.setState({ items: [] }));
     await vi.waitFor(() => expect(screen.getByText('Pause explained.')).toBeInTheDocument());
     expect(wn().focus).toBeNull();
+  });
+
+  it('Show me is there in the real show sequence (reset, then a slow list load)', async () => {
+    render(<Popup />, { wrapper: TooltipProvider });
+    await popup().refresh();
+    await vi.waitFor(() => expect(wn().settingsLoaded && wn().version !== null && tour().settingsLoaded).toBe(true));
+    let release!: () => void;
+    searchGate = new Promise((r) => (release = r));
+    // What App does on every popup-shown: reset the list, then reload it.
+    await act(async () => {
+      await emit('popup-shown');
+      popup().reset();
+      void popup().refresh();
+    });
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    await act(async () => release());
+    await screen.findByRole('dialog');
+    expect(await screen.findByRole('button', { name: 'Show me' })).toBeInTheDocument();
+  });
+
+  it.each(['Enter', 'Escape'])('a repeated %s never closes the card', async (key) => {
+    await openCard();
+    await vi.waitFor(() => expect(document.activeElement).toBe(action('done')));
+    stopKeyGuard(); // the after-tour guard has long timed out
+    const ev = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+    act(() => void action('done')!.dispatchEvent(ev));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(wn().open).toBe(true);
   });
 
   it('Tab stays in the card', async () => {

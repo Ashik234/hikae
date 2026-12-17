@@ -49,7 +49,9 @@ export const useWhatsNewStore = create<WhatsNewState>()((set, get) => ({
     const t = useTourStore.getState();
     if (!(t.visible && t.step === null && t.welcomeDone && (t.tourSeen || t.seenThisRun))) return;
     const p = usePopupStore.getState();
-    if (p.viewerOpen || p.previewOpen || p.menu || p.pickerOpen || p.multi.length > 0) return;
+    // `pending`: every show resets the list and reloads it; wait for the rows so "Show me"
+    // can find its target.
+    if (p.pending || p.viewerOpen || p.previewOpen || p.menu || p.pickerOpen || p.multi.length > 0) return;
     const releases = unseenReleases(w.seen ?? w.version, WHATS_NEW);
     if (releases.length > 0) set({ open: true, releases, focus: null });
   },
@@ -75,6 +77,11 @@ export const useWhatsNewStore = create<WhatsNewState>()((set, get) => ({
 /** Handles a keydown while the card is open: the popup's own keys do nothing. */
 export function handleWhatsNewKey(e: KeyboardEvent): void {
   const { key } = e;
+  // A held key's auto-repeat never closes the card (the after-tour guard lasts at most 1 s).
+  if (e.repeat && (key === 'Enter' || key === 'Escape')) {
+    e.preventDefault();
+    return;
+  }
   // Tab belongs to the card; a focused card button runs its own click on Enter.
   if (key === 'Tab' || (key === 'Enter' && document.activeElement?.closest('[data-wn-action]'))) return;
   e.preventDefault();
