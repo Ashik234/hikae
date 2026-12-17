@@ -19,6 +19,7 @@ let updateCheck: { info: { version: string; notes: string } | null; error: strin
 let boardList: Board[];
 let pauseInfo: { paused: boolean; until: number | null };
 let appVersion: string;
+let feedbackError: string | null;
 
 const base: SettingsModel = {
   hotkey: 'Super+Alt+V',
@@ -79,6 +80,7 @@ beforeEach(() => {
   updateCheck = { info: null, error: null };
   pauseInfo = { paused: false, until: null };
   appVersion = '0.1.0';
+  feedbackError = null;
   boardList = [
     { id: 1, name: 'Pinned', position: 0, isSystem: true, isSnippets: false, itemCount: 2 },
     { id: 2, name: 'Work', position: 1, isSystem: false, isSnippets: false, itemCount: 0 },
@@ -113,6 +115,8 @@ beforeEach(() => {
           return 3;
         case 'set_tour_seen':
           return tourError ? Promise.reject(tourError) : null;
+        case 'open_feedback':
+          return feedbackError ? Promise.reject(feedbackError) : null;
         case 'plugin:app|version':
           return appVersion;
         default:
@@ -423,6 +427,29 @@ test("About: no What's new without notes for the version", async () => {
   await openSection('About');
   await screen.findByText('version 0.1.0');
   expect(screen.queryByRole('heading', { name: "What's new in this version" })).toBeNull();
+});
+
+test('About: Feedback buttons open the bug and idea forms', async () => {
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByRole('heading', { name: 'Feedback' })).toBeInTheDocument();
+  expect(
+    screen.getByText('Opens GitHub in your browser with your Hikae and Windows versions filled in. Nothing from your history is sent.'),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Report a bug' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Suggest an idea' }));
+  expect(called('open_feedback').map((c) => c.args)).toEqual([{ kind: 'bug' }, { kind: 'idea' }]);
+});
+
+test('About: a failed feedback open shows an error that a later success clears', async () => {
+  feedbackError = "Couldn't open the browser.";
+  render(<Settings />);
+  await openSection('About');
+  await userEvent.click(await screen.findByRole('button', { name: 'Report a bug' }));
+  expect(await screen.findByText("Couldn't open the browser.")).toHaveAttribute('role', 'alert');
+  feedbackError = null;
+  await userEvent.click(screen.getByRole('button', { name: 'Suggest an idea' }));
+  await vi.waitFor(() => expect(screen.queryByText("Couldn't open the browser.")).toBeNull());
 });
 
 test('About: check for updates reports up to date and not configured', async () => {

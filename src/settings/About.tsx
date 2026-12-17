@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openLicenses } from '../api';
+import { checkUpdate, installUpdate, lastUpdateResult, onUpdateChecked, openFeedback, openLicenses } from '../api';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import type { UiInfo, UpdateResult } from '../types';
@@ -57,6 +57,15 @@ export default function About({
   save: SectionProps['save'];
 }) {
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState(false);
+  const sendFeedback = async (kind: 'bug' | 'idea') => {
+    try {
+      await openFeedback(kind);
+      setFeedbackError(false);
+    } catch {
+      setFeedbackError(true);
+    }
+  };
   const auto = settings?.autoInstallUpdates ?? true;
   // The check outlives renders; read the setting as it is when the check resolves, not at click time.
   const autoRef = useRef(auto);
@@ -170,6 +179,24 @@ export default function About({
           <Button type="button" variant="link" className="h-auto p-0" onClick={() => void install(status.version)}>
             Install and restart
           </Button>
+        </p>
+      )}
+
+      <h3>Feedback</h3>
+      <p className="settings-hint">
+        Opens GitHub in your browser with your Hikae and Windows versions filled in. Nothing from your history is sent.
+      </p>
+      <div className="settings-button-row">
+        <Button type="button" variant="outline" size="sm" onClick={() => void sendFeedback('bug')}>
+          Report a bug
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void sendFeedback('idea')}>
+          Suggest an idea
+        </Button>
+      </div>
+      {feedbackError && (
+        <p className="settings-error" role="alert">
+          Couldn&apos;t open the browser.
         </p>
       )}
 
