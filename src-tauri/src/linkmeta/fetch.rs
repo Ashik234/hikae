@@ -18,7 +18,8 @@ use super::parse::{PageMeta, parse_page};
 use super::rules::{ip_is_public, shape_allowed, url_allowed};
 use crate::store::LinkMetaRow;
 
-const UA: &str = "Hikae-LinkPreview/1.0";
+/// Named in PRIVACY.md.
+pub(crate) const UA: &str = "Hikae-LinkPreview/1.0";
 const ICON_PX: u32 = 64;
 /// Favicons larger than this (declared size) are not decoded at all.
 const ICON_MAX_SOURCE_PX: u32 = 1024;

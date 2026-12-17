@@ -9,10 +9,12 @@ Hikae is open source, so every claim on this page can be checked in the code.
 ## What Hikae keeps
 
 - **What you copy:** text, links, images and file paths, with the app it came from and when.
-- **Text read from images**, so you can search screenshots. This is done on your PC by the
-  OCR engine built into Windows; images are never uploaded.
+- **How you use each item:** when you last pasted it and how often you paste it or copy it
+  again, so the items you use most come first.
+- **Text read from images** (including the text of QR codes), so you can search screenshots.
+  This is done on your PC by the OCR engine built into Windows; images are never uploaded.
 - **Link titles and icons**, if link titles are on (see below).
-- **Your settings.**
+- **Your boards and snippets, and your settings.**
 
 Old items are removed for you: by default Hikae keeps at most 1,000 items, for 30 days.
 Change this in **Settings › Privacy › History** (Keep at most, Keep items for). Items on
@@ -34,8 +36,10 @@ Only on your PC, in your Windows user profile:
 - **If the key can't be unlocked** (for example, the profile was copied to another PC), Hikae
   starts a fresh history and keeps the old files, renamed, next to it.
 - **Deleting it:** **Settings › Privacy › Clear history** removes every item that is not on a
-  board. Uninstalling Hikae does not remove these folders. To remove everything, quit Hikae
-  and delete the three folders above.
+  board. Uninstalling Hikae leaves your history in `%LOCALAPPDATA%\Hikae`, even with the
+  uninstaller's "Delete the application data" option ticked (that option removes only
+  `%LOCALAPPDATA%\dev.hikae.app` and the matching folder in `%APPDATA%`). To remove
+  everything, quit Hikae and delete the three folders above.
 
 ## What never gets stored
 
@@ -54,7 +58,7 @@ kept.
 
 | What | Sent to | When | Turn it off |
 |---|---|---|---|
-| Link titles and icons | The website of a link you copied | After you copy a link | **Settings › General › Fetch link titles and icons** |
+| Link titles and icons | The website of a link you copied, and the site its icon is on | After you copy a link | **Settings › General › Fetch link titles and icons** |
 | Update check | GitHub (asks for the latest version number) | Every 6 hours | **Settings › About › Check for updates automatically** |
 | Downloading an update | GitHub | When an update installs | **Settings › About › Install updates automatically** (then updates install only when you choose) |
 | Links you click | Opened in your browser | Only when you click (Report a bug, Suggest an idea, this page, licenses, a QR code link) | Don't click them |
@@ -69,8 +73,10 @@ checks when you ask.
 
 ### How link titles are fetched
 
-To show a page's title and icon, Hikae fetches the page once. This sends the link to that
-site, so the fetch follows strict rules:
+To show a page's title and icon, Hikae fetches the page and then its icon. The icon
+may be on another site (often a content delivery network), and a redirect can lead to
+another site too. A failed fetch is retried once later. This sends the link to that site, so the fetches
+follow strict rules:
 
 - Only `http` and `https` links. Never `localhost`, IP addresses, or hosts that resolve to
   private, loopback or link-local addresses (checked at fetch time, and the connection is
@@ -78,13 +84,14 @@ site, so the fetch follows strict rules:
 - Never links that look like they carry a secret: query parameters such as `token`, `key`,
   `sig`, `code`, `auth`, `password`, `secret`, `session` or `otp`, or long opaque path
   segments.
-- A plain request with no cookies, no login and a generic User-Agent; a 3-second timeout,
+- A plain request with no cookies, no login and a User-Agent that names Hikae (`Hikae-LinkPreview/1.0`); a 3-second timeout,
   at most 256 KB read and at most 3 redirects. Nothing is fetched until you have seen the
   welcome window, which also offers to turn this off.
 - Fetches go directly to the site; system proxies are not used (the address check above would
   not hold through a proxy). Behind a proxy-only network, link titles simply stay empty.
 
-With it off, links show their domain and address only.
+Turning it off applies only for new links: they show their domain and address only. Titles
+and icons fetched earlier stay until the item is deleted.
 
 ## What Hikae can't protect against
 
@@ -94,8 +101,9 @@ directly. Hikae is not a password vault.
 
 ## Logs
 
-Hikae keeps a log of what it does (for example "update check failed") to help fix bugs. Logs
-never contain what you copied or text read from your images. They stay on your PC and are
+Hikae keeps a log of what it does to help fix bugs: for example "update check failed", and
+when items were saved or pasted, by item number and kind, never their content. Logs never
+contain what you copied or text read from your images. They stay on your PC and are
 only shared if you attach them to a bug report yourself.
 
 ## Questions

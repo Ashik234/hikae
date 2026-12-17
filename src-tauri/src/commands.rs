@@ -1254,13 +1254,50 @@ mod tests {
         assert_eq!(super::PRIVACY_URL, "https://github.com/Ashik234/hikae/blob/main/PRIVACY.md");
     }
 
-    /// Every switch the privacy page sends people to must exist under that name.
+    /// Every control the privacy page sends people to is named the same on the page and in
+    /// Settings.
     #[test]
     fn privacy_page_names_the_real_switches() {
         let page = include_str!("../../PRIVACY.md");
-        for name in ["Fetch link titles and icons", "Check for updates automatically", "Install updates automatically", "Clear history"] {
-            assert!(page.contains(name), "{name}");
+        let ui = [
+            include_str!("../../src/settings/About.tsx"),
+            include_str!("../../src/settings/General.tsx"),
+            include_str!("../../src/settings/Privacy.tsx"),
+        ]
+        .concat();
+        for name in [
+            "Fetch link titles and icons",
+            "Check for updates automatically",
+            "Install updates automatically",
+            "Check for updates",
+            "Clear history",
+            "Keep at most",
+            "Keep items for",
+            "Ignored apps",
+            "Pause recording",
+            "Hide and delete secrets",
+            "Report a bug",
+        ] {
+            assert!(page.contains(name), "page lacks {name}");
+            assert!(ui.contains(name), "Settings lacks {name}");
         }
+    }
+
+    /// PRIVACY.md and the README describe what the code does.
+    #[test]
+    fn privacy_page_matches_the_code() {
+        let page = include_str!("../../PRIVACY.md");
+        assert!(page.contains(crate::linkmeta::fetch::UA), "names the link-preview User-Agent");
+        assert!(!page.contains("generic User-Agent"));
+        assert!(page.contains("may be on another site"), "the icon request can go to another host");
+        assert!(page.contains("retried once"), "a failed fetch is retried");
+        assert!(page.contains("Delete the application data"), "says what the uninstaller option removes");
+        assert!(page.contains("only for new links"), "turning titles off keeps fetched ones");
+        assert!(page.contains("how often you paste it"), "usage data is listed");
+        assert!(page.contains("never their content"), "logs list item activity");
+        let readme = include_str!("../../README.md");
+        assert!(readme.contains("Check for updates automatically"));
+        assert!(!readme.contains("Hikae still checks"));
     }
 
     #[test]

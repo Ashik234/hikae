@@ -148,12 +148,14 @@ that Hikae lives in the tray.
 
 - **Starts with Windows.** On by default in the welcome window; turn it off or on again in
   **Settings › General**.
-- **Updates itself silently.** Hikae checks GitHub Releases at startup and every 6 hours,
+- **Updates itself silently.** Hikae checks GitHub Releases at startup and every 6 hours
+  (turn this off with **Settings › About › Check for updates automatically**; Check for
+  updates in About and the tray still works),
   installs a new version without asking and restarts (a few seconds). While the popup,
   Settings or the welcome window is open it waits, trying again every 10 minutes.
   With automatic installs on, Tray › Check for updates installs one straight away.
 - **Or updates only when you say so.** Untick **Settings › About › Install updates
-  automatically** and Hikae still checks, but never installs by itself. While an update is
+  automatically** and Hikae keeps checking, but never installs by itself. While an update is
   waiting, the tray tooltip says "Hikae X.Y.Z is available", the tray menu shows **Install
   Hikae X.Y.Z**, and About shows **Install and restart**.
 
