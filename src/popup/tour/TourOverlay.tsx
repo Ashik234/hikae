@@ -1,0 +1,141 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { Kbd } from '@/components/ui/kbd';
+import { getSettings, uiInfo } from '../../api';
+import { usePopupStore } from '../../store';
+import { buildSteps, type StepKeys } from './steps';
+import { placeCard, type Box } from './placement';
+import { presentSteps, TOUR_TARGETS, tourTarget, useTourStore } from './tourState';
+import './tour.css';
+
+const PAD = 3;
+const CARD_WIDTH = 250;
+
+interface Layout {
+  cut: Box;
+  card: { left: number; top: number };
+}
+
+export default function TourOverlay() {
+  const step = useTourStore((s) => s.step);
+  const items = usePopupStore((s) => s.items);
+  const [keys, setKeys] = useState<StepKeys | null>(null);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([uiInfo().catch(() => null), getSettings().catch(() => null)]).then(([info, s]) => {
+      if (cancelled) return;
+      setKeys({
+        hotkey: info?.hotkey ?? null,
+        grabHotkey: info?.grabHotkey ?? null,
+        quickPaste: s?.quickPaste ? s.quickPasteKeys : null,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const steps = useMemo(() => (keys ? buildSteps(keys) : null), [keys]);
+  const ready = steps !== null;
+
+  // Everything else in the popup stays out of reach while the card is up.
+  useEffect(() => {
+    if (!ready) return;
+    const root = layerRef.current?.parentElement;
+    if (!root) return;
+    const behind = Array.from(root.children).filter((c) => c !== layerRef.current);
+    behind.forEach((c) => c.setAttribute('inert', ''));
+    return () => behind.forEach((c) => c.removeAttribute('inert'));
+  }, [ready]);
+
+  useLayoutEffect(() => {
+    if (!ready || step === null) return;
+    const root = layerRef.current?.parentElement;
+    if (!root) return;
+    const measure = () => {
+      const el = tourTarget(TOUR_TARGETS[step]);
+      const card = cardRef.current;
+      if (!el || !card) return;
+      const base = root.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const cut = { left: r.left - base.left - PAD, top: r.top - base.top - PAD, width: r.width + 2 * PAD, height: r.height + 2 * PAD };
+      const next = { cut, card: placeCard(cut, { width: CARD_WIDTH, height: card.getBoundingClientRect().height }, base) };
+      setLayout((p) => (p && JSON.stringify(p) === JSON.stringify(next) ? p : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [ready, step, items]);
+
+  useEffect(() => {
+    if (ready) nextRef.current?.focus();
+  }, [ready, step]);
+
+  if (step === null || !steps) return <div ref={layerRef} className="tour-layer" hidden />;
+
+  const present = presentSteps();
+  const pos = present.indexOf(step);
+  const first = pos <= 0;
+  const last = pos === present.length - 1;
+  const { title, body } = steps[step];
+  const { next, back, finish } = useTourStore.getState();
+
+  const trap = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab') return;
+    const btns = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-tour-action]'));
+    const i = btns.indexOf(document.activeElement as HTMLElement);
+    e.preventDefault();
+    btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length]?.focus();
+  };
+
+  return (
+    <div ref={layerRef} className="tour-layer">
+      {layout && (
+        <div
+          className="tour-cut"
+          style={{ left: layout.cut.left, top: layout.cut.top, width: layout.cut.width, height: layout.cut.height }}
+        />
+      )}
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tour-title"
+        aria-describedby="tour-body"
+        onKeyDown={trap}
+        className="tour-card box-border rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-md"
+        style={{ width: CARD_WIDTH, left: layout?.card.left ?? 0, top: layout?.card.top ?? 0, visibility: layout ? 'visible' : 'hidden' }}
+      >
+        <h2 id="tour-title" className="m-0 mb-1 text-[13px] font-bold">
+          {title}
+        </h2>
+        <p id="tour-body" className="m-0 text-[12.5px] leading-snug">
+          {body.map((p, i) => (typeof p === 'string' ? p : <Kbd key={i}>{p.key}</Kbd>))}
+        </p>
+        <div className="mt-3 flex items-center gap-1.5">
+          <span className="mr-auto text-xs text-muted-foreground">
+            {pos + 1} / {present.length}
+          </span>
+          <Button variant="ghost" size="xs" data-tour-action="skip" onClick={finish}>
+            Skip
+          </Button>
+          {!first && (
+            <Button variant="outline" size="xs" data-tour-action="back" onClick={back}>
+              Back
+            </Button>
+          )}
+          <Button ref={nextRef} size="xs" data-tour-action="next" onClick={next}>
+            {last ? 'Done' : 'Next'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

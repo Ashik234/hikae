@@ -1,0 +1,53 @@
+@layer legacy {
+  .tour-layer {
+    --tour-dim: rgb(0 0 0 / 0.45);
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    overflow: hidden;
+    pointer-events: auto;
+  }
+
+  :root[data-theme="dark"] .tour-layer,
+  :root[data-backdrop] .tour-layer {
+    --tour-dim: rgb(0 0 0 / 0.62);
+  }
+
+  :root[data-theme="light"] .tour-layer {
+    --tour-dim: rgb(0 0 0 / 0.45);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .tour-layer {
+      --tour-dim: rgb(0 0 0 / 0.62);
+    }
+  }
+
+  .tour-cut {
+    position: absolute;
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 9999px var(--tour-dim);
+    pointer-events: none;
+    transition:
+      left 200ms,
+      top 200ms,
+      width 200ms,
+      height 200ms;
+  }
+
+  .tour-card {
+    position: absolute;
+    transition:
+      left 200ms,
+      top 200ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tour-cut,
+    .tour-card {
+      transition: none;
+    }
+  }
+}

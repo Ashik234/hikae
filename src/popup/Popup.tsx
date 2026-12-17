@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { collectStatus, onCollectChanged, onPopupShown, onQueueChanged, queueStatus } from '../api';
 import Hint from '@/components/Hint';
 import { usePopupStore } from '../store';
@@ -20,6 +20,8 @@ import { useKeyboard } from './useKeyboard';
 import ImageViewer from './viewer/ImageViewer';
 import '../styles/popup.css';
 import '../styles/viewer.css';
+
+const TourOverlay = lazy(() => import('./tour/TourOverlay'));
 
 function SpaceHint({ searching }: { searching: boolean }) {
   const hint = (
@@ -81,6 +83,13 @@ export default function Popup() {
   useTour();
   const searching = usePopupStore((s) => s.query !== '');
   const viewerOpen = usePopupStore((s) => s.viewerOpen);
+  const touring = useTourStore((s) => s.step !== null);
+  const wasTouring = useRef(false);
+
+  useEffect(() => {
+    if (wasTouring.current && !touring) inputRef.current?.focus();
+    wasTouring.current = touring;
+  }, [touring]);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,6 +150,11 @@ export default function Popup() {
         </>
       )}
       <PopupNote />
+      {touring && (
+        <Suspense fallback={null}>
+          <TourOverlay />
+        </Suspense>
+      )}
     </div>
   );
 }
