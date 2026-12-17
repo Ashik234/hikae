@@ -183,40 +183,12 @@ yourself**. Hikae cannot reliably detect this case.
 
 ## Privacy and threat model
 
-- **Local only.** History is stored on your PC, in `%LOCALAPPDATA%\Hikae\hikae.db`; settings
-  in `%APPDATA%\Hikae\settings.json`. There is no account, no sync and no telemetry.
-- **Encrypted at rest.** The whole database (including the search index) is encrypted with
-  SQLCipher. The random 256-bit key is stored next to it in `db.key`, protected with Windows
-  DPAPI for your user account.
-- **What this protects against:** other Windows users on the same PC, and offline copies of
-  your disk or backups.
-- **What it does not protect against:** malware running as you. DPAPI unlocks the key for
-  any program running under your account, so such a program can read your history (as it
-  could read your clipboard directly). Hikae is not a password vault.
-- If the key cannot be unlocked (for example, the profile was copied to another PC), Hikae
-  starts a fresh history and keeps the old files renamed next to it.
-- **Secrets are skipped.** Clipboard data marked by password managers as private
-  (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0`,
-  `CanUploadToCloudClipboard = 0`, `Clipboard Viewer Ignore`), anything copied from an
-  ignored app, and anything copied while paused is never stored, searched or fetched.
+- **Local only.** No account, no sync, no telemetry. History stays on your PC.
+- **Encrypted at rest** with SQLCipher; the key is protected by Windows (DPAPI) for your account.
+- **Not a password vault:** malware running as you can read the history, as it could read the clipboard.
+- **Every online feature can be turned off:** link titles and icons, and the update check.
 
-### Link titles and icons
-
-To show a page title and icon, Hikae fetches the page once. This sends the URL to that
-site, so the fetch follows strict rules:
-
-- Only `http`/`https` links. Never `localhost`, IP addresses, or hosts that resolve to
-  private, loopback or link-local addresses (checked at fetch time, and the connection is
-  pinned to the checked address).
-- Never URLs that look like they carry a secret: query parameters such as `token`, `key`,
-  `sig`, `code`, `auth`, `password`, `secret`, `session`, `otp`, or long opaque path segments.
-- A plain GET with no cookies, no login and a generic User-Agent; 3-second timeout, at most
-  256 KB read, at most 3 redirects. Nothing is fetched until you have seen the welcome window.
-- Fetches go **directly to the site; system proxies are not used** (the address check above
-  would not hold through a proxy). Behind a proxy-only network, link titles simply stay empty.
-
-To turn it off: **Settings › General › Fetch link titles and icons** (also offered in the
-welcome window). Links then show their domain and URL only.
+Full details, including the folders Hikae uses and how link titles are fetched: [PRIVACY.md](PRIVACY.md).
 
 ## Build from source
 

@@ -1237,6 +1237,15 @@ mod tests {
         }
     }
 
+    /// Every switch the privacy page sends people to must exist under that name.
+    #[test]
+    fn privacy_page_names_the_real_switches() {
+        let page = include_str!("../../PRIVACY.md");
+        for name in ["Fetch link titles and icons", "Check for updates automatically", "Install updates automatically", "Clear history"] {
+            assert!(page.contains(name), "{name}");
+        }
+    }
+
     #[test]
     fn windows_label_names_the_version() {
         use crate::popup::windows_label;
