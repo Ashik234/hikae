@@ -88,6 +88,7 @@ export const getSettings = () => invoke<Settings>('get_settings');
 export const updateSettings = (settings: Settings) => invoke<Settings>('update_settings', { settings });
 /** Stores the viewer text panel width (the backend clamps it); never touches other settings. */
 export const setViewerPanelWidth = (px: number) => invoke<void>('set_viewer_panel_width', { px });
+/** Stores whether the first-run tour has been seen; never touches other settings. */
 export const setTourSeen = (seen: boolean) => invoke<void>('set_tour_seen', { seen });
 /** `update_settings` rejects with this after applying a change it could not write to disk. */
 export const NOT_SAVED = 'not-saved';

@@ -627,6 +627,7 @@ The first-run tour in the popup. Tick them after installing the build.
 - [ ] **Keyboard only**: use →, Enter, ←, Tab and Esc. Esc ends the tour and does not hide the popup; no other key does anything.
 - [ ] **Click elsewhere**: click outside the popup mid-tour, then reopen it. The tour resumes at the same step.
 - [ ] **Show the tour again**: Settings › General › Show the tour again. The next popup open starts at 1 / 8.
-- [ ] **Themes**: light, dark, acrylic and system. The popup is clearly dimmed, and the ring and card are readable.
+- [ ] **Themes**: light, dark and system themes, on this PC's backdrop (Mica or Acrylic is picked by Windows). The popup is clearly dimmed, and the ring and card are readable.
+- [ ] **Top bar**: while the tour runs, the popup cannot be dragged by its top bar. This is intended: the whole popup is behind the tour.
 - [ ] **Display scaling**: at 125% and 150%, the cut-out and card line up with their controls.
 - [ ] **Popup show time**: the popup opens as fast as before once the tour is seen.
