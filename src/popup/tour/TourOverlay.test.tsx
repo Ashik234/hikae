@@ -87,6 +87,24 @@ describe('TourOverlay', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(primary()));
   });
 
+  it('focuses Next only once the card is visible', async () => {
+    const seen: string[] = [];
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (this: HTMLElement, ...a: []) {
+      if (this.getAttribute('data-tour-action') === 'next') {
+        seen.push(document.querySelector<HTMLElement>('.tour-card')!.style.visibility);
+      }
+      return focus.apply(this, a);
+    };
+    try {
+      await startAt();
+      await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+      expect(seen.every((v) => v === 'visible')).toBe(true);
+    } finally {
+      HTMLElement.prototype.focus = focus;
+    }
+  });
+
   it('Done on the last step', async () => {
     await startAt(7);
     expect(primary().textContent).toBe('Done');

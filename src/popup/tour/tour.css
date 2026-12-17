@@ -1,6 +1,6 @@
 @layer legacy {
   .tour-layer {
-    --tour-dim: rgb(0 0 0 / 0.45);
+    --tour-dim: rgb(0 0 0 / 0.42);
     position: absolute;
     inset: 0;
     z-index: 60;
@@ -8,13 +8,12 @@
     pointer-events: auto;
   }
 
+  /* Stronger dim for dark (explicit, or system dark without a forced light) and for
+     the Mica/Acrylic backdrops, mirroring tokens.css. Solid + light keeps .42. */
   :root[data-theme="dark"] .tour-layer,
-  :root[data-backdrop] .tour-layer {
+  :root[data-backdrop="mica"] .tour-layer,
+  :root[data-backdrop="acrylic"] .tour-layer {
     --tour-dim: rgb(0 0 0 / 0.62);
-  }
-
-  :root[data-theme="light"] .tour-layer {
-    --tour-dim: rgb(0 0 0 / 0.45);
   }
 
   @media (prefers-color-scheme: dark) {

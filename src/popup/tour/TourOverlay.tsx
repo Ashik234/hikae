@@ -42,6 +42,7 @@ export default function TourOverlay() {
 
   const steps = useMemo(() => (keys ? buildSteps(keys) : null), [keys]);
   const ready = steps !== null;
+  const laidOut = layout !== null;
 
   // Everything else in the popup stays out of reach while the card is up.
   useEffect(() => {
@@ -75,8 +76,9 @@ export default function TourOverlay() {
   }, [ready, step, items]);
 
   useEffect(() => {
-    if (ready) nextRef.current?.focus();
-  }, [ready, step]);
+    // Only once the card is laid out: Chromium ignores focus on a visibility:hidden element.
+    if (ready && laidOut) nextRef.current?.focus();
+  }, [ready, step, laidOut]);
 
   if (step === null || !steps) return <div ref={layerRef} className="tour-layer" hidden />;
 
