@@ -70,6 +70,15 @@ export default function About({
   // The check outlives renders; read the setting as it is when the check resolves, not at click time.
   const autoRef = useRef(auto);
   autoRef.current = auto;
+  const autoCheck = settings?.autoCheckUpdates ?? true;
+  const setAutoCheck = async (autoCheckUpdates: boolean) => {
+    try {
+      await save({ autoCheckUpdates });
+      setSaveError(null);
+    } catch (e) {
+      setSaveError(String(e));
+    }
+  };
   const setAuto = async (autoInstallUpdates: boolean) => {
     try {
       await save({ autoInstallUpdates });
@@ -155,6 +164,13 @@ export default function About({
           Check for updates
         </Button>
       </p>
+      <label className="settings-row">
+        <span className="settings-row-text">
+          <span className="settings-label">Check for updates automatically</span>
+          <span className="settings-hint">Every 6 hours. Hikae only asks GitHub for the latest version number.</span>
+        </span>
+        <Switch checked={autoCheck} disabled={!settings} onCheckedChange={(checked) => void setAutoCheck(checked)} />
+      </label>
       <label className="settings-row">
         <span className="settings-row-text">
           <span className="settings-label">Install updates automatically</span>

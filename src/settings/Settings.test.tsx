@@ -453,6 +453,25 @@ test('About: a failed feedback open shows an error that a later success clears',
   await vi.waitFor(() => expect(screen.queryByText("Couldn't open the browser.")).toBeNull());
 });
 
+test('About: Check for updates automatically sits above automatic installs and explains itself', async () => {
+  render(<Settings />);
+  await openSection('About');
+  const check = await screen.findByRole('switch', { name: /Check for updates automatically/ });
+  const install = screen.getByRole('switch', { name: /Install updates automatically/ });
+  expect(check.compareDocumentPosition(install) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('Every 6 hours. Hikae only asks GitHub for the latest version number.')).toBeInTheDocument();
+});
+
+test('About: Check for updates still works with automatic checks off', async () => {
+  settings = { ...base, autoCheckUpdates: false };
+  render(<Settings />);
+  await openSection('About');
+  expect(await screen.findByRole('switch', { name: /Check for updates automatically/ })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  expect(await screen.findByText('Hikae is up to date.')).toBeInTheDocument();
+  expect(called('check_update')).toHaveLength(1);
+});
+
 test('About: check for updates reports up to date and not configured', async () => {
   render(<Settings />);
   await openSection('About');
@@ -721,5 +740,6 @@ test('every_switch_saves', async () => {
   await flip('Also clean the clipboard right away', 'cleanClipboardLinks');
   await flip('Clean tracking from links', 'cleanLinks');
   await openSection('About');
+  await flip(/Check for updates automatically/, 'autoCheckUpdates');
   await flip('Install updates automatically', 'autoInstallUpdates');
 });
