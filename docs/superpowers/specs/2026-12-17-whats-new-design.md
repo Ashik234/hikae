@@ -46,7 +46,9 @@ find new features without reading release notes.
 - **With the tour:** while the first-run tour runs or is due, the card waits. This release
   (0.1.5) existing users get the tour first; the card shows right after the tour ends, in
   the same popup open. New installs: the tour runs and the card never shows.
-- **Closing:** Esc, Enter on Got it, or Got it. Closing records the current version as seen.
+- **Closing:** Esc, Enter on Got it, or Got it. Closing records as seen the newer of the
+  running version and the newest version on the card (a dev build still reports the last
+  published version, so the owner can preview the next release's card).
   Clicking outside the popup hides it as usual; the card shows again on the next open.
 - **Settings › About:** under the version line, "What's new in this version" lists the
   same notes for the running version (no Show me there).
