@@ -163,6 +163,36 @@ test('every README feature is on the page, by its README name', () => {
   expect(onPage).toEqual(names);
 });
 
+test('each feature is one short line', () => {
+  for (const li of doc.querySelectorAll('#features li')) {
+    const name = li.querySelector('b').textContent;
+    const line = li.textContent.slice(name.length).trim();
+    expect(line.length, name).toBeLessThanOrEqual(70);
+  }
+});
+
+test('the headline forgets, then the seal stamps', () => {
+  const h1 = doc.querySelector('h1');
+  expect(h1.querySelector('.forgets')?.textContent).toBe('Win+V forgets.');
+  expect(h1.querySelector('.keeps')?.textContent).toBe("Hikae doesn't.");
+  expect(h1.querySelector('img.stamp')?.getAttribute('alt')).toBe('');
+});
+
+test('buttons are never underlined', () => {
+  expect(css).toMatch(/\.download,[^{]*\{[^}]*text-decoration:\s*none/);
+  expect(css).toMatch(/\.secondary,[^{]*\{[^}]*text-decoration:\s*none|\.download,\s*\.secondary[^{]*\{[^}]*text-decoration:\s*none/);
+});
+
+test('animations stop when Windows asks for less motion', () => {
+  const reduce = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  expect(reduce).toMatch(/animation:\s*none/);
+  expect(reduce).toMatch(/transition:\s*none/);
+});
+
+test('only the four chapters keep a label', () => {
+  expect([...doc.querySelectorAll('.eyebrow')].map((e) => e.textContent)).toEqual(['Find', 'Keep', 'Paste', 'Private']);
+});
+
 test('each chapter has its clip, quiet until it is on screen', () => {
   for (const id of CHAPTERS) {
     const v = doc.querySelector(`section#${id} video[data-clip]`);

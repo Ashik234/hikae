@@ -43,7 +43,7 @@
     <main id="top">
       <section class="hero">
         <div class="hero-text">
-          <h1>Win+V forgets. Hikae doesn't.</h1>
+          <h1><span class="forgets">Win+V forgets.</span> <span class="keeps">Hikae doesn't.</span><img class="stamp" src="hikae-seal.svg" width="80" height="80" alt=""></h1>
           <p class="lead">A free clipboard manager for Windows 10 and 11. It keeps everything you copy, finds the words inside your screenshots, and never uploads a thing.</p>
           <p class="actions">
             <a id="download" class="download" href="https://github.com/Ashik234/hikae/releases/latest">Download for Windows</a>
@@ -63,7 +63,6 @@
       </section>
 
       <section id="how" class="block" data-reveal aria-labelledby="how-title">
-        <p class="eyebrow">How it works</p>
         <h2 id="how-title">Three steps. Nothing new to learn.</h2>
         <ol class="steps">
           <li class="card"><span class="num" aria-hidden="true">1</span><h3>Copy as usual</h3><p>Ctrl+C anywhere. Text, links, screenshots, colours and files are kept.</p></li>
@@ -73,7 +72,6 @@
       </section>
 
       <div id="features" class="chapters">
-        <p class="eyebrow">Features</p>
         <h2>Everything it does, in four parts</h2>
 
         <section id="find" class="chapter" aria-labelledby="find-title">
@@ -81,12 +79,12 @@
             <p class="eyebrow">Find</p>
             <h3 id="find-title">Find anything you copied, even inside a screenshot</h3>
             <ul>
-              <li><b>Search everything</b> Type to search text, link titles, the words inside screenshots and board names.</li>
-              <li><b>Offline OCR</b> Copied images are read by the OCR built into Windows, so a screenshot of an invoice is found by its number. Nothing leaves your PC.</li>
-              <li><b>Smart cards</b> Links show their title and icon, colours a swatch, code is highlighted, screenshots show as thumbnails.</li>
-              <li><b>Filter by app</b> Type <code>app:chrome</code> to see only what you copied from Chrome.</li>
-              <li><b>QR codes in screenshots</b> A QR code in a copied image is read, and its text is searchable.</li>
-              <li><b>Image viewer</b> <kbd>Space</kbd> opens a screenshot large with your search words boxed; <kbd>T</kbd> shows its text to select and copy.</li>
+              <li><b>Search everything</b> Text, link titles, words in screenshots, board names.</li>
+              <li><b>Offline OCR</b> Screenshots are read on your PC. Find an invoice by its number.</li>
+              <li><b>Smart cards</b> Link titles, colour swatches, highlighted code, thumbnails.</li>
+              <li><b>Filter by app</b> <code>app:chrome</code> shows only what came from Chrome.</li>
+              <li><b>QR codes in screenshots</b> Their text becomes searchable.</li>
+              <li><b>Image viewer</b> <kbd>Space</kbd> enlarges it, <kbd>T</kbd> copies its text.</li>
             </ul>
           </div>
           <video data-clip src="media/clip-find.mp4" poster="media/clip-find.jpg" width="1280" height="902" muted loop playsinline preload="none"
@@ -98,12 +96,12 @@
             <p class="eyebrow">Keep</p>
             <h3 id="keep-title">Keep what you reuse, for as long as you want</h3>
             <ul>
-              <li><b>Duplicates merged</b> Copy the same thing twice and it's one item, marked ×2.</li>
-              <li><b>Frequent shelf</b> What you paste most stays in a row at the top of the popup.</li>
-              <li><b>Boards</b> <kbd>Ctrl</kbd>+<kbd>B</kbd> files an item into Work, Personal or any board, where it never expires. <kbd>Ctrl</kbd>+<kbd>P</kbd> pins it.</li>
-              <li><b>Copied files</b> Files copied in Explorer are kept; Enter pastes them as files again.</li>
-              <li><b>Snippets</b> Reusable text where <code>{date}</code>, <code>{time}</code>, <code>{clipboard}</code> and <code>{cursor}</code> are filled in when you paste.</li>
-              <li><b>Quick paste hotkeys</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> paste a board's first nine items without opening anything (turn it on in Settings).</li>
+              <li><b>Duplicates merged</b> Copy it twice, keep one item marked ×2.</li>
+              <li><b>Frequent shelf</b> What you paste most, always on top.</li>
+              <li><b>Boards</b> <kbd>Ctrl</kbd>+<kbd>B</kbd> files an item. Boards never expire.</li>
+              <li><b>Copied files</b> Explorer files, pasted again as files.</li>
+              <li><b>Snippets</b> Reusable text that fills in <code>{date}</code> or <code>{clipboard}</code>.</li>
+              <li><b>Quick paste hotkeys</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> paste without opening anything.</li>
             </ul>
           </div>
           <video data-clip src="media/clip-keep.mp4" poster="media/clip-keep.jpg" width="1280" height="902" muted loop playsinline preload="none"
@@ -115,15 +113,15 @@
             <p class="eyebrow">Paste</p>
             <h3 id="paste-title">Paste faster, the way you want it</h3>
             <ul>
-              <li><b>Keyboard first</b> <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> opens the popup at your text cursor; type, then Enter pastes into the app you were in.</li>
-              <li><b>Paste queue</b> Ctrl+click several items; Enter pastes them all in order, or one by one with each Ctrl+V.</li>
-              <li><b>QR code</b> <kbd>Ctrl</kbd>+<kbd>Q</kbd> shows a text or link as a QR code to scan with your phone.</li>
-              <li><b>Combine copies</b> Copy several things from anywhere; they join one item you paste at once.</li>
-              <li><b>Paste as…</b> Plain text, UPPERCASE, lowercase, Title Case, trimmed, one line or a Markdown link. The stored item doesn't change.</li>
-              <li><b>Colour tools</b> A colour pastes as HEX, RGB or HSL, and the preview shows its contrast rating.</li>
-              <li><b>JSON tools</b> JSON pastes formatted or minified, keeping the key order.</li>
-              <li><b>Grab text from the screen</b> <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, drag a box around any text on any monitor: it's read, copied and saved.</li>
-              <li><b>Save or copy images as files</b> Save a screenshot as a PNG, or copy it as a file for an upload box that won't take a pasted image.</li>
+              <li><b>Keyboard first</b> <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd>, type, Enter.</li>
+              <li><b>Paste queue</b> Ctrl+click several, paste them in order.</li>
+              <li><b>QR code</b> <kbd>Ctrl</kbd>+<kbd>Q</kbd> to scan a text or link with your phone.</li>
+              <li><b>Combine copies</b> Several copies, one paste.</li>
+              <li><b>Paste as…</b> Plain, UPPERCASE, trimmed, Markdown link and more.</li>
+              <li><b>Colour tools</b> HEX, RGB or HSL, with a contrast rating.</li>
+              <li><b>JSON tools</b> Pasted formatted or minified.</li>
+              <li><b>Grab text from the screen</b> <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> reads text anywhere on screen.</li>
+              <li><b>Save or copy images as files</b> For upload boxes that refuse a pasted image.</li>
             </ul>
           </div>
           <video data-clip src="media/clip-paste.mp4" poster="media/clip-paste.jpg" width="1280" height="902" muted loop playsinline preload="none"
@@ -136,10 +134,10 @@
             <h3 id="private-title">Private by default</h3>
             <p>No account, no telemetry. Your history is encrypted on your PC and never uploaded.</p>
             <ul>
-              <li><b>Local and encrypted</b> No account, no sync, no telemetry. The history is encrypted on disk.</li>
-              <li><b>Respects password managers</b> Copies they mark as private are skipped, and so are apps you list (KeePass, 1Password, Bitwarden and more by default).</li>
-              <li><b>Hides secrets</b> API keys, tokens and card numbers are masked, left out of search and deleted after 10 minutes. Pasting still works.</li>
-              <li><b>Clean links</b> Tracking like <code>utm_</code> and <code>fbclid</code> is removed from copied links; the original is kept if you need it.</li>
+              <li><b>Local and encrypted</b> No account, no sync, no telemetry.</li>
+              <li><b>Respects password managers</b> Their private copies are skipped.</li>
+              <li><b>Hides secrets</b> API keys and cards masked, deleted after 10 minutes.</li>
+              <li><b>Clean links</b> Trackers like <code>utm_</code> removed; original kept.</li>
             </ul>
             <p><a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Read the privacy page</a></p>
           </div>
@@ -155,7 +153,6 @@
       </ul>
 
       <section id="compare" class="block" data-reveal aria-labelledby="compare-title">
-        <p class="eyebrow">Compare</p>
         <h2 id="compare-title">Why not just use Win+V?</h2>
         <p class="lead">Windows' own clipboard history is fine for the last few copies. Hikae is for everything after that.</p>
         <div class="table-scroll">
@@ -182,7 +179,6 @@
       </section>
 
       <section id="faq" class="block" aria-labelledby="faq-title">
-        <p class="eyebrow">FAQ</p>
         <h2 id="faq-title">Questions</h2>
         <details>
           <summary>What is a clipboard manager?</summary>

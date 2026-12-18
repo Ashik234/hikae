@@ -679,11 +679,15 @@ The site in `site/`, built by `scripts/build-site.mjs` and served by Vercel at <
 - [ ] **Preview links**: a pull request that touches `site/` gets a Vercel comment with a preview link.
 - [ ] **Headers**: browser devtools › Network › the page's response shows the `Content-Security-Policy` header with `frame-ancestors 'none'`.
 - [ ] **Skipped builds**: a push that only changes `src/` shows as Canceled in Vercel's Deployments list.
-- [ ] **Reduced motion**: with Windows Settings › Accessibility › Visual effects › Animation effects off, neither the demo nor the chapter clips play until you press play; with it on, the demo plays. Every video's controls pause it either way.
+- [ ] **Reduced motion**: with Windows Settings › Accessibility › Visual effects › Animation effects off, no video plays (each shows its still image), the headline shows "Win+V forgets." in grey with the seal already in place, and nothing else moves. With it on, the demo plays.
+- [ ] **Theme switch**: the moon/sun button in the nav flips light and dark; reload keeps the choice, with no flash of the other theme. In a new private window the page follows Windows' own light or dark setting.
+- [ ] **Videos**: no video shows controls, and clicking one does nothing; the demo loops on its own.
+- [ ] **Motion**: on load "Win+V forgets." fades to grey and the seal stamps beside "Hikae doesn't."; scrolling to How it works presses Win, Alt, V in turn; scrolling to the comparison fades Win+V's "No" answers; a FAQ answer slides open and its + turns to ×. Each happens once.
+- [ ] **Buttons**: Download, Watch the demo and the nav's Download never show an underline, hover included.
 - [ ] **Page**: <https://hikae.vercel.app/> loads with the demo playing, in light and dark.
 - [ ] **Chapter clips**: scrolling to Find, Keep, Paste and Private starts each clip; scrolling away pauses it. Each shows its feature (search in a screenshot, Ctrl+B into a board, paste queue and Paste as, masked key and cleaned link).
 - [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes. The nav's Download and the closing Download open the Releases page.
-- [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page and the clips play when you press play.
+- [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page, the theme follows Windows and the switch is hidden, and the clips show their still images.
 - [ ] **Links**: Features, Compare, FAQ, Privacy, GitHub, Watch the demo, Read the privacy page, Microsoft's support page, Releases, Report a bug, License and Source all open the right place.
 - [ ] **Narrow window**: at phone width the hero, steps and chapters stack, all three columns of the comparison table fit (Hikae included), and nothing overflows sideways.
 - [ ] **Win+V check** (before the Product Hunt launch): open Win+V on Windows 10 and on Windows 11 and confirm every "No" and "Pins only" in the comparison table, and that history is wiped on restart except pinned items.
