@@ -15,7 +15,8 @@
 - Build and test from PowerShell (`npx vitest run site`); never launch the app; never write source files with PowerShell `Set-Content`/`Out-File`.
 - Published set, exactly: `site/*` minus `*.test.js` → `_site/`, `docs/media/*` → `_site/media/`, `assets/logo/hikae-seal.svg` → `_site/hikae-seal.svg`.
 - New address: `https://hikae.vercel.app/`. No custom domain, no Vercel Analytics, no new npm dependency.
-- Meta CSP in `site/index.html` unchanged. Header CSP = meta CSP + `; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`.
+- Meta CSP in `site/index.html` changes only in Task 3 (`connect-src 'self' https://api.github.com`). Header CSP = meta CSP + `; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` (the test compares against the meta, so it follows).
+- Vercel Web Analytics only (owner's request, spec "Visit counts"); no Speed Insights, no other analytics.
 - Vercel's ignore rule is inverted: exit 0 skips the build, non-zero builds.
 - Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
@@ -139,3 +140,38 @@ Replace the old OG test's two URLs and the old "workflow publishes exactly the s
 - [ ] **Step 5: Run** `npx vitest run site`, then `npx vitest run` — Expected: all pass.
 
 - [ ] **Step 6: Commit** `feat(site): move to hikae.vercel.app; old address forwards`.
+
+---
+
+### Task 3: Visit counts with Vercel Web Analytics
+
+**Files:**
+- Modify: `site/index.html` (head), `vercel.json` (header CSP), `PRIVACY.md`, `docs/QA.md`, `site/page.test.js`
+
+**Interfaces:**
+- Consumes: Task 1's header-CSP test (it compares against the meta CSP, so changing the meta changes the expected header); Task 1's "every local reference resolves" test.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```js
+test('visits are counted by Vercel Web Analytics from the site itself', () => {
+  const s = doc.querySelector('script[src="/_vercel/insights/script.js"]');
+  expect(s?.hasAttribute('defer')).toBe(true);
+  expect(doc.querySelectorAll('script:not([src])').length).toBe(0); // no inline va() queue
+  expect(metaCsp).toContain("connect-src 'self' https://api.github.com");
+});
+test('PRIVACY.md says the website counts visits and the app does not', () => {
+  const p = readFileSync('PRIVACY.md', 'utf8');
+  expect(p).toContain('Vercel Web Analytics');
+  expect(p).toContain('hikae.vercel.app');
+});
+```
+Change `the CSP is unchanged` to expect `connect-src 'self' https://api.github.com`, and make "every local reference resolves in the built site" skip refs starting with `/_vercel/`.
+
+- [ ] **Step 2: Run** `npx vitest run site/page.test.js` — Expected: FAIL on the two new tests and the CSP test.
+
+- [ ] **Step 3: Implement:** the script tag after the two module scripts; `'self'` in `connect-src` in the meta and in `vercel.json`'s header; PRIVACY.md section "## The website" (2–4 sentences: hikae.vercel.app counts visits with Vercel Web Analytics, no cookies and no personal data, link to Vercel's privacy notice <https://vercel.com/docs/analytics/privacy-policy>; the Hikae app sends nothing like it; the site's Download button asks GitHub for the latest version number). QA: under Set up Vercel once, add "then Analytics › Enable"; new check **Analytics**: after visiting the site, Vercel › Analytics shows the visit within a few minutes.
+
+- [ ] **Step 4: Run** `npx vitest run site`, then `npx vitest run` — Expected: all pass.
+
+- [ ] **Step 5: Commit** `feat(site): count visits with Vercel Web Analytics`.

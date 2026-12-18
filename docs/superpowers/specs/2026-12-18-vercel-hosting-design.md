@@ -21,8 +21,9 @@ come later (a small config change then).
 
 ## Non-goals and anti-goals
 
-- No custom domain, no Vercel Analytics or Speed Insights (the page promises nothing loads from
-  other sites), no framework, no new npm dependency.
+- No custom domain, no Speed Insights, no framework, no new npm dependency.
+- **Changed 2026-12-18 at the owner's request: Vercel Web Analytics is in** (visitors, page
+  views, referrers, like the owner's other Vercel project). See "Visit counts" below.
 - Anti-goal: Vercel publishing anything outside the set above (QA notes, specs, tests).
 - Anti-goal: a Vercel build on every app-only commit, or one that installs the app's npm packages.
 
@@ -71,6 +72,24 @@ links).
   - OG/canonical point to `hikae.vercel.app`; the forwarder points there and `pages.yml`
     publishes only it.
   - The existing "workflow publishes exactly the site" test is replaced by the build-script test.
+
+## Visit counts (Vercel Web Analytics)
+
+- The page loads `<script defer src="/_vercel/insights/script.js"></script>` (Vercel's snippet
+  for plain HTML, without the optional inline `window.va` queue, which the CSP would block). It is
+  served by Vercel from the site's own origin and reports to the same origin, so nothing loads
+  from another site.
+- CSP (meta and header): `connect-src 'self' https://api.github.com` (was only
+  `https://api.github.com`). Everything else unchanged.
+- Locally and on any host but Vercel the script is simply missing (a 404); the page works the
+  same.
+- `PRIVACY.md` gets a short "The website" section: hikae.vercel.app counts visits with Vercel
+  Web Analytics (no cookies, no personal data; Vercel's own privacy notice linked); the app sends
+  nothing of the kind. The page's own privacy copy is about the app and stays.
+- Owner step: Vercel project › Analytics › Enable.
+- Tests: the script tag exists with `defer` and that exact `src`; the meta and header CSP allow
+  `'self'` in `connect-src`; the "every local reference resolves" test skips `/_vercel/` paths
+  (they exist only on Vercel); PRIVACY.md names Vercel Web Analytics.
 
 ## Left to the builder
 
