@@ -23,14 +23,12 @@ Each version bundles at least 5 items: features, upgrades and bug fixes.
 
 ## Next up
 
-In order, chosen 2026-12-17 with publishing Hikae for other people in mind. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next. Mockups of L3, L4, L5 and I10 were shown on the preview page on 2026-12-17.
+In order, chosen 2026-12-17 with publishing Hikae for other people in mind. Each still goes through brainstorm, spec and plan first. Show this list first when the owner asks what to do next. Mockups of L3, L4 and L5 were shown on the preview page on 2026-12-17.
 
 1. **L7 — Landing page v2 (for Product Hunt): done 2026-12-18** (branch `feat/landing-v2`; direction A · Story, Win+V-only comparison; demo media re-recorded with the current UI). Added 2026-12-18. Every feature explained with a picture or a short looping clip (made with `scripts/demo/record.mjs`), a comparison table against Win+V (and possibly Ditto; check every third-party cell before publishing), an FAQ, a Product Hunt badge spot and an Open Graph image. Three directions shown on the preview page on 2026-12-18 (Story, Feature tour, Versus Win+V); the owner picks.
 2. **L8 — Host the site on Vercel instead of GitHub Pages: done 2026-12-18** (branch `feat/vercel-hosting`; <https://hikae.vercel.app/>, built by `scripts/build-site.mjs` with `vercel.json`; the Pages workflow now only forwards the old address; visits counted with Vercel Web Analytics, noted in PRIVACY.md; owner sets up the Vercel project, see `docs/QA.md`). Added 2026-12-18. Deploy `site/` (plus `docs/media` and the seal) from the GitHub repo with a `vercel.json`: real security headers instead of the CSP meta tag, clean URLs, a preview link for every pull request. Owner-only steps: create the Vercel project, connect the repo, and (optional) buy and point a domain. Turn off the Pages workflow once Vercel serves the site, and update the README, QA and `site/page.test.js`. Open questions: custom domain or `*.vercel.app`; Vercel Web Analytics or none (the privacy page promises no third-party requests).
 3. **L10 — Landing page refresh: done 2026-12-18** (branch `feat/landing-refresh`). Added 2026-12-18 after the owner found L7's look dated. Seal-red accent on an ink-and-paper palette, a light/dark switch, modern buttons, videos that loop like GIFs with no controls, one short line per feature, and four small animations with a meaning (headline forgets then the seal stamps, keys press, Win+V's column fades, FAQ opens). Media kept as recorded.
 4. **L9 — Product Hunt launch kit.** Added 2026-12-18. Gallery images (1270×760), a 240×240 thumbnail, a tagline under 60 characters, the first maker comment, and the badge on the site on launch day. Best after L1 (signed installer), so first-time visitors don't hit "Windows protected your PC".
-
-Parked 2026-12-17: **I10 — Export and import** (decisions kept for later: board secrets off by default, settings on by default).
 
 ## Done in the tour batch (built 2026-12-17, version set at release)
 
@@ -208,7 +206,6 @@ Size: **S** is a small release, **M** is a feature release, **L** is a multi-rel
 | I7 | **Filter by app** (done in v0.1.4) | Click a source app (chrome, kiro…) in the list to show only items copied from that app. Add an `app:` search prefix. | S |
 | I8 | **Color tools** (done in v0.1.4) | For color items: copy as HEX, RGB or HSL, and show a contrast check against white and black. | S |
 | I9 | **QR code** (done in v0.1.4) | Show a QR code for any text or link (to send to a phone), and read QR codes found in screenshots. | S |
-| I10 | **Export / import** | Back up the history and boards to one encrypted file, and restore it on a new PC. Encryption is DPAPI-free, with a password. | M |
 | I11 | **Drag out of the popup** | Drag an item or image straight into another app or onto the desktop as a file. | M |
 | I12 | **JSON and code tools** (done in v0.1.4) | For code and JSON items: format or minify JSON, copy as a one-liner, and detect the language for highlighting. | S |
 | I13 | **Sync between PCs** | Opt-in, end-to-end encrypted sync of history and boards. Needs a server or a cloud-folder approach. | L |
