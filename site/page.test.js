@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildSite } from '../scripts/build-site.mjs';
 
 const html = readFileSync('site/index.html', 'utf8');
 const css = readFileSync('site/style.css', 'utf8');
 const doc = new DOMParser().parseFromString(html, 'text/html');
-const published = new Set([
-  'style.css',
-  'download.js',
-  'motion.js',
-  'hikae-seal.svg',
-  ...readdirSync('docs/media').map((f) => `media/${f}`),
-]);
+const vercel = JSON.parse(readFileSync('vercel.json', 'utf8'));
+const metaCsp = doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content');
+let out;
+beforeEach(() => {
+  out = mkdtempSync(join(tmpdir(), 'hikae-site-'));
+});
+afterEach(() => {
+  rmSync(out, { recursive: true, force: true });
+});
 const CHAPTERS = ['find', 'keep', 'paste', 'private'];
 
 /** Bold first-column names of the README's feature tables, in order. */
@@ -20,12 +25,50 @@ function readmeFeatures() {
   return [...section.matchAll(/^\| \*\*(.+?)\*\* \|/gm)].map((m) => m[1]);
 }
 
-test('every local reference is published', () => {
+test('builds exactly the published set', () => {
+  const files = buildSite(process.cwd(), out);
+  const expected = [
+    ...readdirSync('site').filter((f) => !f.endsWith('.test.js')),
+    ...readdirSync('docs/media').map((f) => `media/${f}`),
+    'hikae-seal.svg',
+  ].sort();
+  expect(files).toEqual(expected);
+  expect(files.some((f) => f.endsWith('.test.js') || f.endsWith('.md'))).toBe(false);
+});
+
+test('every local reference resolves in the built site', () => {
+  buildSite(process.cwd(), out);
   const refs = [...doc.querySelectorAll('[src],[href],[poster]')]
     .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
     .filter((v) => v && !/^(https:|mailto:|#)/.test(v));
   expect(refs.length).toBeGreaterThan(0);
-  for (const r of refs) expect(published.has(r), r).toBe(true);
+  for (const r of refs) expect(existsSync(join(out, r)), r).toBe(true);
+});
+
+test('vercel.json builds with the script, installs nothing, outputs _site', () => {
+  expect(vercel.framework).toBeNull();
+  expect(vercel.buildCommand).toBe('node scripts/build-site.mjs');
+  expect(vercel.outputDirectory).toBe('_site');
+  expect(vercel.installCommand).toBe('echo "nothing to install"');
+  expect(vercel.cleanUrls).toBe(true);
+});
+
+test('the skip rule watches every path the build reads', () => {
+  expect(vercel.ignoreCommand).toMatch(/^git diff --quiet HEAD\^ HEAD -- /);
+  const watched = vercel.ignoreCommand.split(' -- ')[1].split(' ');
+  for (const p of ['site', 'docs/media', 'assets/logo/hikae-seal.svg', 'vercel.json', 'scripts/build-site.mjs'])
+    expect(watched).toContain(p);
+});
+
+test("the header CSP is the page's CSP plus frame-ancestors", () => {
+  const all = vercel.headers.find((h) => h.source === '/(.*)').headers;
+  const get = (k) => all.find((h) => h.key === k)?.value;
+  expect(get('Content-Security-Policy')).toBe(`${metaCsp}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
+  expect(get('X-Content-Type-Options')).toBe('nosniff');
+  expect(get('Referrer-Policy')).toBe('no-referrer');
+  expect(get('Permissions-Policy')).toMatch(/camera=\(\)/);
+  const media = vercel.headers.find((h) => h.source === '/media/(.*)').headers;
+  expect(media).toContainEqual({ key: 'Cache-Control', value: 'public, max-age=86400' });
 });
 
 test('loads nothing from other sites', () => {
