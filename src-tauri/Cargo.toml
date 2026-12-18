@@ -1,6 +1,6 @@
 [package]
 name = "hikae"
-version = "0.1.4"
+version = "0.1.5"
 description = "Hikae - a copy kept for later."
 authors = ["Hikae contributors"]
 edition = "2024"
