@@ -1,4 +1,7 @@
-import { init, markSeen, playWhenVisible, respectReducedMotion } from './motion.js';
+import { init, markSeen, playWhenVisible, respectReducedMotion, scrollWithoutHash } from './motion.js';
+
+let removeLinks = () => {};
+afterEach(() => removeLinks());
 
 class FakeIO {
   static last = null;
@@ -93,7 +96,7 @@ function page() {
 test('init never autoplays anything for visitors who ask for less motion', () => {
   const doc = page();
   const IO = vi.fn();
-  init(doc, { matchMedia: () => ({ matches: true }), IntersectionObserver: IO });
+  removeLinks = init(doc, { matchMedia: () => ({ matches: true }), IntersectionObserver: IO });
   expect(IO).not.toHaveBeenCalled();
   expect(doc.getElementById('demo').hasAttribute('autoplay')).toBe(false);
   expect(doc.getElementById('demo').pause).toHaveBeenCalled();
@@ -103,7 +106,7 @@ test('init never autoplays anything for visitors who ask for less motion', () =>
 test('init watches the chapter clips and the reveal sections otherwise', () => {
   const doc = page();
   FakeIO.all = [];
-  init(doc, { matchMedia: () => ({ matches: false }), IntersectionObserver: FakeIO });
+  removeLinks = init(doc, { matchMedia: () => ({ matches: false }), IntersectionObserver: FakeIO });
   const observed = FakeIO.all.map((io) => io.observed);
   expect(observed).toContainEqual([...doc.querySelectorAll('video[data-clip]')]);
   expect(observed).toContainEqual([...doc.querySelectorAll('[data-reveal]')]);
@@ -129,4 +132,43 @@ test('markSeen does nothing without IntersectionObserver', () => {
   const s = document.querySelector('section');
   expect(markSeen([s], undefined)).toBeNull();
   expect(s.classList.contains('seen')).toBe(false);
+});
+
+function linksPage() {
+  document.body.innerHTML =
+    '<a id="to-top" href="#top">Hikae</a><a id="to-faq" href="#faq">FAQ</a><a id="to-nowhere" href="#missing">x</a><a id="out" href="https://example.com/#faq">out</a><main id="top"><section id="faq"><h2>Questions</h2></section></main>';
+  const win = { scrollTo: vi.fn() };
+  Element.prototype.scrollIntoView = vi.fn();
+  removeLinks = scrollWithoutHash(document, win);
+  return win;
+}
+
+function click(id, init = {}) {
+  const e = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init });
+  document.getElementById(id).dispatchEvent(e);
+  return e;
+}
+
+test('a link to a section scrolls there without putting #section in the address', () => {
+  linksPage();
+  const e = click('to-faq');
+  expect(e.defaultPrevented).toBe(true);
+  expect(document.getElementById('faq').scrollIntoView).toHaveBeenCalled();
+  expect(location.hash).toBe('');
+  expect(document.activeElement).toBe(document.getElementById('faq'));
+});
+
+test('the logo scrolls to the very top', () => {
+  const win = linksPage();
+  const e = click('to-top');
+  expect(e.defaultPrevented).toBe(true);
+  expect(win.scrollTo).toHaveBeenCalledWith({ top: 0 });
+});
+
+test('links to other pages, missing sections and new-tab clicks are left alone', () => {
+  linksPage();
+  expect(click('out').defaultPrevented).toBe(false);
+  expect(click('to-nowhere').defaultPrevented).toBe(false);
+  expect(click('to-faq', { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(click('to-faq', { button: 1 }).defaultPrevented).toBe(false);
 });

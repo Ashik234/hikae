@@ -270,6 +270,8 @@ test('the comparison is Win+V against Hikae only', () => {
     'No, local only by design',
   ]);
   expect(doc.querySelector('#compare a[href="https://support.microsoft.com/help/4464215"]')).not.toBeNull();
+  const search = [...t.querySelectorAll('tbody tr')][2];
+  expect(search.querySelector('td.us').textContent.trim()).toBe('Yes');
   expect(doc.body.textContent).not.toMatch(/Ditto/);
 });
 
