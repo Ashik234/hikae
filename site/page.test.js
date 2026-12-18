@@ -41,7 +41,7 @@ test('every local reference resolves in the built site', () => {
   buildSite(process.cwd(), out);
   const refs = [...doc.querySelectorAll('[src],[href],[poster]')]
     .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
-    .filter((v) => v && !/^(https:|mailto:|#)/.test(v));
+    .filter((v) => v && !/^(https:|mailto:|#|\/_vercel\/)/.test(v));
   expect(refs.length).toBeGreaterThan(0);
   for (const r of refs) expect(existsSync(join(out, r)), r).toBe(true);
 });
@@ -81,8 +81,21 @@ test('loads nothing from other sites', () => {
 
 test('the CSP is unchanged', () => {
   expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toBe(
-    "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com",
+    "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com",
   );
+});
+
+test('visits are counted by Vercel Web Analytics from the site itself', () => {
+  const s = doc.querySelector('script[src="/_vercel/insights/script.js"]');
+  expect(s?.hasAttribute('defer')).toBe(true);
+  expect(doc.querySelectorAll('script:not([src])').length).toBe(0); // no inline va() queue
+  expect(metaCsp).toContain("connect-src 'self' https://api.github.com");
+});
+
+test('PRIVACY.md says the website counts visits and the app does not', () => {
+  const p = readFileSync('PRIVACY.md', 'utf8');
+  expect(p).toContain('Vercel Web Analytics');
+  expect(p).toContain('hikae.vercel.app');
 });
 
 test('the hero says what Hikae is and downloads without JavaScript', () => {

@@ -106,6 +106,14 @@ when items were saved or pasted, by item number and kind, never their content. L
 contain what you copied or text read from your images. They stay on your PC and are
 only shared if you attach them to a bug report yourself.
 
+## The website
+
+Hikae's website, <https://hikae.vercel.app/>, counts visits with Vercel Web Analytics: which
+pages were viewed and where visitors came from, with no cookies and nothing that identifies
+you (see [Vercel's privacy notice](https://vercel.com/docs/analytics/privacy-policy)). The
+site's Download button asks GitHub for the latest version number. The Hikae app itself
+sends nothing like this.
+
 ## Questions
 
 Use **Settings › About › Report a bug**, or open an issue at

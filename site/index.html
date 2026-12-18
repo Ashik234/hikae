@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com">
     <meta name="referrer" content="no-referrer">
     <title>Hikae — a clipboard manager for Windows that remembers</title>
     <meta name="description" content="A free clipboard manager for Windows 10 and 11. It keeps everything you copy, finds the words inside your screenshots, and never uploads a thing.">
@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="style.css">
     <script type="module" src="download.js"></script>
     <script type="module" src="motion.js"></script>
+    <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
     <header class="nav">

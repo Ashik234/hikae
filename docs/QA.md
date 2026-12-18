@@ -673,7 +673,8 @@ PRIVACY.md and the update-check switch. The page only opens once `PRIVACY.md` is
 
 The site in `site/`, built by `scripts/build-site.mjs` and served by Vercel at <https://hikae.vercel.app/> (settings in `vercel.json`). The Site workflow (`.github/workflows/pages.yml`) now only keeps the old GitHub Pages address forwarding there.
 
-- [ ] **Set up Vercel once**: vercel.com › Add New › Project › import `Ashik234/hikae`. Keep every setting on its default so `vercel.json` decides, and name the project `hikae`. If the name `hikae` is taken, say so before launch: the address is in the page, the README and the link previews.
+- [ ] **Set up Vercel once**: vercel.com › Add New › Project › import `Ashik234/hikae`. Keep every setting on its default so `vercel.json` decides, and name the project `hikae`. If the name `hikae` is taken, say so before launch: the address is in the page, the README and the link previews. Then, in the project, Analytics › Enable.
+- [ ] **Analytics**: after visiting the site, Vercel › the `hikae` project › Analytics shows the visit within a few minutes.
 - [ ] **Old address**: <https://ashik234.github.io/hikae/> forwards to <https://hikae.vercel.app/> (needs Pages on: repo Settings › Pages › Source: **GitHub Actions**; after pushing main, start the Site workflow by hand if it didn't run: Actions › Site › Run workflow).
 - [ ] **Preview links**: a pull request that touches `site/` gets a Vercel comment with a preview link.
 - [ ] **Headers**: browser devtools › Network › the page's response shows the `Content-Security-Policy` header with `frame-ancestors 'none'`.
