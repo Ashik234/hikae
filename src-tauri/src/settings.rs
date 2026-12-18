@@ -432,7 +432,10 @@ mod tests {
         assert_eq!(s.secret_ttl_minutes, Some(10));
         assert!(s.clean_links);
         assert!(!s.clean_clipboard_links);
-        assert_eq!(s, Settings { hotkey: "Alt+V".into(), ..Settings::default() });
+        assert_eq!(
+            s,
+            Settings { hotkey: "Alt+V".into(), whats_new_seen: legacy_whats_new_seen(), ..Settings::default() }
+        );
         let never: Settings = serde_json::from_str(r#"{"secretTtlMinutes":null}"#).unwrap();
         assert_eq!(never.secret_ttl_minutes, None);
     }
@@ -561,6 +564,7 @@ mod tests {
             s,
             Settings {
                 hotkey: "Alt+V".into(),
+                whats_new_seen: legacy_whats_new_seen(),
                 ..Settings::default()
             }
         );
