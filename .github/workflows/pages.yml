@@ -1,15 +1,12 @@
 # The landing page now lives on Vercel (https://hikae.vercel.app/, see vercel.json).
 # This workflow only keeps the old GitHub Pages address forwarding there: it publishes
-# site-redirect/index.html and nothing else.
+# site-redirect/index.html and nothing else. It runs only by hand (Actions › Site › Run
+# workflow), after https://hikae.vercel.app/ is confirmed to serve the site, so a push never
+# forwards visitors to a page that isn't there yet.
 # Actions are pinned to full commit SHAs (version in the trailing comment).
 name: Site
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site-redirect/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:

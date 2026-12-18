@@ -675,7 +675,7 @@ The site in `site/`, built by `scripts/build-site.mjs` and served by Vercel at <
 
 - [ ] **Set up Vercel once**: vercel.com › Add New › Project › import `Ashik234/hikae`. Keep every setting on its default so `vercel.json` decides, and name the project `hikae`. If the name `hikae` is taken, say so before launch: the address is in the page, the README and the link previews. Then, in the project, Analytics › Enable.
 - [ ] **Analytics**: after visiting the site, Vercel › the `hikae` project › Analytics shows the visit within a few minutes.
-- [ ] **Old address**: <https://ashik234.github.io/hikae/> forwards to <https://hikae.vercel.app/> (needs Pages on: repo Settings › Pages › Source: **GitHub Actions**; after pushing main, start the Site workflow by hand if it didn't run: Actions › Site › Run workflow).
+- [ ] **Old address**: <https://ashik234.github.io/hikae/> forwards to <https://hikae.vercel.app/>. Only after the Vercel page loads (pushing main never turns forwarding on): with Pages on (repo Settings › Pages › Source: **GitHub Actions**), start the Site workflow by hand: Actions › Site › Run workflow.
 - [ ] **Preview links**: a pull request that touches `site/` gets a Vercel comment with a preview link.
 - [ ] **Headers**: browser devtools › Network › the page's response shows the `Content-Security-Policy` header with `frame-ancestors 'none'`.
 - [ ] **Skipped builds**: a push that only changes `src/` shows as Canceled in Vercel's Deployments list.

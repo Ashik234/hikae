@@ -55,7 +55,9 @@ test('vercel.json builds with the script, installs nothing, outputs _site', () =
 });
 
 test('the skip rule watches every path the build reads', () => {
-  expect(vercel.ignoreCommand).toMatch(/^git diff --quiet HEAD\^ HEAD -- /);
+  expect(vercel.ignoreCommand).toMatch(/^git diff --quiet "\$\{VERCEL_GIT_PREVIOUS_SHA:-HEAD\^\}" HEAD -- /);
+  // a git error (exit 128, e.g. the previous commit is outside a shallow clone) must build, not skip
+  expect(vercel.ignoreCommand).toMatch(/ \|\| exit 1$/);
   const watched = vercel.ignoreCommand.split(' -- ')[1].split(' ');
   for (const p of ['site', 'docs/media', 'assets/logo/hikae-seal.svg', 'vercel.json', 'scripts/build-site.mjs'])
     expect(watched).toContain(p);
@@ -96,6 +98,7 @@ test('PRIVACY.md says the website counts visits and the app does not', () => {
   const p = readFileSync('PRIVACY.md', 'utf8');
   expect(p).toContain('Vercel Web Analytics');
   expect(p).toContain('hikae.vercel.app');
+  expect(p).toMatch(/country, browser, operating system and device type/);
 });
 
 test('the hero says what Hikae is and downloads without JavaScript', () => {
@@ -243,7 +246,9 @@ test('Pages publishes only the forwarder', () => {
   const wf = readFileSync('.github/workflows/pages.yml', 'utf8');
   expect(wf).toMatch(/cp site-redirect\/index\.html _site\//);
   expect(wf).not.toMatch(/cp -r site\/|docs\/media|hikae-seal/);
-  expect(wf).toMatch(/- 'site-redirect\/\*\*'/);
+  // run by hand once hikae.vercel.app is confirmed, so a push never forwards visitors early
+  expect(wf).toMatch(/^\s*workflow_dispatch:/m);
+  expect(wf).not.toMatch(/^\s*push:/m);
   expect(wf).toMatch(/uses: actions\/deploy-pages@[0-9a-f]{40}/);
 });
 

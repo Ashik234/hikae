@@ -109,10 +109,11 @@ only shared if you attach them to a bug report yourself.
 ## The website
 
 Hikae's website, <https://hikae.vercel.app/>, counts visits with Vercel Web Analytics: which
-pages were viewed and where visitors came from, with no cookies and nothing that identifies
-you (see [Vercel's privacy notice](https://vercel.com/docs/analytics/privacy-policy)). The
-site's Download button asks GitHub for the latest version number. The Hikae app itself
-sends nothing like this.
+pages were viewed, where visitors came from, and each visitor's country, browser, operating
+system and device type, with no cookies and nothing that identifies you (see
+[Vercel's privacy notice](https://vercel.com/docs/analytics/privacy-policy)). The site's
+Download button asks GitHub for the latest version number. The Hikae app itself sends nothing
+like this.
 
 ## Questions
 
