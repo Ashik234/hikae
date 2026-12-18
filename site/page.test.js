@@ -101,6 +101,28 @@ test('PRIVACY.md says the website counts visits and the app does not', () => {
   expect(p).toMatch(/country, browser, operating\s+system and device type/);
 });
 
+test('theme.js loads first, as a plain script, so the saved theme paints with the page', () => {
+  const head = doc.head;
+  const s = head.querySelector('script[src="theme.js"]');
+  expect(s).not.toBeNull();
+  for (const a of ['type', 'defer', 'async']) expect(s.hasAttribute(a), a).toBe(false);
+  const all = [...head.children];
+  expect(all.indexOf(s)).toBeLessThan(all.indexOf(head.querySelector('link[rel=stylesheet]')));
+});
+
+test('the nav has the light and dark switch', () => {
+  const b = doc.querySelector('header nav button#theme-toggle');
+  expect(b?.getAttribute('type')).toBe('button');
+  expect(b?.getAttribute('aria-label')).toBeTruthy();
+});
+
+test('dark comes from the switch, or from the system before the switch is used', () => {
+  expect(css).toMatch(/:root\[data-theme="dark"\]\s*\{[^}]*--bg:/);
+  const media = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'));
+  expect(media).toMatch(/^@media \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme\]\)\s*\{[^}]*--bg:/);
+  expect(css).toMatch(/:root:not\(\[data-theme\]\) \.theme-toggle\s*\{[^}]*display:\s*none/);
+});
+
 test('the hero says what Hikae is and downloads without JavaScript', () => {
   expect(doc.querySelector('h1')?.textContent).toBe("Win+V forgets. Hikae doesn't.");
   const button = doc.getElementById('download');

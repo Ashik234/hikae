@@ -21,8 +21,35 @@
   color-scheme: light dark;
 }
 
+/* Dark: chosen with the switch, or the system's choice before the switch is used (no JavaScript too). */
+:root[data-theme="dark"] {
+  --text: #f3f3f5;
+  --muted: #b4b4be;
+  --bg: #1c1c20;
+  --panel: #26262b;
+  --line: #34343a;
+  --accent: #4cc2ff;
+  --accent-text: #0b0b0d;
+  --accent-soft: #1e2a36;
+  --privacy: #1e2a36;
+  --video-bg: #202024;
+  --shadow: rgb(0 0 0 / 0.45);
+  --yes: #4ac26b;
+  --no: #ff8a80;
+  --band: #0b1220;
+  --band-text: #e2e8f0;
+  --band-muted: #a3adbd;
+  --key-bg: #2d2d33;
+  --key-line: #45454d;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --text: #f3f3f5;
     --muted: #b4b4be;
     --bg: #1c1c20;
@@ -158,6 +185,45 @@ h3 {
   border-radius: 8px;
   padding: 6px 14px;
   font-weight: 600;
+}
+
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.theme-toggle:hover {
+  color: var(--text);
+  border-color: var(--muted);
+  background: var(--surface);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--seal);
+  outline-offset: 2px;
+}
+
+.theme-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
+.theme-toggle .sun,
+:root[data-theme="dark"] .theme-toggle .moon {
+  display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .sun {
+  display: block;
 }
 
 main {
@@ -499,4 +565,9 @@ details p {
   .compare tbody th {
     width: auto;
   }
+}
+
+/* Without JavaScript the switch can't work, so it isn't shown. */
+:root:not([data-theme]) .theme-toggle {
+  display: none;
 }
