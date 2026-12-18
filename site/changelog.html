@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com">
+    <meta name="referrer" content="no-referrer">
+    <title>Changelog — Hikae</title>
+    <meta name="description" content="What changed in each version of Hikae, the free clipboard manager for Windows.">
+    <link rel="canonical" href="https://hikae.vercel.app/changelog">
+    <link rel="icon" href="hikae-seal.svg" type="image/svg+xml">
+    <script src="theme.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="/_vercel/insights/script.js"></script>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="./" aria-label="Hikae home">
+        <img src="hikae-seal.svg" width="36" height="36" alt="">
+        <b>Hikae</b>
+      </a>
+      <nav aria-label="Site">
+        <a href="./">Home</a>
+        <a href="https://github.com/Ashik234/hikae">GitHub</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <a class="nav-download" href="https://github.com/Ashik234/hikae/releases/latest">Download</a>
+      </nav>
+    </header>
+
+    <main class="changelog">
+      <h1>Changelog</h1>
+      <p class="lead">What changed in each version. Hikae updates itself, so you're always on the newest.</p>
+
+        <section class="release" id="v0.1.5" aria-labelledby="v0.1.5-title">
+          <h2 id="v0.1.5-title">0.1.5 <time datetime="2026-12-18">18 December 2026</time></h2>
+          <ul>
+            <li><b>Tour of Hikae</b> A short walk through the popup. Start it again any time in Settings › General.</li>
+            <li><b>What's new</b> A card after each update with what changed. The notes for your version are also in Settings › About.</li>
+            <li><b>Pause recording, explained</b> Shows whether new copies are being saved, and until when.</li>
+            <li><b>Send feedback</b> Report a bug or suggest an idea from Settings › About; your Hikae and Windows versions are filled in.</li>
+            <li><b>Privacy page</b> What Hikae keeps, where, and the only things that go online.</li>
+            <li><b>Update checks can be turned off</b> Check for updates automatically is a switch now, with Check for updates still there.</li>
+          </ul>
+          <p class="fixes">Also fixed: link buttons in Settings › About are readable; each Settings section opens at its top.</p>
+        </section>
+
+        <section class="release" id="v0.1.4" aria-labelledby="v0.1.4-title">
+          <h2 id="v0.1.4-title">0.1.4 <time datetime="2026-12-15">15 December 2026</time></h2>
+          <ul>
+            <li><b>A new look</b> The popup, viewer and Settings are rebuilt with a cleaner Windows look and real tooltips.</li>
+            <li><b>Filter by app</b> Type <code>app:chrome</code>, or click an app name, to see only what came from it.</li>
+            <li><b>Colour tools</b> Paste a colour as HEX, RGB or HSL, with a contrast rating in the preview.</li>
+            <li><b>JSON tools</b> Paste JSON formatted or minified, keeping the key order.</li>
+            <li><b>Duplicates merged</b> Copies that differ only in spaces are one item, marked ×2, ×3…</li>
+            <li><b>Copied files</b> Files copied in Explorer are kept, and Enter pastes them as files again.</li>
+            <li><b>QR codes</b> <kbd>Ctrl</kbd>+<kbd>Q</kbd> shows a text or link as a QR code; QR codes in screenshots become searchable.</li>
+            <li><b>Snippets</b> Reusable text that fills in <code>{date}</code>, <code>{time}</code>, <code>{clipboard}</code> and <code>{cursor}</code>.</li>
+            <li><b>Combine copies</b> Collect is renamed and explains itself as you copy.</li>
+          </ul>
+          <p class="fixes">Also fixed: the paste queue retries when another app holds the clipboard; Home and End work in the viewer’s text list; deleted history is overwritten on disk.</p>
+        </section>
+
+        <section class="release" id="v0.1.3" aria-labelledby="v0.1.3-title">
+          <h2 id="v0.1.3-title">0.1.3 <time datetime="2026-12-08">8 December 2026</time></h2>
+          <ul>
+            <li><b>Paste queue</b> Ctrl+click several items, then paste them all, or one by one with each Ctrl+V.</li>
+            <li><b>Collect copies</b> Each copy is added to one growing item you paste at once.</li>
+            <li><b>Quick paste hotkeys</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> paste a board’s first nine items without opening anything.</li>
+            <li><b>Hides secrets</b> API keys, tokens and card numbers are masked, left out of search and deleted after 10 minutes.</li>
+            <li><b>Clean links</b> Tracking is removed from copied links; the original is kept.</li>
+            <li><b>Select text in screenshots</b> Drag across words in the viewer to copy just them.</li>
+          </ul>
+          <p class="fixes">Also fixed: a link copied with a trailing newline is one item; PGP private keys are masked; the viewer’s text panel works by keyboard.</p>
+        </section>
+
+        <section class="release" id="v0.1.2" aria-labelledby="v0.1.2-title">
+          <h2 id="v0.1.2-title">0.1.2 <time datetime="2026-12-05">5 December 2026</time></h2>
+          <ul>
+            <li><b>Choose when updates install</b> Install updates automatically can be turned off; Hikae then asks before it installs.</li>
+            <li><b>Settings from the popup</b> A gear button or <kbd>Ctrl</kbd>+<kbd>,</kbd> opens Settings.</li>
+          </ul>
+          <p class="fixes">Also fixed: the tray’s update item always does what it says.</p>
+        </section>
+
+        <section class="release" id="v0.1.1" aria-labelledby="v0.1.1-title">
+          <h2 id="v0.1.1-title">0.1.1 <time datetime="2026-12-04">4 December 2026</time></h2>
+          <ul>
+            <li><b>Image viewer</b> Open a screenshot large: zoom, pan, flip through the others, and see your search words boxed.</li>
+            <li><b>Move the popup</b> Drag it anywhere; it opens there next time.</li>
+          </ul>
+          <p class="fixes">Also fixed: timed pauses end on time; the start-with-Windows entry follows the setting; Hikae says so when settings can’t be saved.</p>
+        </section>
+
+        <section class="release" id="v0.1.0" aria-labelledby="v0.1.0-title">
+          <h2 id="v0.1.0-title">0.1.0 <time datetime="2026-12-03">3 December 2026</time></h2>
+          <ul>
+            <li><b>First release</b> Clipboard history for Windows 10 and 11: text, links, images and colours, searchable down to the words inside screenshots, encrypted on your PC.</li>
+          </ul>
+        </section>
+    </main>
+
+    <footer class="foot">
+      <a href="./">Home</a>
+      <a href="https://github.com/Ashik234/hikae/releases">Releases</a>
+      <a href="https://github.com/Ashik234/hikae/issues/new?template=bug_report.yml">Report a bug</a>
+      <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/Ashik234/hikae">Source on GitHub</a>
+    </footer>
+  </body>
+</html>

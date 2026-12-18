@@ -798,6 +798,69 @@ details[open] p {
   margin: 0 0 28px;
 }
 
+/* ---------- changelog ---------- */
+
+.changelog {
+  max-width: 760px;
+  padding-top: 64px;
+  padding-bottom: 48px;
+}
+
+.changelog h1 {
+  margin: 0;
+  font-size: clamp(36px, 5vw, 56px);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
+.release {
+  border-top: 1px solid var(--line);
+  padding: 28px 0 8px;
+  scroll-margin-top: 80px;
+}
+
+.release h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 14px;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.release h2 time {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.release ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.release li {
+  margin: 0 0 12px;
+}
+
+.release li::marker {
+  color: var(--seal);
+}
+
+.release li b {
+  display: block;
+  font-weight: 600;
+}
+
+.release .fixes {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 12px 0 0;
+}
+
 /* ---------- footer ---------- */
 
 .foot {

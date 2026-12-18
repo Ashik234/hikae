@@ -37,13 +37,18 @@ test('builds exactly the published set', () => {
   expect(files.some((f) => f.endsWith('.test.js') || f.endsWith('.md'))).toBe(false);
 });
 
-test('every local reference resolves in the built site', () => {
+test('every local reference on every page resolves in the built site', () => {
   buildSite(process.cwd(), out);
-  const refs = [...doc.querySelectorAll('[src],[href],[poster]')]
-    .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
-    .filter((v) => v && !/^(https:|mailto:|#|\/_vercel\/)/.test(v));
-  expect(refs.length).toBeGreaterThan(0);
-  for (const r of refs) expect(existsSync(join(out, r)), r).toBe(true);
+  const pages = readdirSync('site').filter((f) => f.endsWith('.html'));
+  expect(pages).toContain('changelog.html');
+  for (const page of pages) {
+    const d = new DOMParser().parseFromString(readFileSync(`site/${page}`, 'utf8'), 'text/html');
+    const refs = [...d.querySelectorAll('[src],[href],[poster]')]
+      .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
+      .filter((v) => v && !/^(https:|mailto:|#|\/_vercel\/)/.test(v));
+    expect(refs.length, page).toBeGreaterThan(0);
+    for (const r of refs) expect(existsSync(join(out, r.split('#')[0])), `${page}: ${r}`).toBe(true);
+  }
 });
 
 test('vercel.json builds with the script, installs nothing, outputs _site', () => {

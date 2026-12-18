@@ -687,6 +687,7 @@ The site in `site/`, built by `scripts/build-site.mjs` and served by Vercel at <
 - [ ] **Page**: <https://hikae.vercel.app/> loads with the demo playing, in light and dark.
 - [ ] **Chapter clips**: scrolling to Find, Keep, Paste and Private starts each clip; scrolling away pauses it. Each shows its feature (search in a screenshot, Ctrl+B into a board, paste queue and Paste as, masked key and cleaned link).
 - [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes. The nav's Download and the closing Download open the Releases page.
+- [ ] **Changelog**: Changelog in the nav and the footer opens <https://hikae.vercel.app/changelog>, newest version first, readable in light and dark and at phone width; Release notes under the Download button opens it too; Hikae in its header goes back home.
 - [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page, the theme follows Windows and the switch is hidden, and the clips show their still images.
 - [ ] **Links**: Features, Compare, FAQ, Privacy, GitHub, Watch the demo, Read the privacy page, Microsoft's support page, Releases, Report a bug, License and Source all open the right place.
 - [ ] **Narrow window**: at phone width the hero, steps and chapters stack, all three columns of the comparison table fit (Hikae included), and nothing overflows sideways.

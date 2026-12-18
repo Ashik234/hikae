@@ -46,6 +46,11 @@ Before you start, write the What's new notes for the new version in
 see them once, on the first popup open after the update, and in Settings › About. Skip
 it for a release with nothing to tell users.
 
+Add the same version to the website's changelog too: a new `<section class="release">` at the
+top of `site/changelog.html`, with the release date and one line per change. The site
+tests check that its newest version matches `package.json` and that every What's new
+title appears in it, so the tests fail until it's there.
+
 1. Bump the version in all three places, to the same value:
    `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`
    (and run a build or `cargo check` once so `Cargo.lock` follows).
