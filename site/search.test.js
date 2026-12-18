@@ -62,3 +62,30 @@ test('the built site includes robots.txt, sitemap.xml and 404.html', () => {
   buildSite(process.cwd(), out);
   for (const f of ['robots.txt', 'sitemap.xml', '404.html']) expect(existsSync(join(out, f)), f).toBe(true);
 });
+
+test('the not-found page says there is nothing to paste, over Ctrl + V keys', () => {
+  const d = notFound();
+  expect(d.querySelector('main h1')?.textContent).toBe('Nothing to paste here.');
+  const keys = [...d.querySelectorAll('main .press kbd')].map((k) => k.textContent);
+  expect(keys).toEqual(['Ctrl', 'V']);
+  expect(d.querySelector('main .press')?.getAttribute('aria-hidden')).toBe('true');
+});
+
+test('the not-found page fills the window, so the footer sits at the bottom', () => {
+  expect(notFound().body.classList.contains('lost')).toBe(true);
+  const css = readFileSync('site/style.css', 'utf8').replace(/\r\n/g, '\n');
+  const rule = css.match(/body\.lost \{([^}]*)\}/)?.[1] ?? '';
+  expect(rule).toMatch(/min-height: 100vh;/);
+  expect(rule).toMatch(/display: flex;/);
+  expect(rule).toMatch(/flex-direction: column;/);
+  expect(css.match(/\.missing \{([^}]*)\}/)?.[1] ?? '').toMatch(/flex: 1;/);
+});
+
+test('the keys only tap when motion is allowed', () => {
+  const css = readFileSync('site/style.css', 'utf8').replace(/\r\n/g, '\n');
+  const tap = css.indexOf('.press kbd {\n    animation');
+  expect(tap).toBeGreaterThan(-1);
+  const block = css.lastIndexOf('@media (prefers-reduced-motion: no-preference)', tap);
+  expect(block).toBeGreaterThan(-1);
+  expect(css.slice(block, tap).match(/^\}/m)).toBeNull();
+});
