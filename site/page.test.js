@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 
 const html = readFileSync('site/index.html', 'utf8');
+const css = readFileSync('site/style.css', 'utf8');
 const doc = new DOMParser().parseFromString(html, 'text/html');
 const published = new Set([
   'style.css',
@@ -10,6 +11,14 @@ const published = new Set([
   'hikae-seal.svg',
   ...readdirSync('docs/media').map((f) => `media/${f}`),
 ]);
+const CHAPTERS = ['find', 'keep', 'paste', 'private'];
+
+/** Bold first-column names of the README's feature tables, in order. */
+function readmeFeatures() {
+  const readme = readFileSync('README.md', 'utf8');
+  const section = readme.slice(readme.indexOf('## Features'), readme.indexOf('## Keyboard shortcuts'));
+  return [...section.matchAll(/^\| \*\*(.+?)\*\* \|/gm)].map((m) => m[1]);
+}
 
 test('every local reference is published', () => {
   const refs = [...doc.querySelectorAll('[src],[href],[poster]')]
@@ -26,8 +35,14 @@ test('loads nothing from other sites', () => {
   expect(html).not.toMatch(/fonts\.googleapis|googletagmanager|analytics/i);
 });
 
+test('the CSP is unchanged', () => {
+  expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toBe(
+    "default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com",
+  );
+});
+
 test('the hero says what Hikae is and downloads without JavaScript', () => {
-  expect(doc.querySelector('h1')?.textContent).toBe('A copy kept for later.');
+  expect(doc.querySelector('h1')?.textContent).toBe("Win+V forgets. Hikae doesn't.");
   const button = doc.getElementById('download');
   expect(button?.textContent?.trim()).toBe('Download for Windows');
   expect(button?.getAttribute('href')).toBe('https://github.com/Ashik234/hikae/releases/latest');
@@ -44,12 +59,102 @@ test('links to privacy, bug reports and the license', () => {
   expect(doc.body.textContent).toContain('No account, no telemetry. Your history is encrypted on your PC and never uploaded.');
 });
 
+test('the nav reaches every part', () => {
+  const hrefs = [...doc.querySelectorAll('header nav a')].map((a) => a.getAttribute('href'));
+  for (const h of ['#features', '#compare', '#faq']) expect(hrefs).toContain(h);
+});
+
 test('the demo is the real video, muted and looping', () => {
-  const video = doc.querySelector('video');
-  expect(video?.getAttribute('src') ?? video?.querySelector('source')?.getAttribute('src')).toBe('media/hikae-demo.mp4');
+  const video = doc.getElementById('demo');
+  expect(video?.tagName).toBe('VIDEO');
+  expect(video?.getAttribute('src')).toBe('media/hikae-demo.mp4');
   for (const a of ['muted', 'loop', 'autoplay', 'playsinline', 'controls']) expect(video?.hasAttribute(a), a).toBe(true);
   expect(doc.querySelector('script[src="motion.js"]')).not.toBeNull();
   expect(video?.getAttribute('aria-label')).toMatch(/INV-2041/);
+});
+
+test('every README feature is on the page, by its README name', () => {
+  const names = readmeFeatures();
+  expect(names).toHaveLength(25);
+  const onPage = [...doc.querySelectorAll('#features li > b:first-child')].map((b) => b.textContent);
+  expect(onPage).toEqual(names);
+});
+
+test('each chapter has its clip, quiet until it is on screen', () => {
+  for (const id of CHAPTERS) {
+    const v = doc.querySelector(`section#${id} video[data-clip]`);
+    expect(v?.getAttribute('src'), id).toBe(`media/clip-${id}.mp4`);
+    expect(v?.getAttribute('poster')).toBe(`media/clip-${id}.png`);
+    for (const a of ['muted', 'loop', 'playsinline', 'controls']) expect(v?.hasAttribute(a), `${id} ${a}`).toBe(true);
+    expect(v?.hasAttribute('autoplay')).toBe(false);
+    expect(v?.getAttribute('preload')).toBe('none');
+    expect(v?.getAttribute('aria-label')?.length).toBeGreaterThan(20);
+  }
+});
+
+test('chapter clips stay within 700 KB', () => {
+  for (const id of CHAPTERS) expect(statSync(`docs/media/clip-${id}.mp4`).size, id).toBeLessThanOrEqual(700 * 1024);
+});
+
+test('the comparison is Win+V against Hikae only', () => {
+  const t = doc.querySelector('#compare table');
+  expect([...t.querySelectorAll('thead th[scope=col]')].map((th) => th.textContent.trim())).toEqual(['Win+V', 'Hikae']);
+  expect([...t.querySelectorAll('tbody th[scope=row]')].map((th) => th.textContent.trim())).toEqual([
+    'How much it keeps',
+    'After a restart',
+    'Search',
+    'Words inside screenshots',
+    'Masks API keys and card numbers',
+    'Removes link trackers',
+    'Folders for things you reuse',
+    'Paste several in order',
+    'Paste as plain text, UPPERCASE, JSON…',
+    'Sync between PCs',
+    'Price',
+  ]);
+  const sync = [...t.querySelectorAll('tbody tr')][9];
+  expect([...sync.querySelectorAll('td')].map((td) => td.textContent.trim())).toEqual([
+    'Yes, with a Microsoft account',
+    'No, local only by design',
+  ]);
+  expect(doc.querySelector('#compare a[href="https://support.microsoft.com/help/4464215"]')).not.toBeNull();
+  expect(doc.body.textContent).not.toMatch(/Ditto/);
+});
+
+test('the comparison table scrolls on its own at narrow widths', () => {
+  expect(doc.querySelector('#compare .table-scroll > table')).not.toBeNull();
+  expect(css).toMatch(/\.table-scroll\s*\{[^}]*overflow-x:\s*auto/);
+});
+
+test('on a phone the table shrinks so the Hikae column stays on screen', () => {
+  const phone = css.slice(css.indexOf('@media (max-width: 480px)'));
+  expect(phone).toMatch(/\.compare\s*\{[^}]*min-width:\s*0/);
+});
+
+test('colours come from the theme variables', () => {
+  const offenders = css.split('\n').filter((l) => /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(l) && !/^\s*--/.test(l));
+  expect(offenders).toEqual([]);
+});
+
+test('the FAQ answers the six questions', () => {
+  expect([...doc.querySelectorAll('#faq details > summary')].map((s) => s.textContent.trim())).toEqual([
+    'What is a clipboard manager?',
+    "Is it free? What's the catch?",
+    'Does anything I copy leave my PC?',
+    'Why does Windows say "Windows protected your PC"?',
+    'Does it replace Win+V?',
+    'Windows 10 too?',
+  ]);
+});
+
+test('link previews use the published sharing image', () => {
+  const meta = (p) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.getAttribute('content');
+  expect(meta('og:url')).toBe('https://ashik234.github.io/hikae/');
+  expect(meta('og:image')).toBe('https://ashik234.github.io/hikae/media/og.png');
+  expect(meta('twitter:card')).toBe('summary_large_image');
+  expect(meta('og:title')).toBeTruthy();
+  expect(meta('og:description')).toBeTruthy();
+  expect(existsSync('docs/media/og.png')).toBe(true);
 });
 
 test('the workflow publishes exactly the site, the media and the seal', () => {

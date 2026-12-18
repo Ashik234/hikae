@@ -674,10 +674,13 @@ PRIVACY.md and the update-check switch. The page only opens once `PRIVACY.md` is
 The site in `site/`, published by the Site workflow (`.github/workflows/pages.yml`).
 
 - [ ] **Turn on Pages once**: repo Settings › Pages › Source: **GitHub Actions**, before pushing main (a push before that fails the Site workflow). Then push main; the Site workflow runs green and shows the address. If it ran before Pages was on, or the push didn't touch `site/`, start it by hand: Actions › Site › Run workflow.
-- [ ] **Reduced motion**: with Windows Settings › Accessibility › Visual effects › Animation effects off, the demo doesn't play until you press play; with it on, it plays. Its controls pause it either way.
+- [ ] **Reduced motion**: with Windows Settings › Accessibility › Visual effects › Animation effects off, neither the demo nor the chapter clips play until you press play; with it on, the demo plays. Every video's controls pause it either way.
 - [ ] **Page**: <https://ashik234.github.io/hikae/> loads with the demo playing, in light and dark.
-- [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes.
-- [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page.
-- [ ] **Links**: Features, Privacy, GitHub, Releases, Report a bug, License and Source all open the right page.
-- [ ] **Narrow window**: at phone width the three cards stack and nothing overflows.
+- [ ] **Chapter clips**: scrolling to Find, Keep, Paste and Private starts each clip; scrolling away pauses it. Each shows its feature (search in a screenshot, Ctrl+B into a board, paste queue and Paste as, masked key and cleaned link).
+- [ ] **Download**: the button downloads the current installer and the line under it shows its version and Release notes. The nav's Download and the closing Download open the Releases page.
+- [ ] **No JavaScript**: with scripts blocked, Download opens the Releases page and the clips play when you press play.
+- [ ] **Links**: Features, Compare, FAQ, Privacy, GitHub, Watch the demo, Read the privacy page, Microsoft's support page, Releases, Report a bug, License and Source all open the right place.
+- [ ] **Narrow window**: at phone width the hero, steps and chapters stack, all three columns of the comparison table fit (Hikae included), and nothing overflows sideways.
+- [ ] **Win+V check** (before the Product Hunt launch): open Win+V on Windows 10 and on Windows 11 and confirm every "No" and "Pins only" in the comparison table, and that history is wiped on restart except pinned items.
+- [ ] **Link preview**: paste <https://ashik234.github.io/hikae/> into a Slack message or a LinkedIn post box: the preview shows `og.png` (seal, "Win+V forgets. Hikae doesn't.", the popup).
 - [ ] **Nothing else published**: `https://ashik234.github.io/hikae/QA.md` and `/download.test.js` are 404.

@@ -5,8 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com">
     <meta name="referrer" content="no-referrer">
-    <title>Hikae — a clipboard manager for Windows</title>
-    <meta name="description" content="A free clipboard manager for Windows 10 and 11. Find anything you copied, even the text inside screenshots. Everything stays on your PC, encrypted.">
+    <title>Hikae — a clipboard manager for Windows that remembers</title>
+    <meta name="description" content="A free clipboard manager for Windows 10 and 11. It keeps everything you copy, finds the words inside your screenshots, and never uploads a thing.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ashik234.github.io/hikae/">
+    <meta property="og:title" content="Hikae — Win+V forgets. Hikae doesn't.">
+    <meta property="og:description" content="A free clipboard manager for Windows 10 and 11. It keeps everything you copy, finds the words inside your screenshots, and never uploads a thing.">
+    <meta property="og:image" content="https://ashik234.github.io/hikae/media/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="hikae-seal.svg" type="image/svg+xml">
     <link rel="stylesheet" href="style.css">
     <script type="module" src="download.js"></script>
@@ -20,49 +28,188 @@
       </a>
       <nav aria-label="Site">
         <a href="#features">Features</a>
+        <a href="#compare">Compare</a>
+        <a href="#faq">FAQ</a>
         <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Privacy</a>
         <a href="https://github.com/Ashik234/hikae">GitHub</a>
+        <a class="nav-download" href="https://github.com/Ashik234/hikae/releases/latest">Download</a>
       </nav>
     </header>
 
     <main id="top">
       <section class="hero">
-        <h1>A copy kept for later.</h1>
-        <p class="lead">A free clipboard manager for Windows 10 and 11. Find anything you copied, even the text inside screenshots. Everything stays on your PC, encrypted.</p>
-        <p>
-          <a id="download" class="download" href="https://github.com/Ashik234/hikae/releases/latest">Download for Windows</a>
-        </p>
-        <p id="download-info" class="small" aria-live="polite"></p>
-        <p class="small">Free and open source · Windows 10 and 11</p>
-        <p class="note">
-          The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
-          <b>More info</b>, then <b>Run anyway</b>. It installs for your user only; no admin rights needed.
-        </p>
+        <div class="hero-text">
+          <h1>Win+V forgets. Hikae doesn't.</h1>
+          <p class="lead">A free clipboard manager for Windows 10 and 11. It keeps everything you copy, finds the words inside your screenshots, and never uploads a thing.</p>
+          <p class="actions">
+            <a id="download" class="download" href="https://github.com/Ashik234/hikae/releases/latest">Download for Windows</a>
+            <a class="secondary" href="#demo">Watch the demo</a>
+          </p>
+          <p id="download-info" class="small" aria-live="polite"></p>
+          <p class="small">Free and open source · No account · Windows 10 and 11</p>
+          <p class="note">
+            The installer isn't signed yet, so Windows may show "Windows protected your PC". Click
+            <b>More info</b>, then <b>Run anyway</b>. It installs for your user only; no admin rights needed.
+          </p>
+        </div>
+        <div class="hero-media">
+          <video id="demo" src="media/hikae-demo.mp4" poster="media/01-popup-overview.png" width="1760" height="1240" muted loop autoplay playsinline controls
+            aria-label="Hikae demo: the popup opens, arrows through the history, a search for INV-2041 finds an invoice screenshot by its text and opens it with the matches boxed, three items are Ctrl+clicked for the paste queue, and a link preview shows its trackers removed"></video>
+        </div>
       </section>
 
-      <section class="demo">
-        <video id="demo" src="media/hikae-demo.mp4" poster="media/01-popup-overview.png" muted loop autoplay playsinline controls
-          aria-label="Hikae demo: the popup opens, arrows through the history, a search for INV-2041 finds an invoice screenshot by its text and opens it with the matches boxed, three items are Ctrl+clicked for the paste queue, and a link preview shows its trackers removed"></video>
+      <section id="how" class="block" aria-labelledby="how-title">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-title">Three steps. Nothing new to learn.</h2>
+        <ol class="steps">
+          <li class="card"><span class="num" aria-hidden="true">1</span><h3>Copy as usual</h3><p>Ctrl+C anywhere. Text, links, screenshots, colours and files are kept.</p></li>
+          <li class="card"><span class="num" aria-hidden="true">2</span><h3>Press <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd></h3><p>The popup opens at your text cursor, newest first.</p></li>
+          <li class="card"><span class="num" aria-hidden="true">3</span><h3>Type a word, press Enter</h3><p>It pastes into the app you were in.</p></li>
+        </ol>
       </section>
 
-      <section id="features" class="features" aria-label="Features">
-        <article class="card">
-          <h2>Find anything</h2>
-          <p>Search text, link titles and the words inside screenshots. The text is read offline, by the OCR built into Windows.</p>
-        </article>
-        <article class="card">
-          <h2>Keep what you reuse</h2>
-          <p>Boards, snippets with <code>{date}</code> and <code>{clipboard}</code>, and a shelf of what you paste most.</p>
-        </article>
-        <article class="card">
-          <h2>Paste faster</h2>
-          <p>Paste plain, paste several in order, or paste a board item with Ctrl+Alt+1–9 (turn it on in Settings).</p>
-        </article>
+      <div id="features" class="chapters">
+        <p class="eyebrow">Features</p>
+        <h2>Everything it does, in four parts</h2>
+
+        <section id="find" class="chapter" aria-labelledby="find-title">
+          <div class="chapter-text">
+            <p class="eyebrow">Find</p>
+            <h3 id="find-title">Find anything you copied, even inside a screenshot</h3>
+            <ul>
+              <li><b>Search everything</b> Type to search text, link titles, the words inside screenshots and board names.</li>
+              <li><b>Offline OCR</b> Copied images are read by the OCR built into Windows, so a screenshot of an invoice is found by its number. Nothing leaves your PC.</li>
+              <li><b>Smart cards</b> Links show their title and icon, colours a swatch, code is highlighted, screenshots show as thumbnails.</li>
+              <li><b>Filter by app</b> Type <code>app:chrome</code> to see only what you copied from Chrome.</li>
+              <li><b>QR codes in screenshots</b> A QR code in a copied image is read, and its text is searchable.</li>
+              <li><b>Image viewer</b> <kbd>Space</kbd> opens a screenshot large with your search words boxed; <kbd>T</kbd> shows its text to select and copy.</li>
+            </ul>
+          </div>
+          <video data-clip src="media/clip-find.mp4" poster="media/clip-find.png" width="1280" height="902" muted loop playsinline controls preload="none"
+            aria-label="Typing INV-2041 finds an invoice screenshot by its text; Space opens it with both matches boxed"></video>
+        </section>
+
+        <section id="keep" class="chapter flip" aria-labelledby="keep-title">
+          <div class="chapter-text">
+            <p class="eyebrow">Keep</p>
+            <h3 id="keep-title">Keep what you reuse, for as long as you want</h3>
+            <ul>
+              <li><b>Duplicates merged</b> Copy the same thing twice and it's one item, marked ×2.</li>
+              <li><b>Frequent shelf</b> What you paste most stays in a row at the top of the popup.</li>
+              <li><b>Boards</b> <kbd>Ctrl</kbd>+<kbd>B</kbd> files an item into Work, Personal or any board, where it never expires. <kbd>Ctrl</kbd>+<kbd>P</kbd> pins it.</li>
+              <li><b>Copied files</b> Files copied in Explorer are kept; Enter pastes them as files again.</li>
+              <li><b>Snippets</b> Reusable text where <code>{date}</code>, <code>{time}</code>, <code>{clipboard}</code> and <code>{cursor}</code> are filled in when you paste.</li>
+              <li><b>Quick paste hotkeys</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>9</kbd> paste a board's first nine items without opening anything (turn it on in Settings).</li>
+            </ul>
+          </div>
+          <video data-clip src="media/clip-keep.mp4" poster="media/clip-keep.png" width="1280" height="902" muted loop playsinline controls preload="none"
+            aria-label="Ctrl+B files a copied colour into the Work board, then clicking Work shows the board with it"></video>
+        </section>
+
+        <section id="paste" class="chapter" aria-labelledby="paste-title">
+          <div class="chapter-text">
+            <p class="eyebrow">Paste</p>
+            <h3 id="paste-title">Paste faster, the way you want it</h3>
+            <ul>
+              <li><b>Keyboard first</b> <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> opens the popup at your text cursor; type, then Enter pastes into the app you were in.</li>
+              <li><b>Paste queue</b> Ctrl+click several items; Enter pastes them all in order, or one by one with each Ctrl+V.</li>
+              <li><b>QR code</b> <kbd>Ctrl</kbd>+<kbd>Q</kbd> shows a text or link as a QR code to scan with your phone.</li>
+              <li><b>Combine copies</b> Copy several things from anywhere; they join one item you paste at once.</li>
+              <li><b>Paste as…</b> Plain text, UPPERCASE, lowercase, Title Case, trimmed, one line or a Markdown link. The stored item doesn't change.</li>
+              <li><b>Colour tools</b> A colour pastes as HEX, RGB or HSL, and the preview shows its contrast rating.</li>
+              <li><b>JSON tools</b> JSON pastes formatted or minified, keeping the key order.</li>
+              <li><b>Grab text from the screen</b> <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, drag a box around any text on any monitor: it's read, copied and saved.</li>
+              <li><b>Save or copy images as files</b> Save a screenshot as a PNG, or copy it as a file for an upload box that won't take a pasted image.</li>
+            </ul>
+          </div>
+          <video data-clip src="media/clip-paste.mp4" poster="media/clip-paste.png" width="1280" height="902" muted loop playsinline controls preload="none"
+            aria-label="Three items are Ctrl+clicked and get order badges for the paste queue, then right-click opens Paste as with plain text, UPPERCASE and more"></video>
+        </section>
+
+        <section id="private" class="chapter flip" aria-labelledby="private-title">
+          <div class="chapter-text">
+            <p class="eyebrow">Private</p>
+            <h3 id="private-title">Private by default</h3>
+            <p>No account, no telemetry. Your history is encrypted on your PC and never uploaded.</p>
+            <ul>
+              <li><b>Local and encrypted</b> No account, no sync, no telemetry. The history is encrypted on disk.</li>
+              <li><b>Respects password managers</b> Copies they mark as private are skipped, and so are apps you list (KeePass, 1Password, Bitwarden and more by default).</li>
+              <li><b>Hides secrets</b> API keys, tokens and card numbers are masked, left out of search and deleted after 10 minutes. Pasting still works.</li>
+              <li><b>Clean links</b> Tracking like <code>utm_</code> and <code>fbclid</code> is removed from copied links; the original is kept if you need it.</li>
+            </ul>
+            <p><a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Read the privacy page</a></p>
+          </div>
+          <video data-clip src="media/clip-private.mp4" poster="media/clip-private.png" width="1280" height="902" muted loop playsinline controls preload="none"
+            aria-label="A copied API key shows masked with a lock and deletes in 10 min, then a link preview says Cleaned 3 trackers and shows the original"></video>
+        </section>
+      </div>
+
+      <ul class="light" aria-label="Light and native">
+        <li><b>No polling.</b> Hikae wakes only when the clipboard changes.</li>
+        <li><b>Feels like Windows.</b> Light and dark theme, your accent colour, the tray.</li>
+        <li><b>Big screenshots welcome.</b> 4K and 8K captures are kept.</li>
+      </ul>
+
+      <section id="compare" class="block" aria-labelledby="compare-title">
+        <p class="eyebrow">Compare</p>
+        <h2 id="compare-title">Why not just use Win+V?</h2>
+        <p class="lead">Windows' own clipboard history is fine for the last few copies. Hikae is for everything after that.</p>
+        <div class="table-scroll">
+          <table class="compare">
+            <thead>
+              <tr><td></td><th scope="col">Win+V</th><th scope="col" class="us">Hikae</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">How much it keeps</th><td>The last 25 items</td><td class="us">1,000 items for 30 days by default; you can choose no limit</td></tr>
+              <tr><th scope="row">After a restart</th><td class="no">Wiped, except pinned items</td><td class="us yes">Kept, encrypted on your PC</td></tr>
+              <tr><th scope="row">Search</th><td class="no">No</td><td class="us yes">Yes, as you type</td></tr>
+              <tr><th scope="row">Words inside screenshots</th><td class="no">No</td><td class="us yes">Yes, read offline</td></tr>
+              <tr><th scope="row">Masks API keys and card numbers</th><td class="no">No</td><td class="us yes">Yes, deleted after 10 minutes</td></tr>
+              <tr><th scope="row">Removes link trackers</th><td class="no">No</td><td class="us yes">Yes, original kept</td></tr>
+              <tr><th scope="row">Folders for things you reuse</th><td>Pins only</td><td class="us yes">Boards and snippets</td></tr>
+              <tr><th scope="row">Paste several in order</th><td class="no">No</td><td class="us yes">Paste queue</td></tr>
+              <tr><th scope="row">Paste as plain text, UPPERCASE, JSON…</th><td class="no">No</td><td class="us yes">Yes</td></tr>
+              <tr><th scope="row">Sync between PCs</th><td class="yes">Yes, with a Microsoft account</td><td class="us no">No, local only by design</td></tr>
+              <tr><th scope="row">Price</th><td>Free, built in</td><td class="us">Free, open source</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">Win+V facts from <a href="https://support.microsoft.com/help/4464215">Microsoft's support page</a>.</p>
       </section>
 
-      <section class="privacy" aria-label="Privacy">
-        <p>No account, no telemetry. Your history is encrypted on your PC and never uploaded.</p>
-        <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">Read the privacy page</a>
+      <section id="faq" class="block" aria-labelledby="faq-title">
+        <p class="eyebrow">FAQ</p>
+        <h2 id="faq-title">Questions</h2>
+        <details>
+          <summary>What is a clipboard manager?</summary>
+          <p>Windows normally keeps only a short clipboard history. A clipboard manager keeps everything you copy, so you can paste something from an hour or a week ago.</p>
+        </details>
+        <details>
+          <summary>Is it free? What's the catch?</summary>
+          <p>It's free and open source (MIT license). No account, no ads, no data collection.</p>
+        </details>
+        <details>
+          <summary>Does anything I copy leave my PC?</summary>
+          <p>No. Your history is encrypted on your PC. Hikae only goes online to check for updates and, if you leave it on, to fetch a link's title and icon. Details on the <a href="https://github.com/Ashik234/hikae/blob/main/PRIVACY.md">privacy page</a>.</p>
+        </details>
+        <details>
+          <summary>Why does Windows say "Windows protected your PC"?</summary>
+          <p>The installer isn't code-signed yet. Click More info, then Run anyway. It installs for your user only and needs no admin rights.</p>
+        </details>
+        <details>
+          <summary>Does it replace Win+V?</summary>
+          <p>No, both keep working. Hikae opens with Win+Alt+V, and you can change that in Settings.</p>
+        </details>
+        <details>
+          <summary>Windows 10 too?</summary>
+          <p>Yes. Windows 10 and 11, including reading the text in screenshots.</p>
+        </details>
+      </section>
+
+      <section class="band" aria-label="Download">
+        <h2>Copy something. Find it next week.</h2>
+        <p>Free for Windows 10 and 11. Installs for your user, no admin rights.</p>
+        <a class="download" href="https://github.com/Ashik234/hikae/releases/latest">Download for Windows</a>
       </section>
     </main>
 
