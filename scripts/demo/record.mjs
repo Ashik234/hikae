@@ -778,9 +778,13 @@ async function recordClips(page, cdp, base) {
     encode(shot, mp4, { width: 1280, crf: CLIP_CRF });
     const kb = fs.statSync(mp4).size / 1024;
     if (kb > 700) throw new Error(`clip-${name}.mp4 is ${Math.round(kb)} KB; the landing page allows 700 KB`);
-    const png = path.join(MEDIA, `clip-${name}.png`);
-    ffmpeg(['-sseof', '-0.1', '-i', mp4, '-frames:v', '1', '-update', '1', png]);
-    log('wrote', path.relative(ROOT, png), `${Math.round(fs.statSync(png).size / 1024)} KB`);
+    // The poster is a JPEG: browsers fetch posters on page load whatever `preload` says, so it
+    // must stay small (the landing page allows 120 KB).
+    const jpg = path.join(MEDIA, `clip-${name}.jpg`);
+    ffmpeg(['-sseof', '-0.1', '-i', mp4, '-frames:v', '1', '-q:v', '5', '-update', '1', jpg]);
+    const posterKb = fs.statSync(jpg).size / 1024;
+    log('wrote', path.relative(ROOT, jpg), `${Math.round(posterKb)} KB`);
+    if (posterKb > 120) throw new Error(`clip-${name}.jpg is ${Math.round(posterKb)} KB; the landing page allows 120 KB`);
   }
 }
 

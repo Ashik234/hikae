@@ -35,10 +35,20 @@ export function playWhenVisible(videos, IO) {
   return io;
 }
 
+/**
+ * Wires the page: the hero demo honours reduced motion; the chapter clips are watched only when
+ * the visitor hasn't asked for less motion.
+ * @param {Document} doc
+ * @param {{ matchMedia: (query: string) => { matches: boolean }, IntersectionObserver?: typeof IntersectionObserver }} win
+ */
+export function init(doc, win) {
+  const matchMediaFn = (q) => win.matchMedia(q);
+  const demo = doc.getElementById('demo');
+  if (demo) respectReducedMotion(/** @type {HTMLVideoElement} */ (demo), matchMediaFn);
+  if (matchMediaFn('(prefers-reduced-motion: reduce)').matches) return;
+  playWhenVisible([...doc.querySelectorAll('video[data-clip]')], win.IntersectionObserver);
+}
+
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-  const demo = document.getElementById('demo');
-  if (demo instanceof HTMLVideoElement) respectReducedMotion(demo);
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    playWhenVisible([...document.querySelectorAll('video[data-clip]')], window.IntersectionObserver);
-  }
+  init(document, window);
 }

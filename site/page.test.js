@@ -84,7 +84,7 @@ test('each chapter has its clip, quiet until it is on screen', () => {
   for (const id of CHAPTERS) {
     const v = doc.querySelector(`section#${id} video[data-clip]`);
     expect(v?.getAttribute('src'), id).toBe(`media/clip-${id}.mp4`);
-    expect(v?.getAttribute('poster')).toBe(`media/clip-${id}.png`);
+    expect(v?.getAttribute('poster')).toBe(`media/clip-${id}.jpg`);
     for (const a of ['muted', 'loop', 'playsinline', 'controls']) expect(v?.hasAttribute(a), `${id} ${a}`).toBe(true);
     expect(v?.hasAttribute('autoplay')).toBe(false);
     expect(v?.getAttribute('preload')).toBe('none');
@@ -94,6 +94,10 @@ test('each chapter has its clip, quiet until it is on screen', () => {
 
 test('chapter clips stay within 700 KB', () => {
   for (const id of CHAPTERS) expect(statSync(`docs/media/clip-${id}.mp4`).size, id).toBeLessThanOrEqual(700 * 1024);
+});
+
+test('clip posters are light, since browsers fetch them on load', () => {
+  for (const id of CHAPTERS) expect(statSync(`docs/media/clip-${id}.jpg`).size, id).toBeLessThanOrEqual(120 * 1024);
 });
 
 test('the comparison is Win+V against Hikae only', () => {
@@ -145,6 +149,15 @@ test('the FAQ answers the six questions', () => {
     'Does it replace Win+V?',
     'Windows 10 too?',
   ]);
+});
+
+test('the privacy answer matches PRIVACY.md: copied links go to their own site', () => {
+  const q = [...doc.querySelectorAll('#faq details')].find((d) => d.querySelector('summary').textContent.includes('leave my PC'));
+  const answer = q.querySelector('p').textContent.trim();
+  expect(answer).not.toMatch(/^No\b/);
+  expect(answer).toContain('a copied link is sent to its own website');
+  expect(answer).toContain('Settings › General › Fetch link titles and icons');
+  expect(readFileSync('PRIVACY.md', 'utf8')).toContain('Settings › General › Fetch link titles and icons');
 });
 
 test('link previews use the published sharing image', () => {

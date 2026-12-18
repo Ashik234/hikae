@@ -1,4 +1,4 @@
-import { playWhenVisible, respectReducedMotion } from './motion.js';
+import { init, playWhenVisible, respectReducedMotion } from './motion.js';
 
 class FakeIO {
   static last = null;
@@ -72,4 +72,32 @@ test('respectReducedMotion leaves the demo playing otherwise', () => {
   respectReducedMotion(v, () => ({ matches: false }));
   expect(v.hasAttribute('autoplay')).toBe(true);
   expect(v.pause).not.toHaveBeenCalled();
+});
+
+function page() {
+  document.body.innerHTML =
+    '<video id="demo" autoplay loop muted controls></video><video data-clip muted loop controls></video><video data-clip muted loop controls></video>';
+  for (const v of document.querySelectorAll('video')) {
+    v.play = vi.fn(() => Promise.resolve());
+    v.pause = vi.fn();
+  }
+  return document;
+}
+
+test('init never autoplays anything for visitors who ask for less motion', () => {
+  const doc = page();
+  const IO = vi.fn();
+  init(doc, { matchMedia: () => ({ matches: true }), IntersectionObserver: IO });
+  expect(IO).not.toHaveBeenCalled();
+  expect(doc.getElementById('demo').hasAttribute('autoplay')).toBe(false);
+  expect(doc.getElementById('demo').pause).toHaveBeenCalled();
+  for (const v of doc.querySelectorAll('video[data-clip]')) expect(v.play).not.toHaveBeenCalled();
+});
+
+test('init watches the chapter clips otherwise', () => {
+  const doc = page();
+  FakeIO.last = null;
+  init(doc, { matchMedia: () => ({ matches: false }), IntersectionObserver: FakeIO });
+  expect(FakeIO.last.observed).toEqual([...doc.querySelectorAll('video[data-clip]')]);
+  expect(doc.getElementById('demo').hasAttribute('autoplay')).toBe(true);
 });
