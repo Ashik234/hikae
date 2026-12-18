@@ -861,6 +861,21 @@ details[open] p {
   margin: 12px 0 0;
 }
 
+/* ---------- not found ---------- */
+
+.missing {
+  max-width: 760px;
+  padding-top: 96px;
+  padding-bottom: 96px;
+}
+
+.missing h1 {
+  margin: 0;
+  font-size: clamp(36px, 5vw, 56px);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
 /* ---------- footer ---------- */
 
 .foot {

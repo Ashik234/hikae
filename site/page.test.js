@@ -47,7 +47,9 @@ test('every local reference on every page resolves in the built site', () => {
       .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
       .filter((v) => v && !/^(https:|mailto:|#|\/_vercel\/)/.test(v));
     expect(refs.length, page).toBeGreaterThan(0);
-    for (const r of refs) expect(existsSync(join(out, r.split('#')[0])), `${page}: ${r}`).toBe(true);
+    // cleanUrls (checked below) serves /changelog from changelog.html
+    const served = (p) => existsSync(join(out, p)) || existsSync(join(out, `${p}.html`));
+    for (const r of refs) expect(served(r.split('#')[0]), `${page}: ${r}`).toBe(true);
   }
 });
 
