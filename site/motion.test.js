@@ -1,20 +1,26 @@
-import { init, playWhenVisible, respectReducedMotion } from './motion.js';
+import { init, markSeen, playWhenVisible, respectReducedMotion } from './motion.js';
 
 class FakeIO {
   static last = null;
+  static all = [];
   constructor(cb, options) {
     this.cb = cb;
     this.options = options;
     this.observed = [];
+    this.unobserved = [];
     FakeIO.last = this;
+    FakeIO.all.push(this);
   }
   observe(el) {
     this.observed.push(el);
   }
+  unobserve(el) {
+    this.unobserved.push(el);
+  }
 }
 
 function clips(n, play = () => Promise.resolve()) {
-  document.body.innerHTML = '<video data-clip muted loop controls></video>'.repeat(n);
+  document.body.innerHTML = '<video data-clip muted loop></video>'.repeat(n);
   return [...document.querySelectorAll('video')].map((v) => {
     v.play = vi.fn(play);
     v.pause = vi.fn();
@@ -54,7 +60,7 @@ test('a rejected play() (autoplay blocked) is swallowed', async () => {
 });
 
 function video() {
-  document.body.innerHTML = '<video autoplay loop muted controls></video>';
+  document.body.innerHTML = '<video autoplay loop muted></video>';
   const v = document.querySelector('video');
   v.pause = vi.fn();
   return v;
@@ -76,7 +82,7 @@ test('respectReducedMotion leaves the demo playing otherwise', () => {
 
 function page() {
   document.body.innerHTML =
-    '<video id="demo" autoplay loop muted controls></video><video data-clip muted loop controls></video><video data-clip muted loop controls></video>';
+    '<section data-reveal id="how"></section><section data-reveal id="compare"></section><video id="demo" autoplay loop muted></video><video data-clip muted loop></video><video data-clip muted loop></video>';
   for (const v of document.querySelectorAll('video')) {
     v.play = vi.fn(() => Promise.resolve());
     v.pause = vi.fn();
@@ -94,10 +100,33 @@ test('init never autoplays anything for visitors who ask for less motion', () =>
   for (const v of doc.querySelectorAll('video[data-clip]')) expect(v.play).not.toHaveBeenCalled();
 });
 
-test('init watches the chapter clips otherwise', () => {
+test('init watches the chapter clips and the reveal sections otherwise', () => {
   const doc = page();
-  FakeIO.last = null;
+  FakeIO.all = [];
   init(doc, { matchMedia: () => ({ matches: false }), IntersectionObserver: FakeIO });
-  expect(FakeIO.last.observed).toEqual([...doc.querySelectorAll('video[data-clip]')]);
+  const observed = FakeIO.all.map((io) => io.observed);
+  expect(observed).toContainEqual([...doc.querySelectorAll('video[data-clip]')]);
+  expect(observed).toContainEqual([...doc.querySelectorAll('[data-reveal]')]);
   expect(doc.getElementById('demo').hasAttribute('autoplay')).toBe(true);
+});
+
+test('markSeen adds seen once a section is on screen and stops watching it', () => {
+  document.body.innerHTML = '<section data-reveal></section><section data-reveal></section>';
+  const [a, b] = document.querySelectorAll('section');
+  const io = markSeen([a, b], FakeIO);
+  expect(io).toBe(FakeIO.last);
+  expect(FakeIO.last.options.threshold).toBe(0.35);
+  expect(FakeIO.last.observed).toEqual([a, b]);
+  FakeIO.last.cb([{ target: b, isIntersecting: false }]);
+  expect(b.classList.contains('seen')).toBe(false);
+  FakeIO.last.cb([{ target: a, isIntersecting: true }]);
+  expect(a.classList.contains('seen')).toBe(true);
+  expect(FakeIO.last.unobserved).toEqual([a]);
+});
+
+test('markSeen does nothing without IntersectionObserver', () => {
+  document.body.innerHTML = '<section data-reveal></section>';
+  const s = document.querySelector('section');
+  expect(markSeen([s], undefined)).toBeNull();
+  expect(s.classList.contains('seen')).toBe(false);
 });

@@ -128,7 +128,8 @@ test('the demo is the real video, muted and looping', () => {
   const video = doc.getElementById('demo');
   expect(video?.tagName).toBe('VIDEO');
   expect(video?.getAttribute('src')).toBe('media/hikae-demo.mp4');
-  for (const a of ['muted', 'loop', 'autoplay', 'playsinline', 'controls']) expect(video?.hasAttribute(a), a).toBe(true);
+  for (const a of ['muted', 'loop', 'autoplay', 'playsinline']) expect(video?.hasAttribute(a), a).toBe(true);
+  expect(video?.hasAttribute('controls')).toBe(false);
   expect(doc.querySelector('script[src="motion.js"]')).not.toBeNull();
   expect(video?.getAttribute('aria-label')).toMatch(/INV-2041/);
 });
@@ -145,11 +146,22 @@ test('each chapter has its clip, quiet until it is on screen', () => {
     const v = doc.querySelector(`section#${id} video[data-clip]`);
     expect(v?.getAttribute('src'), id).toBe(`media/clip-${id}.mp4`);
     expect(v?.getAttribute('poster')).toBe(`media/clip-${id}.jpg`);
-    for (const a of ['muted', 'loop', 'playsinline', 'controls']) expect(v?.hasAttribute(a), `${id} ${a}`).toBe(true);
+    for (const a of ['muted', 'loop', 'playsinline']) expect(v?.hasAttribute(a), `${id} ${a}`).toBe(true);
+    expect(v?.hasAttribute('controls'), id).toBe(false);
     expect(v?.hasAttribute('autoplay')).toBe(false);
     expect(v?.getAttribute('preload')).toBe('none');
     expect(v?.getAttribute('aria-label')?.length).toBeGreaterThan(20);
   }
+});
+
+test('videos play like GIFs: no controls anywhere', () => {
+  const videos = [...doc.querySelectorAll('video')];
+  expect(videos).toHaveLength(5);
+  for (const v of videos) expect(v.hasAttribute('controls'), v.getAttribute('src')).toBe(false);
+});
+
+test('how it works and the comparison reveal once on screen', () => {
+  expect([...doc.querySelectorAll('[data-reveal]')].map((s) => s.id)).toEqual(['how', 'compare']);
 });
 
 test('chapter clips stay within 700 KB', () => {
