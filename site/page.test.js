@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(out, { recursive: true, force: true });
 });
+const meta = (p) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.getAttribute('content');
 const CHAPTERS = ['find', 'keep', 'paste', 'private'];
 
 /** Bold first-column names of the README's feature tables, in order. */
@@ -72,7 +73,7 @@ test("the header CSP is the page's CSP plus frame-ancestors", () => {
 });
 
 test('loads nothing from other sites', () => {
-  for (const el of doc.querySelectorAll('script[src],link[href],img[src],video[src],source[src]')) {
+  for (const el of doc.querySelectorAll('script[src],link[href]:not([rel=canonical]),img[src],video[src],source[src]')) {
     expect(el.getAttribute('src') ?? el.getAttribute('href')).not.toMatch(/^https?:/);
   }
   expect(html).not.toMatch(/fonts\.googleapis|googletagmanager|analytics/i);
@@ -204,22 +205,38 @@ test('the privacy answer matches PRIVACY.md: copied links go to their own site',
 });
 
 test('link previews use the published sharing image', () => {
-  const meta = (p) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.getAttribute('content');
-  expect(meta('og:url')).toBe('https://ashik234.github.io/hikae/');
-  expect(meta('og:image')).toBe('https://ashik234.github.io/hikae/media/og.png');
   expect(meta('twitter:card')).toBe('summary_large_image');
   expect(meta('og:title')).toBeTruthy();
   expect(meta('og:description')).toBeTruthy();
   expect(existsSync('docs/media/og.png')).toBe(true);
 });
 
-test('the workflow publishes exactly the site, the media and the seal', () => {
+test('link previews and the canonical address use hikae.vercel.app', () => {
+  expect(meta('og:url')).toBe('https://hikae.vercel.app/');
+  expect(meta('og:image')).toBe('https://hikae.vercel.app/media/og.png');
+  expect(doc.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://hikae.vercel.app/');
+  expect(html).not.toContain('github.io');
+});
+
+test('the old address forwards to the new one', () => {
+  const r = new DOMParser().parseFromString(readFileSync('site-redirect/index.html', 'utf8'), 'text/html');
+  expect(r.querySelector('meta[http-equiv=refresh]')?.getAttribute('content')).toBe('0; url=https://hikae.vercel.app/');
+  expect(r.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://hikae.vercel.app/');
+  expect(r.querySelector('a[href="https://hikae.vercel.app/"]')?.textContent).toContain('hikae.vercel.app');
+  expect(r.querySelectorAll('script').length).toBe(0);
+});
+
+test('Pages publishes only the forwarder', () => {
   const wf = readFileSync('.github/workflows/pages.yml', 'utf8');
-  expect(wf).toMatch(/cp -r site\/\. _site\//);
-  expect(wf).toMatch(/cp -r docs\/media _site\/media/);
-  expect(wf).toMatch(/cp assets\/logo\/hikae-seal\.svg _site\//);
-  expect(wf).toMatch(/rm -f _site\/\*\.test\.js/);
-  expect(wf).not.toMatch(/cp -r docs\/(?!media)/);
+  expect(wf).toMatch(/cp site-redirect\/index\.html _site\//);
+  expect(wf).not.toMatch(/cp -r site\/|docs\/media|hikae-seal/);
+  expect(wf).toMatch(/- 'site-redirect\/\*\*'/);
   expect(wf).toMatch(/uses: actions\/deploy-pages@[0-9a-f]{40}/);
-  expect(readFileSync('docs/QA.md', 'utf8')).toContain('Actions › Site › Run workflow');
+});
+
+test('the README and QA point to the new address', () => {
+  expect(readFileSync('README.md', 'utf8')).toContain('**Website:** <https://hikae.vercel.app/>');
+  const qa = readFileSync('docs/QA.md', 'utf8');
+  expect(qa).toContain('https://hikae.vercel.app/');
+  expect(qa).toContain('import `Ashik234/hikae`');
 });
