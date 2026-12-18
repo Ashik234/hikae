@@ -98,7 +98,7 @@ test('PRIVACY.md says the website counts visits and the app does not', () => {
   const p = readFileSync('PRIVACY.md', 'utf8');
   expect(p).toContain('Vercel Web Analytics');
   expect(p).toContain('hikae.vercel.app');
-  expect(p).toMatch(/country, browser, operating system and device type/);
+  expect(p).toMatch(/country, browser, operating\s+system and device type/);
 });
 
 test('the hero says what Hikae is and downloads without JavaScript', () => {
