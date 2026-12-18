@@ -47,9 +47,20 @@ test('every local reference on every page resolves in the built site', () => {
       .flatMap((el) => ['src', 'href', 'poster'].map((a) => el.getAttribute(a)))
       .filter((v) => v && !/^(https:|mailto:|#|\/_vercel\/)/.test(v));
     expect(refs.length, page).toBeGreaterThan(0);
-    // cleanUrls (checked below) serves /changelog from changelog.html
+    // cleanUrls (checked below) serves /changelog from changelog.html and / from index.html
     const served = (p) => existsSync(join(out, p)) || existsSync(join(out, `${p}.html`));
     for (const r of refs) expect(served(r.split('#')[0]), `${page}: ${r}`).toBe(true);
+  }
+});
+
+test('no page links to an address ending in .html, so the address bar never shows one', () => {
+  for (const page of readdirSync('site').filter((f) => f.endsWith('.html'))) {
+    const d = new DOMParser().parseFromString(readFileSync(`site/${page}`, 'utf8'), 'text/html');
+    for (const a of d.querySelectorAll('a[href]')) {
+      const href = a.getAttribute('href');
+      if (/^(https:|mailto:|#)/.test(href)) continue;
+      expect(href.split('#')[0], `${page}: ${href}`).not.toMatch(/\.html$|^\.\/?$/);
+    }
   }
 });
 

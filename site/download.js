@@ -44,7 +44,7 @@ export async function wireDownload(button, info, fetchFn = fetch) {
   button.href = link.url;
   const notes = document.createElement('a');
   // GitHub's release pages carry no notes; the site's changelog does.
-  notes.href = 'changelog.html';
+  notes.href = '/changelog';
   notes.textContent = 'Release notes';
   info.replaceChildren(`Hikae ${link.version} · 64-bit installer · `, notes);
 }

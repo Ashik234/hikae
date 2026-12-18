@@ -49,7 +49,7 @@ test('wireDownload points the button at the installer and names the version', as
   expect(button.getAttribute('href')).toBe(release.assets[2].browser_download_url);
   expect(info.textContent).toContain('Hikae 0.1.5 · 64-bit installer');
   // GitHub's release pages carry no notes, so the link opens the site's changelog.
-  expect(info.querySelector('a')?.getAttribute('href')).toBe('changelog.html');
+  expect(info.querySelector('a')?.getAttribute('href')).toBe('/changelog');
 });
 
 test('wireDownload keeps the fallback when the request fails', async () => {

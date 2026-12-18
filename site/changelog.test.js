@@ -46,11 +46,11 @@ test("every What's new note from the app is on the changelog", () => {
 });
 
 test('the home page links to the changelog from the nav and the footer', () => {
-  expect(index.querySelector('header nav a[href="changelog.html"]')).not.toBeNull();
-  expect(index.querySelector('footer a[href="changelog.html"]')).not.toBeNull();
+  expect(index.querySelector('header nav a[href="/changelog"]')).not.toBeNull();
+  expect(index.querySelector('footer a[href="/changelog"]')).not.toBeNull();
 });
 
 test('the changelog leads home and to the download', () => {
-  expect(doc.querySelector('header a.brand')?.getAttribute('href')).toBe('./');
+  expect(doc.querySelector('header a.brand')?.getAttribute('href')).toBe('/');
   expect(doc.querySelector('a.nav-download')?.getAttribute('href')).toBe('https://github.com/Ashik234/hikae/releases/latest');
 });
