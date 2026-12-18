@@ -184,6 +184,7 @@ export function buildDataset(assets, now = demoNow(), realNow = Date.now()) {
       sourceApp: r.sourceApp ?? null,
       lastCopiedAt: now - r.ago,
       useCount: r.useCount ?? 0,
+      copyCount: r.copyCount ?? 1,
       boardIds: r.boardIds ?? [],
       byteSize: image ? image.bytes : new TextEncoder().encode(r.preview).length,
       secret: r.secret ?? null,
@@ -191,6 +192,7 @@ export function buildDataset(assets, now = demoNow(), realNow = Date.now()) {
       expiresAt: r.expiresIn ? realNow + r.expiresIn : null,
       original: r.original ?? null,
       cleaned: r.cleaned ?? null,
+      files: r.files ?? null,
     };
     return {
       summary,

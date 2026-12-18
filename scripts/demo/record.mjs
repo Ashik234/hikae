@@ -1,8 +1,9 @@
 // Records the README / LinkedIn demo media from the real popup UI.
 //
-//   node scripts/demo/record.mjs              screenshots + video
+//   node scripts/demo/record.mjs              screenshots, video, chapter clips and og.png
 //   node scripts/demo/record.mjs --shots      screenshots only
 //   node scripts/demo/record.mjs --video      video only
+//   node scripts/demo/record.mjs --clips      landing-page chapter clips and the link-preview image only
 //
 // Starts a Vite dev server for scripts/demo/ (the real src/ app plus a mocked Tauri IPC), drives a
 // throwaway headless Chrome over the DevTools protocol, and writes PNGs, an MP4 and a GIF to
@@ -23,8 +24,10 @@ const OUT = path.join(HERE, '.out');
 const MEDIA = path.join(ROOT, 'docs', 'media');
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const argv = new Set(process.argv.slice(2));
-const wantShots = !argv.has('--video');
-const wantVideo = !argv.has('--shots');
+const only = ['--shots', '--video', '--clips'].filter((f) => argv.has(f));
+const wantShots = only.length === 0 || argv.has('--shots');
+const wantVideo = only.length === 0 || argv.has('--video');
+const wantClips = only.length === 0 || argv.has('--clips');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[demo]', ...a);
@@ -243,9 +246,11 @@ function pageApi(cdp) {
         Enter: [13, 'Enter'],
         ' ': [32, 'Space'],
         t: [84, 'KeyT'],
+        b: [66, 'KeyB'],
       };
       const [vk, code] = map[key];
-      const text = key.length === 1 ? key : undefined;
+      // With Ctrl (modifiers 2) a letter is a shortcut, not typed text.
+      const text = key.length === 1 && !(modifiers & 2) ? key : undefined;
       await cdp.send('Input.dispatchKeyEvent', {
         type: text ? 'keyDown' : 'rawKeyDown',
         key,
@@ -483,13 +488,19 @@ const VIDEO_STAGE = { width: 880, height: 620 };
  */
 const DILATION = 4;
 
-async function recordVideo(page, cdp, base) {
-  const frameDir = path.join(OUT, 'frames');
-  fs.rmSync(frameDir, { recursive: true, force: true });
-  fs.mkdirSync(frameDir, { recursive: true });
+/**
+ * Records the stage while `script` runs: back-to-back screenshots, each stamped with the time it
+ * was asked for (headless Page.startScreencast only delivers CSS-size frames, which would lose
+ * deviceScaleFactor 2). CSS animations run DILATION× slower and the page helpers wait DILATION×
+ * longer, so frame times are divided by DILATION when encoding. `before` runs after the stage
+ * loads and before the first counted frame (a clip starts with the popup already open).
+ */
+async function capture(page, cdp, base, name, script, { before } = {}) {
+  const dir = path.join(OUT, `frames-${name}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
 
   await page.openStage(`${base}scripts/demo/stage.html?captions=1`, { ...VIDEO_STAGE, label: 'popup' });
-  const cap = (keys, text) => page.eval(`stage.caption(${JSON.stringify(keys)}, ${JSON.stringify(text)})`);
   await cdp.send('Animation.enable');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / DILATION });
   page.timeScale = DILATION;
@@ -500,110 +511,40 @@ async function recordVideo(page, cdp, base) {
     d.head.append(s);
     return true;
   })()`);
+  if (before) await before();
 
-  // Back-to-back screenshots, each stamped with the time it was asked for. (Headless
-  // Page.startScreencast only delivers CSS-size frames, which would lose deviceScaleFactor 2.)
   const frames = [];
   const writes = [];
   let recording = true;
-  const capture = (async () => {
+  const loop = (async () => {
     while (recording) {
       const t = Date.now() / 1000;
       const { data } = await page.exclusive(() =>
         cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, optimizeForSpeed: true }),
       );
-      const file = path.join(frameDir, `f${String(frames.length).padStart(5, '0')}.jpg`);
+      const file = path.join(dir, `f${String(frames.length).padStart(5, '0')}.jpg`);
       frames.push({ file, t });
       writes.push(fs.promises.writeFile(file, Buffer.from(data, 'base64')));
     }
   })();
   await page.wait(300);
   const t0 = Date.now() / 1000;
-
-  // Summon.
-  await cap(['Win', '+', 'Alt', '+', 'V'], 'open Hikae');
-  await page.wait(1100);
-  await page.eval('stage.show()');
-  await page.app(`w.__demo.emit('popup-shown')`);
-  await page.wait(1700);
-
-  // Arrow through the history.
-  await cap(['↓'], 'move through your history');
-  for (let i = 0; i < 4; i++) {
-    await page.key('ArrowDown');
-    await page.wait(560);
-  }
-  await page.wait(500);
-
-  // Search finds the invoice by the text inside the screenshot.
-  await cap(null, 'type to search, even the text inside screenshots');
-  await page.wait(500);
-  await page.type('INV-2041');
-  await page.wait(1500);
-
-  // Open it in the viewer.
-  await cap(['↓', 'then', 'Space'], 'open the screenshot, matches boxed');
-  await page.wait(500);
-  await page.key('ArrowDown');
-  await page.wait(600);
-  await page.key(' ');
-  await page.waitFor(`d.querySelectorAll('.viewer-hit').length >= 1`, 'hit boxes');
-  await page.wait(3600);
-
-  // Back to the list.
-  await cap(['Esc'], 'back');
-  await page.key('Escape');
-  await page.wait(900);
-  await page.key('Escape');
-  await page.wait(900);
-
-  // Pick three items for the paste queue.
-  await cap(['Ctrl', '+', 'click'], 'pick items to paste together');
-  await page.eval('stage.cursor(true)');
-  await page.wait(300);
-  for (const id of [4, 1, 6]) {
-    await page.pointerClick(`#item-${id}`, { fx: 0.55, modifiers: 2 });
-    await page.wait(650);
-  }
-  await cap(['Enter'], 'pastes all · Ctrl+Enter pastes one by one');
-  await page.wait(2900);
-  await cap(['Esc'], 'clear');
-  await page.key('Escape');
-  await page.eval(`stage.moveCursor(${VIDEO_STAGE.width - 60}, ${VIDEO_STAGE.height - 30}, 500)`);
-  await page.wait(900);
-
-  // Link preview with trackers removed.
-  await cap(['↑'], null);
-  for (let i = 0; i < 4; i++) {
-    await page.key('ArrowUp');
-    await page.wait(260);
-  }
-  await page.wait(300);
-  await cap(['Space'], 'preview: tracking removed from links');
-  await page.key(' ');
-  await page.wait(2000);
-  await page.pointerClick('.preview-cleaned-toggle');
-  await cap(null, 'the original is kept, one click away');
-  await page.wait(2600);
-  await page.eval('stage.cursor(false)');
-  await cap(['Space'], 'close');
-  await page.key(' ');
-  await page.wait(1000);
-  await cap(null, null);
-  await page.eval('stage.hide()');
-  await page.wait(900);
-
+  await script();
   const t1 = Date.now() / 1000;
   recording = false;
-  await capture;
+  await loop;
   await Promise.all(writes);
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 });
   page.timeScale = 1;
-  await page.assertClean('video');
+  await page.assertClean(name);
   const seconds = (t1 - t0) / DILATION;
-  log(`captured ${frames.length} frames for ${seconds.toFixed(1)} s of video (${(frames.length / seconds).toFixed(1)} fps)`);
+  log(`${name}: captured ${frames.length} frames for ${seconds.toFixed(1)} s of video (${(frames.length / seconds).toFixed(1)} fps)`);
+  return { frames, t0, t1, dir };
+}
 
-  // Variable-rate frames → constant 30 fps. Each frame lasts until the next one arrived.
+/** Variable-rate frames → constant 30 fps H.264. Each frame lasts until the next one arrived. */
+function encode(cap, outFile, { width, crf = 20 } = {}) {
+  const { frames, t0, t1, dir } = cap;
   const usable = frames.filter((f) => f.t >= t0);
   const first = frames.filter((f) => f.t < t0).at(-1);
   const list = first ? [{ ...first, t: t0 }, ...usable] : usable;
@@ -614,18 +555,102 @@ async function recordVideo(page, cdp, base) {
     concat += `file '${path.basename(f.file)}'\nduration ${Math.max(0.001, duration).toFixed(4)}\n`;
   });
   concat += `file '${path.basename(list.at(-1).file)}'\n`;
-  const listFile = path.join(frameDir, 'frames.ffconcat');
+  const listFile = path.join(dir, 'frames.ffconcat');
   fs.writeFileSync(listFile, concat);
 
-  const mp4 = path.join(MEDIA, 'hikae-demo.mp4');
+  const scale = width ? `scale=${width}:-2:flags=lanczos,` : '';
   ffmpeg([
     '-f', 'concat', '-safe', '0', '-i', listFile,
-    '-vf', 'fps=30,scale=in_range=full:out_range=tv,format=yuv420p',
+    '-vf', `fps=30,${scale}scale=in_range=full:out_range=tv,format=yuv420p`,
     '-pix_fmt', 'yuv420p', '-color_range', 'tv',
-    '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-tune', 'stillimage',
-    '-movflags', '+faststart', '-an', mp4,
+    '-c:v', 'libx264', '-preset', 'slow', '-crf', String(crf), '-tune', 'stillimage',
+    '-movflags', '+faststart', '-an', outFile,
   ]);
-  log('wrote', path.relative(ROOT, mp4), `${(fs.statSync(mp4).size / 1048576).toFixed(2)} MB`);
+  log('wrote', path.relative(ROOT, outFile), `${(fs.statSync(outFile).size / 1048576).toFixed(2)} MB`);
+  if (process.env.DEMO_KEEP_FRAMES !== '1') fs.rmSync(dir, { recursive: true, force: true });
+}
+
+const caption = (page) => (keys, text) => page.eval(`stage.caption(${JSON.stringify(keys)}, ${JSON.stringify(text)})`);
+
+async function recordVideo(page, cdp, base) {
+  const cap = caption(page);
+  const shot = await capture(page, cdp, base, 'demo', async () => {
+    // Summon.
+    await cap(['Win', '+', 'Alt', '+', 'V'], 'open Hikae');
+    await page.wait(1100);
+    await page.eval('stage.show()');
+    await page.app(`w.__demo.emit('popup-shown')`);
+    await page.wait(1700);
+
+    // Arrow through the history.
+    await cap(['↓'], 'move through your history');
+    for (let i = 0; i < 4; i++) {
+      await page.key('ArrowDown');
+      await page.wait(560);
+    }
+    await page.wait(500);
+
+    // Search finds the invoice by the text inside the screenshot.
+    await cap(null, 'type to search, even the text inside screenshots');
+    await page.wait(500);
+    await page.type('INV-2041');
+    await page.wait(1500);
+
+    // Open it in the viewer.
+    await cap(['↓', 'then', 'Space'], 'open the screenshot, matches boxed');
+    await page.wait(500);
+    await page.key('ArrowDown');
+    await page.wait(600);
+    await page.key(' ');
+    await page.waitFor(`d.querySelectorAll('.viewer-hit').length >= 1`, 'hit boxes');
+    await page.wait(3600);
+
+    // Back to the list.
+    await cap(['Esc'], 'back');
+    await page.key('Escape');
+    await page.wait(900);
+    await page.key('Escape');
+    await page.wait(900);
+
+    // Pick three items for the paste queue.
+    await cap(['Ctrl', '+', 'click'], 'pick items to paste together');
+    await page.eval('stage.cursor(true)');
+    await page.wait(300);
+    for (const id of [4, 1, 6]) {
+      await page.pointerClick(`#item-${id}`, { fx: 0.55, modifiers: 2 });
+      await page.wait(650);
+    }
+    await cap(['Enter'], 'pastes all · Ctrl+Enter pastes one by one');
+    await page.wait(2900);
+    await cap(['Esc'], 'clear');
+    await page.key('Escape');
+    await page.eval(`stage.moveCursor(${VIDEO_STAGE.width - 60}, ${VIDEO_STAGE.height - 30}, 500)`);
+    await page.wait(900);
+
+    // Link preview with trackers removed.
+    await cap(['↑'], null);
+    for (let i = 0; i < 4; i++) {
+      await page.key('ArrowUp');
+      await page.wait(260);
+    }
+    await page.wait(300);
+    await cap(['Space'], 'preview: tracking removed from links');
+    await page.key(' ');
+    await page.wait(2000);
+    await page.pointerClick('.preview-cleaned-toggle');
+    await cap(null, 'the original is kept, one click away');
+    await page.wait(2600);
+    await page.eval('stage.cursor(false)');
+    await cap(['Space'], 'close');
+    await page.key(' ');
+    await page.wait(1000);
+    await cap(null, null);
+    await page.eval('stage.hide()');
+    await page.wait(900);
+  });
+
+  const mp4 = path.join(MEDIA, 'hikae-demo.mp4');
+  encode(shot, mp4);
 
   const gif = path.join(MEDIA, 'hikae-demo.gif');
   for (const fps of [15, 12, 10]) {
@@ -639,7 +664,135 @@ async function recordVideo(page, cdp, base) {
     log('wrote', path.relative(ROOT, gif), `${mb.toFixed(2)} MB at ${fps} fps`);
     if (mb <= 8) break;
   }
-  if (process.env.DEMO_KEEP_FRAMES !== '1') fs.rmSync(frameDir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------- chapter clips (landing page)
+
+/** Each clip starts with the popup open and shows one chapter's headline feature in 5–8 s. */
+const CLIPS = {
+  async find(page) {
+    const cap = caption(page);
+    await cap(null, 'type to search, even the text inside screenshots');
+    await page.wait(400);
+    await page.type('INV-2041');
+    await page.wait(1200);
+    await cap(['↓', 'then', 'Space'], 'open it, the matches are boxed');
+    await page.key('ArrowDown');
+    await page.wait(500);
+    await page.key(' ');
+    await page.waitFor(`d.querySelectorAll('.viewer-hit').length >= 1`, 'hit boxes');
+    await page.wait(2600);
+  },
+  async keep(page) {
+    const cap = caption(page);
+    await page.key('ArrowDown');
+    await page.wait(500);
+    await cap(['Ctrl', '+', 'B'], 'file it into a board');
+    await page.key('b', 2);
+    await page.waitFor(`d.querySelector('.picker-input, .picker input')`, 'the board picker');
+    await page.wait(600);
+    await page.type('Work');
+    await page.wait(500);
+    await page.key('Enter');
+    await page.waitFor(`!d.querySelector('.picker-input, .picker input')`, 'the picker to close');
+    await page.wait(500);
+    await cap(null, 'boards keep it forever');
+    await page.eval('stage.cursor(true)');
+    const chip = await page.app(`(() => {
+      const c = [...d.querySelectorAll('.strip-chip')].find((e) => e.textContent.startsWith('Work'));
+      c.id = 'chip-work';
+      return true;
+    })()`);
+    if (!chip) throw new Error('no Work board chip');
+    await page.pointerClick('#chip-work');
+    await page.waitFor(`d.querySelector('#chip-work[aria-pressed=true]')`, 'the Work board');
+    await page.wait(2200);
+    await page.eval('stage.cursor(false)');
+  },
+  async paste(page) {
+    const cap = caption(page);
+    await cap(['Ctrl', '+', 'click'], 'pick items to paste together');
+    await page.eval('stage.cursor(true)');
+    await page.wait(300);
+    for (const id of [4, 1, 6]) {
+      await page.pointerClick(`#item-${id}`, { fx: 0.55, modifiers: 2 });
+      await page.wait(420);
+    }
+    await page.waitFor(`d.querySelector('.selection-bar')`, 'the selection bar');
+    await page.wait(600);
+    await page.key('Escape');
+    await page.wait(400);
+    await cap(['right-click'], 'paste as plain text, UPPERCASE, Markdown…');
+    const row = await page.center('#item-1', 0.3);
+    await page.eval(`stage.moveCursor(${row.x}, ${row.y}, 500)`);
+    await page.wait(620);
+    await page.click(row.x, row.y, { button: 'right' });
+    await page.waitFor(`d.querySelector('.ctx-menu')`, 'the context menu');
+    const pasteAs = await page.eval(`(() => {
+      const li = [...stage.frame.contentDocument.querySelectorAll('.ctx-item')].find((e) => e.textContent.startsWith('Paste as'));
+      const r = li.getBoundingClientRect(); const o = stage.offset();
+      return { x: o.x + r.left + 40, y: o.y + r.top + r.height / 2 };
+    })()`);
+    await page.eval(`stage.moveCursor(${pasteAs.x}, ${pasteAs.y}, 400)`);
+    await page.wait(500);
+    await page.mouse('mouseMoved', pasteAs.x, pasteAs.y);
+    await page.waitFor(`d.querySelectorAll('.ctx-menu').length === 2`, 'the Paste as submenu');
+    await page.wait(1500);
+    await page.eval('stage.cursor(false)');
+  },
+  async private(page) {
+    const cap = caption(page);
+    await cap(['↓'], 'API keys are masked and deleted after 10 minutes');
+    await page.key('ArrowDown');
+    await page.wait(400);
+    await page.key('ArrowDown');
+    await page.waitFor(`d.querySelector('[aria-selected=true] .secret-expiry')`, 'the selected secret');
+    await page.wait(2000);
+    await cap(['↑', 'then', 'Space'], 'tracking removed from links');
+    await page.key('ArrowUp');
+    await page.wait(300);
+    await page.key('ArrowUp');
+    await page.wait(300);
+    await page.key(' ');
+    await page.waitFor(`d.querySelector('.preview-cleaned')`, 'the cleaned-link note');
+    await page.wait(1200);
+    await page.eval('stage.cursor(true)');
+    await page.pointerClick('.preview-cleaned-toggle');
+    await cap(null, 'the original is kept, one click away');
+    await page.wait(1800);
+    await page.eval('stage.cursor(false)');
+  },
+};
+
+async function recordClips(page, cdp, base) {
+  for (const [name, script] of Object.entries(CLIPS)) {
+    const shot = await capture(page, cdp, base, `clip-${name}`, () => script(page), {
+      before: async () => {
+        await page.eval('stage.show()');
+        await page.app(`w.__demo.emit('popup-shown')`);
+        await sleep(600);
+        await page.focusSearch();
+      },
+    });
+    const mp4 = path.join(MEDIA, `clip-${name}.mp4`);
+    encode(shot, mp4, { width: 1280, crf: CLIP_CRF });
+    const kb = fs.statSync(mp4).size / 1024;
+    if (kb > 700) throw new Error(`clip-${name}.mp4 is ${Math.round(kb)} KB; the landing page allows 700 KB`);
+    const png = path.join(MEDIA, `clip-${name}.png`);
+    ffmpeg(['-sseof', '-0.1', '-i', mp4, '-frames:v', '1', '-update', '1', png]);
+    log('wrote', path.relative(ROOT, png), `${Math.round(fs.statSync(png).size / 1024)} KB`);
+  }
+}
+
+/** Constant-quality setting for the clips; raised if a clip goes over the page's 700 KB budget. */
+const CLIP_CRF = 23;
+
+/** The 1200×630 image link previews show (Open Graph / Twitter card). */
+async function renderOg(page, base) {
+  await page.viewport(1200, 630, 1);
+  await page.goto(`${base}scripts/demo/pages/og.html`);
+  await page.eval(`Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]).then(() => true)`);
+  await page.shot(path.join(MEDIA, 'og.png'));
 }
 
 function ffmpeg(args) {
@@ -667,6 +820,10 @@ async function main() {
     try {
       if (wantShots) await takeShots(page, base);
       if (wantVideo) await recordVideo(page, chrome.cdp, base);
+      if (wantClips) {
+        await recordClips(page, chrome.cdp, base);
+        await renderOg(page, base);
+      }
     } catch (err) {
       await page.shot(path.join(OUT, 'failure.png')).catch(() => {});
       if (page.problems.length) console.error('[demo] page problems:\n  ' + page.problems.join('\n  '));

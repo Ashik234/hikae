@@ -3,6 +3,7 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import { BOARDS, buildDataset } from './data.mjs';
+import pkg from '../../package.json';
 
 type Detail = ReturnType<typeof buildDataset>[number];
 
@@ -41,6 +42,7 @@ const settings = {
   popupPlacement: 'cursor',
   popupPos: null,
   autoInstallUpdates: true,
+  autoCheckUpdates: true,
   hideSecrets: true,
   secretTtlMinutes: 10,
   cleanLinks: true,
@@ -49,6 +51,10 @@ const settings = {
   quickPaste: false,
   quickPasteBoard: null,
   quickPasteKeys: 'ctrlAlt',
+  viewerPanelWidth: null,
+  // The tour and What's new card would cover the popup in every shot.
+  tourSeen: true,
+  whatsNewSeen: pkg.version,
 };
 
 const uiInfo = {
@@ -186,7 +192,7 @@ mockIPC(
       case 'save_image_to_downloads':
         return 'hikae-invoice.png';
       case 'plugin:app|version':
-        return '0.1.3';
+        return pkg.version;
       case 'plugin:autostart|is_enabled':
         return true;
       // Window and clipboard side effects have nothing to do in a browser.

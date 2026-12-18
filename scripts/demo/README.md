@@ -5,9 +5,10 @@ running Hikae. The app in `src/` runs unchanged in headless Chrome; only the Tau
 replaced by a mock with made-up data.
 
 ```powershell
-node scripts/demo/record.mjs            # screenshots + video
+node scripts/demo/record.mjs            # everything below
 node scripts/demo/record.mjs --shots    # screenshots only
 node scripts/demo/record.mjs --video    # video only
+node scripts/demo/record.mjs --clips    # landing-page clips and og.png only
 ```
 
 Run it from the repo root in PowerShell. It needs Google Chrome (or set `CHROME_PATH`) and
@@ -25,6 +26,13 @@ writes to `docs/media/`:
 | `07-settings-privacy.png` | Settings › Privacy (secrets and link cleaning) |
 | `hikae-demo.mp4` | ~33 s walkthrough, 1760×1240, H.264, 30 fps |
 | `hikae-demo.gif` | The same, 720 px wide, looping |
+| `clip-find.mp4` / `.png` | Landing page, Find: search `INV-2041`, the invoice opens with the matches boxed (poster = last frame) |
+| `clip-keep.mp4` / `.png` | Keep: Ctrl+B files the colour into Work, then the Work board shows it |
+| `clip-paste.mp4` / `.png` | Paste: three Ctrl+clicks, then right-click › Paste as |
+| `clip-private.mp4` / `.png` | Private: the masked API key, then a link preview with its trackers cleaned |
+| `og.png` | 1200×630 link-preview image (`pages/og.html`) for the landing page's Open Graph tags |
+
+Clips are 1280 px wide, 5–8 s, and must stay under 700 KB each (the run fails otherwise).
 
 ## How it works
 

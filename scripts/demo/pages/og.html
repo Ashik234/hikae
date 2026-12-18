@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Hikae link preview (og.png)</title>
+    <!-- The 1200×630 image shown when the landing page is shared (Open Graph / Twitter card),
+         rendered to docs/media/og.png by record.mjs. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        box-sizing: border-box;
+        padding: 64px 0 0 72px;
+        background: linear-gradient(135deg, #f7f9fc 0%, #e6eef8 100%);
+        font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+        color: #1b1b1f;
+        position: relative;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 34px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 56px 0 18px;
+        font-size: 64px;
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        width: 560px;
+      }
+      p {
+        margin: 0;
+        font-size: 28px;
+        color: #5f5f6a;
+        width: 520px;
+        line-height: 1.35;
+      }
+      .tag {
+        position: absolute;
+        left: 72px;
+        bottom: 56px;
+        font-size: 22px;
+        color: #0067c0;
+        font-weight: 600;
+      }
+      .shot {
+        position: absolute;
+        right: -40px;
+        top: 70px;
+        width: 600px;
+        border-radius: 14px;
+        box-shadow: 0 24px 60px rgba(0, 40, 90, 0.25);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="brand"><img src="/assets/logo/hikae-seal.svg" width="56" height="56" alt="" />Hikae</div>
+    <h1>Win+V forgets.<br />Hikae doesn't.</h1>
+    <p>A free clipboard manager for Windows. It even finds the words inside your screenshots.</p>
+    <div class="tag">Free · Open source · Windows 10 and 11</div>
+    <img class="shot" src="/docs/media/01-popup-overview.png" alt="" />
+  </body>
+</html>

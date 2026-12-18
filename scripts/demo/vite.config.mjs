@@ -3,12 +3,15 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
+// Same plugins and alias as the app's vite.config.ts, so the popup renders as it ships.
 export default defineConfig({
   root,
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@': fileURLToPath(new URL('../../src', import.meta.url)) } },
   clearScreen: false,
   logLevel: 'warn',
   server: {
