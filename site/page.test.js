@@ -189,6 +189,30 @@ test('animations stop when Windows asks for less motion', () => {
   expect(reduce).toMatch(/transition:\s*none/);
 });
 
+/** The declarations of the first rule whose selector is exactly `sel`, searched from `from`. */
+function rule(sel, from = css) {
+  const m = from.match(new RegExp(`(^|\\n)\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
+  return m?.[2] ?? '';
+}
+const phoneCss = () => css.slice(css.indexOf('@media (max-width: 480px)'));
+
+test('the seal stamp stays inside the page on narrow phones', () => {
+  expect(rule('.hero h1')).toMatch(/padding-right:/);
+  expect(rule('.hero h1 .stamp')).toMatch(/right:\s*0;/);
+  expect(rule('html')).toMatch(/overflow-x:\s*clip/);
+  expect(rule('body')).toMatch(/overflow-x:\s*clip/);
+});
+
+test('on a phone the nav scrolls away instead of covering the screen', () => {
+  expect(rule('.nav', phoneCss())).toMatch(/position:\s*static/);
+});
+
+test("Win+V's faded answers stay readable", () => {
+  const faded = rule('.seen .compare tbody td.no:not(.us)');
+  const opacity = Number(faded.match(/opacity:\s*([\d.]+)/)?.[1]);
+  expect(opacity).toBeGreaterThanOrEqual(0.65);
+});
+
 test('only the four chapters keep a label', () => {
   expect([...doc.querySelectorAll('.eyebrow')].map((e) => e.textContent)).toEqual(['Find', 'Keep', 'Paste', 'Private']);
 });
